@@ -17,6 +17,8 @@ fs.mkdirSync(stage);
 fs.cpSync('dist', path.join(stage, 'dist'), { recursive: true });
 fs.cpSync('electron', path.join(stage, 'electron'), { recursive: true });
 fs.copyFileSync('package.json', path.join(stage, 'package.json'));
+fs.mkdirSync(path.join(stage, 'build'), { recursive: true });
+fs.copyFileSync('build/icon.png', path.join(stage, 'build', 'icon.png'));
 // koffi (macOS window flags): JS + the macOS binaries only
 execSync('node scripts/prep-koffi.mjs', { stdio: 'inherit' });
 const kdst = path.join(stage, 'node_modules', 'koffi');

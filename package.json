@@ -1,7 +1,7 @@
 {
   "name": "tomocco-music",
   "productName": "Tomocco Music",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "A Spotify-style desktop player for your YouTube Music account (Windows + macOS).",
   "author": "AMR (Tomo)",
   "license": "MIT",

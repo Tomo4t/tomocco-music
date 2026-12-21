@@ -1168,6 +1168,13 @@ if (!gotLock) app.quit();
 app.on('second-instance', () => showMain());
 
 app.whenReady().then(() => {
+  // new icon in the Dock right away (macOS can keep showing a cached old one)
+  if (isMac && app.dock) {
+    try {
+      const img = require('electron').nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png'));
+      if (!img.isEmpty()) app.dock.setIcon(img);
+    } catch {}
+  }
   startFloatWatch();
   setTimeout(applyDiscord, 2500);
   nativeTheme.themeSource = 'dark';
