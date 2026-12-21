@@ -759,7 +759,7 @@ html.is-lyrics, html.is-lyrics body, html.is-lyrics #root { background: transpar
 .lyo-line { font-size: var(--fs); font-weight: var(--fw); color: var(--lc); opacity: var(--to); text-shadow: var(--sh); line-height: 1.22; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; animation: lyoIn 0.42s var(--ease) both; }
 .lyo.align-left .lyo-line { text-align: left; }
 .lyo.align-right .lyo-line { text-align: right; }
-.lyo-line.next, .lyo-line.prev { font-size: calc(var(--fs) * 0.62); opacity: calc(var(--to) * 0.55); font-weight: calc(var(--fw) - 200); }
+.lyo-line.next, .lyo-line.prev { font-size: calc(var(--fs) * 0.62); opacity: calc(var(--to) * var(--side, 0.55)); font-weight: calc(var(--fw) - 200); }
 @keyframes lyoIn { from { opacity: 0; transform: translateY(0.35em); filter: blur(2px); } to { transform: none; filter: none; } }
 .lyo-bar { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; background: rgba(30, 30, 33, 0.92); border: 1px solid var(--line); border-radius: 999px; padding: 3px; -webkit-app-region: no-drag; z-index: 2; animation: fadeIn 0.25s var(--ease); }
 .lyo-bar button { height: 26px; min-width: 30px; padding: 0 10px; border-radius: 999px; color: var(--text); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; background: var(--elev2); }
@@ -889,7 +889,7 @@ html.is-badge .m-badge.gear { margin: 0; }
 .lyo.align-left .lyo-line.gapline { align-items: flex-start; }
 .lyo.align-right .lyo-line.gapline { align-items: flex-end; }
 .lyo-dots { display: inline-flex; gap: 0.32em; padding: 0.18em 0; animation: lyoBreathe 2.6s ease-in-out infinite, dotsOut 0.5s var(--ease) var(--out) forwards; }
-.lyo-dots i { width: 0.34em; height: 0.34em; border-radius: 50%; background: var(--lc); opacity: 0.28; box-shadow: var(--sh); animation: dotFill var(--dl) linear var(--dd) forwards; }
+.lyo-dots i { width: 0.34em; height: 0.34em; border-radius: 50%; background: var(--lc); opacity: 0.45; box-shadow: var(--sh); animation: dotFill var(--dl) linear var(--dd) forwards; }
 @keyframes dotFill { to { opacity: 1; background: var(--hl); } }
 @keyframes lyoBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
 @keyframes dotsOut { to { transform: scale(0.4); opacity: 0; } }
@@ -1181,7 +1181,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 /* words fill with colour across the time they're sung (long notes fill slowly, quick words snap) */
 .lyo-line.now .lw, .ly-synced .ly-line.now .lw {
   display: inline-block; opacity: 1; text-shadow: none; color: transparent; padding: 0 0.015em;
-  background: linear-gradient(90deg, var(--hl) 0 var(--p), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), transparent) var(--p) 100%);
+  background: linear-gradient(90deg, var(--hl) 0 var(--p), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), var(--dimto, transparent)) var(--p) 100%);
   -webkit-background-clip: text; background-clip: text;
   animation: lwFill var(--wd, 0.4s) linear var(--d) both, lwPop 0.42s cubic-bezier(0.3, 1.4, 0.5, 1) var(--d) both;
 }
@@ -1207,7 +1207,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 /* break dots and the next line glow faintly with the voice / energy */
 .lyo .lyo-dots { scale: calc(1 + var(--beat, 0) * 0.12); }
 .lyo.motion-off::before, .lyo.motion-off .lyo-line.now, .lyo.motion-off .lyo-dots { scale: none; transform: none; }
-.lyo.autosync .lyo-line.next { opacity: calc(var(--to) * 0.4); }
+.lyo.autosync .lyo-line.next { opacity: calc(var(--to) * var(--side, 0.55) * 0.85); }
 /* in-app lyrics: same feel */
 .view.lyrics { position: relative; }
 .ly-synced .ly-line.now { --lc: #fff; --hl: #fff; --dim: 0.38; scale: calc(1.02 + var(--beat, 0) * 0.012); transform: none; text-shadow: 0 0 calc(var(--en, 0) * 22px) rgba(255, 255, 255, calc(var(--en, 0) * 0.5)); }
@@ -1223,7 +1223,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .sw { display: inline-block; position: relative; white-space: nowrap; transition: filter 0.3s var(--ease); }
 .sw .ch {
   display: inline-block; color: transparent; text-shadow: none;
-  background: linear-gradient(90deg, var(--hl) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 40%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), transparent) var(--q) 100%);
+  background: linear-gradient(90deg, var(--hl) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 40%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), var(--dimto, transparent)) var(--q) 100%);
   -webkit-background-clip: text; background-clip: text;
   --q: 0%;
 }
@@ -1265,7 +1265,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 /* held: the word ripples, warms toward the accent, and glows */
 .sw.cur.holding .ch { animation: chFill calc(var(--wd) / var(--n)) linear calc(var(--wd) / var(--n) * var(--i)) both, chWave 1.15s ease-in-out calc(var(--i) * -0.11s) infinite; }
 @keyframes chWave { 0%, 100% { translate: 0 0; } 50% { translate: 0 calc(var(--hold, 0) * -0.1em); } }
-.sw.cur .ch { background-image: linear-gradient(90deg, color-mix(in srgb, var(--hl), var(--accent) calc(var(--hold, 0) * 45%)) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 35%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), transparent) var(--q) 100%); }
+.sw.cur .ch { background-image: linear-gradient(90deg, color-mix(in srgb, var(--hl), var(--accent) calc(var(--hold, 0) * 45%)) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 35%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), var(--dimto, transparent)) var(--q) 100%); }
 /* echo trail: copies of the vowel stream out behind it while the note is held */
 .echo { display: inline-flex; vertical-align: baseline; pointer-events: none; }
 .echo .gh {
@@ -1544,3 +1544,15 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .acct-row { justify-content: flex-start; gap: 12px; }
 .acct-name { flex: 1; min-width: 0; }
 .col-gap.row { flex-direction: row; }
+
+/* ===================== lyrics: effects fade out past the box instead of being cut (v1.5) ===================== */
+.lyo { inset: auto; left: calc((100vw - var(--lw, 100vw)) * var(--fx, 0.5)); top: calc((100vh - var(--lh, 100vh)) * var(--fy, 0.5)); width: var(--lw, 100vw); height: var(--lh, 100vh); }
+.lyo.bleed { overflow: visible; }
+/* while editing, the window IS the box: keep the haze and rings inside it */
+.lyo:not(.bleed).bg-shadow .lyo-box::after { inset: 0 2%; filter: blur(8px); }
+.lyo:not(.bleed) .lyo-ring { display: none; }
+.lyo:not(.bleed).glow::before { inset: 20% 12%; filter: blur(12px); }
+/* with nothing behind the words, a bright glow would wash them out */
+.lyo.bg-none.glow::before, .lyo.bg-outline.glow::before { filter: blur(26px) opacity(0.45); }
+.lyo.on-light.glow::before { filter: blur(22px) opacity(0.3); }
+.lyo[data-lite] { --shf: drop-shadow(0 1px 3px rgba(var(--shc, 0, 0, 0), 0.8)) !important; }

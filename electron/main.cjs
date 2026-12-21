@@ -759,7 +759,7 @@ function moveMiniToDisplay(id) {
   settings.mini.lastDisplay = String(d.id);
   saveSettings();
   sendMiniPrefs();
-  if (lyricsWin && !lyricsWin.isDestroyed()) setTimeout(() => lyricsWin && !lyricsWin.isDestroyed() && lyricsWin.setBounds(lyricsBoundsHere(), true), 50);
+  if (lyricsWin && !lyricsWin.isDestroyed()) setTimeout(() => lyricsWin && !lyricsWin.isDestroyed() && syncLyrPad(lyricsBoundsHere()), 50);
 }
 
 // sleep timer: the player fades the music out, then pauses
@@ -925,6 +925,46 @@ function lyricsBoundsHere() {
   }
   return lyricsDefaultBounds(d);
 }
+// The lyrics box (what you place and resize) vs. the window: while locked, the window reaches further
+// out on every side so glows and shadows can fade away instead of being cut at the edge.
+const LYR_BLEED = 96;
+let lyrPad = { l: 0, t: 0, r: 0, b: 0 };
+let lyrPadTimer = null;
+function lyrBox() {
+  const b = lyricsWin.getBounds();
+  return { x: b.x + lyrPad.l, y: b.y + lyrPad.t, width: b.width - lyrPad.l - lyrPad.r, height: b.height - lyrPad.t - lyrPad.b };
+}
+function lyrPadFor(b) {
+  if (!settings.lyrics.locked || settings.lyrics.bgStyle === 'glass') return { l: 0, t: 0, r: 0, b: 0 }; // glass frosts the whole window
+  const d = screen.getDisplayMatching(b).bounds; // never past the screen: macOS may push the window back
+  const c = (v) => Math.max(0, Math.min(LYR_BLEED, Math.round(v)));
+  return { l: c(b.x - d.x), t: c(b.y - d.y), r: c(d.x + d.width - b.x - b.width), b: c(d.y + d.height - b.y - b.height) };
+}
+function setLyrBox(b, animate = false) {
+  lyrPad = lyrPadFor(b);
+  const p = lyrPad;
+  lyricsWin.setBounds({ x: b.x - p.l, y: b.y - p.t, width: b.width + p.l + p.r, height: b.height + p.t + p.b }, animate);
+}
+/** The page centres the box by these shares, so growing the window never moves the words. */
+function lyrBoxInfo(b, p) {
+  return { w: b.width, h: b.height, fx: p.l + p.r ? p.l / (p.l + p.r) : 0.5, fy: p.t + p.b ? p.t / (p.t + p.b) : 0.5 };
+}
+/** Grow / shrink the window around the box. The page is told first when growing, last when shrinking. */
+function syncLyrPad(to) {
+  clearTimeout(lyrPadTimer);
+  if (!lyricsWin || lyricsWin.isDestroyed()) return;
+  const b = to || lyrBox(); // `to`: glide the box to a new place
+  const next = lyrPadFor(b);
+  const send = (box) => lyricsWin && !lyricsWin.isDestroyed() && lyricsWin.webContents.send('lyrics:prefs', { box });
+  if (next.l + next.t + next.r + next.b) {
+    send(lyrBoxInfo(b, next));
+    lyrPadTimer = setTimeout(() => lyricsWin && !lyricsWin.isDestroyed() && settings.lyrics.locked && setLyrBox(b, !!to), 60);
+  } else {
+    setLyrBox(b, !!to);
+    lyrPadTimer = setTimeout(() => send(null), 80);
+  }
+}
+
 function lyricsDefaultBounds(display) {
   const d = (display || lyricsDisplay()).workArea;
   const width = Math.min(1000, Math.round(d.width * 0.62));
@@ -960,12 +1000,14 @@ function applyLyricsLook() {
   if (isMac) setTimeout(() => syncLyricsSpace(lyricsWin), 120);
   else lyricsWin.setAlwaysOnTop(true, 'screen-saver', 2);
   sendLyricsPrefs();
+  syncLyrPad();
 }
 
 function createLyricsWindow() {
   if (lyricsWin && !lyricsWin.isDestroyed()) return lyricsWin.showInactive();
   const b = lyricsBoundsHere();
   settings.lyrics.locked = true;
+  lyrPad = { l: 0, t: 0, r: 0, b: 0 };
   lyricsWin = new BrowserWindow({
     ...b,
     minWidth: 260,
@@ -993,7 +1035,7 @@ function createLyricsWindow() {
   });
   const remember = () => {
     if (!lyricsWin || lyricsWin.isDestroyed()) return;
-    settings.lyrics.bounds = lyricsWin.getBounds();
+    settings.lyrics.bounds = lyrBox();
     saveSettings();
   };
   lyricsWin.on('moved', () => (remember(), placeLyrBadge(), placeLyricsEditor()));
@@ -1033,7 +1075,7 @@ function lyricsHoverWatch() {
     const open = lyricsWin && !lyricsWin.isDestroyed();
     if (!open || !settings.lyrics.locked) return hideLyrBadge(true);
     const p = screen.getCursorScreenPoint();
-    const b = lyricsWin.getBounds();
+    const b = lyrBox();
     const inside = p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
     if (inside) {
       lyrHideAt = Date.now() + 1400;
@@ -1043,7 +1085,7 @@ function lyricsHoverWatch() {
 }
 function placeLyrBadge() {
   if (!lyrBadge || lyrBadge.isDestroyed() || !lyricsWin || lyricsWin.isDestroyed()) return;
-  const b = lyricsWin.getBounds();
+  const b = lyrBox();
   lyrBadge.setBounds({ x: b.x + b.width - 84, y: b.y + 6, width: 78, height: 32 });
 }
 function showLyrBadge() {
@@ -1090,7 +1132,7 @@ let EDIT_W = 640;
 let EDIT_H = 84;
 function placeLyricsEditor() {
   if (!lyrEdit || lyrEdit.isDestroyed() || !lyricsWin || lyricsWin.isDestroyed()) return;
-  const b = lyricsWin.getBounds();
+  const b = lyrBox();
   const wa = screen.getDisplayMatching(b).workArea;
   const w = Math.min(EDIT_W, wa.width - 16);
   let x = Math.round(b.x + b.width / 2 - w / 2);
@@ -1190,7 +1232,7 @@ async function sampleBehindLyrics() {
   }
   adaptBusy = true;
   try {
-    const lb = lyricsWin.getBounds();
+    const lb = lyrBox();
     const d = screen.getDisplayMatching(lb);
     const W = 480;
     const scale = W / d.bounds.width;
@@ -1202,10 +1244,14 @@ async function sampleBehindLyrics() {
     const bmp = img.toBitmap(); // BGRA
     // a band around the lyrics window, in thumbnail pixels
     const pad = Math.max(6, Math.round(40 * scale));
-    const x0 = Math.round((lb.x - d.bounds.x) * scale);
-    const y0 = Math.round((lb.y - d.bounds.y) * scale);
-    const x1 = Math.round((lb.x + lb.width - d.bounds.x) * scale);
-    const y1 = Math.round((lb.y + lb.height - d.bounds.y) * scale);
+    // (leaving out our own haze, or the lyrics would keep reacting to themselves)
+    const hazy = settings.lyrics.locked && (settings.lyrics.bgStyle || 'shadow') === 'shadow';
+    const ox = hazy ? 72 : 14;
+    const oy = hazy ? 44 : 14;
+    const x0 = Math.round((lb.x - ox - d.bounds.x) * scale);
+    const y0 = Math.round((lb.y - oy - d.bounds.y) * scale);
+    const x1 = Math.round((lb.x + lb.width + ox - d.bounds.x) * scale);
+    const y1 = Math.round((lb.y + lb.height + oy - d.bounds.y) * scale);
     const e0 = lyrEdit && !lyrEdit.isDestroyed() && lyrEdit.isVisible() ? lyrEdit.getBounds() : null;
     const eb = e0 && [Math.round((e0.x - d.bounds.x) * scale), Math.round((e0.y - d.bounds.y) * scale), Math.round((e0.x + e0.width - d.bounds.x) * scale), Math.round((e0.y + e0.height - d.bounds.y) * scale)];
     let n = 0, r = 0, g = 0, b = 0, lum2 = 0, lumS = 0;
@@ -1268,13 +1314,14 @@ function setLyricsPref(p) {
   const adaptChange = 'adapt' in clean && clean.adapt !== L.adapt;
   settings.lyrics = { ...L, ...clean };
   saveSettings();
+  if (glassChange) syncLyrPad();
   if (glassChange || ('radius' in clean && settings.lyrics.bgStyle === 'glass')) applyLyricsGlass();
   if (adaptChange) syncAdaptive();
   if (winChange) applyLyricsLook();
   else sendLyricsPrefs({ styleOnly: true });
   if (p.reset && lyricsWin && !lyricsWin.isDestroyed()) {
     settings.lyrics.bounds = null;
-    lyricsWin.setBounds(lyricsDefaultBounds(), true);
+    syncLyrPad(lyricsDefaultBounds());
   }
 }
 
@@ -1387,7 +1434,7 @@ ipcMain.on('mini:list', (e, payload) => {
 ipcMain.handle('mini:toggle', (_e, force) => toggleMini(force));
 ipcMain.handle('lyrics:toggle', (_e, force) => toggleLyrics(force));
 ipcMain.handle('lyrics:set', (_e, p) => setLyricsPref(p || {}));
-ipcMain.handle('lyrics:prefs', () => ({ ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac, canGlass: isMac || process.platform === 'win32' }));
+ipcMain.handle('lyrics:prefs', () => ({ ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac, canGlass: isMac || process.platform === 'win32', ...(lyricsWin && !lyricsWin.isDestroyed() && lyrPad.l + lyrPad.t + lyrPad.r + lyrPad.b ? { box: lyrBoxInfo(lyrBox(), lyrPad) } : {}) }));
 ipcMain.on('lbadge:click', (e) => {
   if (!lyrBadge || e.sender !== lyrBadge.webContents) return;
   hideLyrBadge(true);

@@ -11,6 +11,7 @@ import { useRetimed } from './lib/autocal.js';
 import { SungLine } from './components/SungLine.jsx';
 import { useAutoSync, plainToLines } from './lib/autosync.js';
 import { getLyrics } from './lib/lyrics.js';
+import { css, hex, lum, readable } from './lib/contrast.js';
 
 const COLORS = { white: '#ECECF0', yellow: '#F5D76E', cyan: '#7FD8F5', pink: '#F59AC8', mint: '#8BE3B5', lilac: '#B9A6F5' };
 const FONTS = {
@@ -294,7 +295,7 @@ export default function LyricsOverlay() {
     const el = boxRef.current;
     if (!el) return;
     let cur = Number(el.style.getPropertyValue('--fit')) || 1;
-    const room = () => window.innerHeight - 6;
+    const room = () => (rootRef.current?.clientHeight || window.innerHeight) - 6; // the lyrics box, not the wider window
     // measure the plain text only: singing effects (stretch, echoes, sparks, pulses) never change the fit
     const fits = (f) => {
       if (f !== cur) el.style.setProperty('--fit', (cur = f));
@@ -340,26 +341,31 @@ export default function LyricsOverlay() {
     return () => (window.removeEventListener('resize', onResize), cancelAnimationFrame(raf));
   }, [shownKey, fs, prefs.lines, prefs.weight, prefs.font, prefs.lineGap, prefs.tracking, prefs.textCase]);
 
+  const box = prefs.box && prefs.box.w > 0 ? prefs.box : null;
   const bgStyle = prefs.bgStyle || 'shadow';
+  const accentHex = /^#[0-9a-f]{6}$/i.test(s?.accent || '') ? s.accent : '#D9553F';
+  const rgbOf = (c) => hex(/^#/.test(c) ? c : accentHex); // 'var(--accent)' -> the real colour
   // backdrop colour: dark / light / accent / any colour you pick
   let bgc = /^#[0-9a-f]{6}$/i.test(prefs.bgColor || '') ? prefs.bgColor : prefs.bgColor === 'light' ? '#f5f5f7' : prefs.bgColor === 'accent' ? 'var(--accent)' : '#18181b';
   let lcEff = color;
   let hlEff = hl;
   let bga = prefs.bgOpacity ?? 0.35;
-  // adaptive: fit in with whatever app is behind the lyrics (and always stay readable)
+  // adaptive: fit in with whatever app is behind the lyrics, and work out what keeps them readable
   const ad = prefs.adapt === 'match' && adapt?.status === 'ok' ? adapt : null;
   if (ad) {
-    const [r, g, b] = ad.rgb;
-    const mix = (c, k, t) => Math.round(c + (t - c) * k);
-    if (adaptDark) {
-      bgc = `rgb(${mix(r, 0.62, 10)} ${mix(g, 0.62, 10)} ${mix(b, 0.62, 12)})`; // a deep shade of what's behind
-    } else {
-      bgc = `rgb(${mix(r, 0.7, 250)} ${mix(g, 0.7, 250)} ${mix(b, 0.7, 252)})`; // a soft light shade of it
-      lcEff = '#17171b';
-      hlEff = prefs.hl && prefs.hl !== 'same' ? `color-mix(in srgb, ${colorOf(prefs.hl)} 70%, #000)` : '#0e0e12';
-    }
-    bga = Math.min(0.88, bga + ad.busy * 0.9); // busy backgrounds get a stronger backdrop
+    const cover = { shadow: (a) => a * 1.4, faded: (a) => a * 1.3, glass: (a) => 0.45 + a * 0.45 }[bgStyle] || ((a) => a);
+    const r = readable({ behind: ad.rgb, busy: ad.busy, dark: adaptDark, text: rgbOf(color), sung: rgbOf(hl), alpha: bga, cover });
+    bgc = css(r.shade);
+    lcEff = css(r.lc);
+    hlEff = css(r.hl);
+    bga = r.alpha;
   }
+  // the words' own shadow is always the opposite of the words: dark under light text, light under dark
+  const lightText = ad ? adaptDark : lum(rgbOf(color)) > 0.16;
+  const shc = lightText ? '0,0,0' : '255,255,255';
+  const bare = bgStyle === 'none' || bgStyle === 'outline'; // nothing else behind the words: lean on the shadow
+  // words pop unless you made them see-through yourself (Colour > Text below 90%)
+  const pop = (prefs.textOpacity ?? 1) >= 0.9;
   const fxk = prefs.fx === 'subtle' ? 0.55 : prefs.fx === 'max' ? 1.6 : 1;
   const motion = prefs.motion || 'smooth';
   const cls = [
@@ -377,6 +383,7 @@ export default function LyricsOverlay() {
     'case-' + (prefs.textCase || 'normal'),
     prefs.pulse === false ? 'no-pulse' : '',
     ad && !adaptDark ? 'on-light' : '',
+    box ? 'bleed' : '',
   ].join(' ');
 
   return (
@@ -384,12 +391,14 @@ export default function LyricsOverlay() {
       ref={rootRef}
       className={cls}
       style={{
+        // locked: the window is wider than the lyrics box so glows can fade out; keep the box where it was
+        ...(box ? { '--lw': box.w + 'px', '--lh': box.h + 'px', '--fx': box.fx, '--fy': box.fy } : {}),
         '--bgc': bgc,
         '--bga': bga,
         '--fxk': fxk,
         '--trk': prefs.tracking ?? -1,
         '--rad': (prefs.radius ?? 18) + 'px',
-        '--shf': prefs.shadow !== false ? (ad && !adaptDark ? 'drop-shadow(0 1px 4px rgba(255,255,255,.55))' : 'drop-shadow(0 2px 5px rgba(0,0,0,.6))') : 'drop-shadow(0 0 0 transparent)',
+        '--shf': prefs.shadow !== false ? `drop-shadow(0 1px 1.5px rgba(${shc},${bare ? 0.9 : 0.7})) drop-shadow(0 1px ${bare ? 9 : 6}px rgba(${shc},${bare ? 0.75 : 0.5}))` : 'drop-shadow(0 0 0 transparent)',
         '--fs': fs + 'px',
         '--lc': lcEff,
         '--hl': hlEff,
@@ -397,8 +406,12 @@ export default function LyricsOverlay() {
         '--fw': prefs.weight ?? 800,
         '--ff': FONTS[prefs.font] || FONTS.system,
         '--lg': (prefs.lineGap ?? 4) + 'px',
-        '--dim': prefs.karaoke === false ? 1 : 0.42,
-        '--sh': prefs.shadow !== false ? (ad && !adaptDark ? '0 1px 6px rgba(255,255,255,.5)' : '0 2px 10px rgba(0,0,0,.65), 0 0 2px rgba(0,0,0,.8)') : 'none',
+        '--dim': prefs.karaoke === false ? 1 : pop ? 0.82 : 0.42,
+        '--sh': prefs.shadow !== false ? `0 1px 2px rgba(${shc},.8), 0 1px ${bare ? 12 : 8}px rgba(${shc},.6)` : 'none',
+        // waiting words are a solid softer shade (see-through ones got muddied by their own shadow)
+        '--dimto': pop ? `rgb(${shc})` : 'transparent',
+        '--shc': shc,
+        '--side': pop ? 0.86 : 0.55,
       }}
     >
       {editing && <SizeTag />}
