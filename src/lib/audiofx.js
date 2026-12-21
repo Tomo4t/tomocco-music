@@ -36,6 +36,19 @@ export function useAudioReactive(ref, who, enabled = true) {
     let cur = { e: 0, v: 0, beat: 0, mood: 0.35 };
     let lastAt = 0;
     let raf = 0;
+    let prevT = 0;
+    let avg = 16;
+    let slowFor = 0;
+    // if this computer can't keep up, drop the heaviest blurs (data-lite, see styles.css)
+    const watch = (t) => {
+      const dt = t - prevT;
+      prevT = t;
+      if (!(dt > 0 && dt < 200)) return;
+      avg += (dt - avg) * 0.05;
+      slowFor = avg > 21 ? slowFor + dt : Math.max(0, slowFor - dt);
+      const el = ref.current;
+      if (el && slowFor > 1200) (el.dataset.lite = '1'), (slowFor = 1200);
+    };
     const set = () => {
       const el = ref.current;
       if (!el) return;
@@ -44,7 +57,8 @@ export function useAudioReactive(ref, who, enabled = true) {
       el.style.setProperty('--beat', cur.beat.toFixed(3));
       el.style.setProperty('--mood', cur.mood.toFixed(3));
     };
-    const loop = () => {
+    const loop = (t) => {
+      watch(t);
       const stale = performance.now() - lastAt > 450; // paused / nothing coming: settle down
       const te = stale ? 0 : target.e;
       const tv = stale ? 0 : target.v;

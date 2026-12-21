@@ -591,6 +591,26 @@ function moveMiniToDisplay(id) {
   if (lyricsWin && !lyricsWin.isDestroyed()) setTimeout(() => lyricsWin && !lyricsWin.isDestroyed() && lyricsWin.setBounds(lyricsBoundsHere(), true), 50);
 }
 
+// sleep timer: the player fades the music out, then pauses
+let sleepSel = 0; // minutes, 'song' or 0
+let sleepReset = null;
+function setSleep(v) {
+  sleepSel = v;
+  clearTimeout(sleepReset);
+  if (typeof v === 'number' && v > 0) sleepReset = setTimeout(() => ((sleepSel = 0), buildMenu()), v * 60000);
+  sendToMain('mini:cmd', { cmd: 'sleep', arg: v });
+  setTimeout(buildMenu, 100);
+}
+ipcMain.on('sleep:done', (e) => {
+  if (!mainWin || e.sender !== mainWin.webContents) return;
+  clearTimeout(sleepReset);
+  sleepSel = 0;
+  buildMenu();
+});
+function sleepItems() {
+  return [['Off', 0], ['15 minutes', 15], ['30 minutes', 30], ['45 minutes', 45], ['1 hour', 60], ['End of this song', 'song']].map(([label, v]) => ({ label, type: 'radio', checked: sleepSel === v, click: () => setSleep(v) }));
+}
+
 function showMiniMenu() {
   if (!miniWin) return;
   const displays = screen.getAllDisplays();
@@ -604,8 +624,6 @@ function showMiniMenu() {
           { type: 'separator' },
         ]
       : []),
-    { label: 'Open Tomocco Music', click: () => showMain() },
-    { type: 'separator' },
     { label: 'Lock (clicks pass through)   ⌃⌥L', type: 'checkbox', checked: !!settings.mini.locked, click: (i) => setMiniPref({ locked: i.checked }) },
     {
       label: 'See-through',
@@ -624,6 +642,7 @@ function showMiniMenu() {
           },
         ]
       : []),
+    { label: 'Sleep timer', submenu: sleepItems() },
     {
       label: 'Size',
       submenu: [
@@ -1031,7 +1050,7 @@ async function sampleBehindLyrics() {
     if (!n) throw new Error('nothing to sample');
     const lum = lumS / n;
     const busy = Math.sqrt(Math.max(0, lum2 / n - lum * lum)); // how busy/contrasty the area is
-    const blank = r + g + b === 0; // no permission yet: macOS hands back a black picture
+    const blank = r + g + b === 0 && !(isMac && systemPreferences.getMediaAccessStatus('screen') === 'granted'); // no permission yet: macOS hands back a black picture
     sendAdapt(blank ? { status: 'needs-permission' } : { status: 'ok', lum, busy, rgb: [Math.round(r / n), Math.round(g / n), Math.round(b / n)] });
   } catch {
     sendAdapt({ status: 'unavailable' });
@@ -1208,7 +1227,7 @@ function miniListSize(open) {
     // only shrink back if the user didn't resize it meanwhile
     if (Math.abs(now.width - t.width) < 4 && Math.abs(now.height - t.height) < 4) {
       const f = listRestore.from;
-      miniWin.setBounds({ x: now.x + (now.width - f.width > 0 ? 0 : 0), y: now.y + now.height - f.height, width: f.width, height: f.height }, true);
+      miniWin.setBounds({ x: f.x + now.x - t.x, y: f.y + now.y - t.y, width: f.width, height: f.height }, true);
     }
     listRestore = null;
   }
@@ -1319,6 +1338,8 @@ function buildMenu() {
         { label: 'Play / Pause', click: () => sendToMain('mini:cmd', { cmd: 'toggle' }) },
         { label: 'Next', click: () => sendToMain('mini:cmd', { cmd: 'next' }) },
         { label: 'Previous', click: () => sendToMain('mini:cmd', { cmd: 'prev' }) },
+        { type: 'separator' },
+        { label: 'Sleep timer', submenu: sleepItems() },
       ],
     },
     { role: 'windowMenu' },

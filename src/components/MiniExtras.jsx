@@ -1,5 +1,6 @@
 // Mini player extras: volume (button + popover, or inline) and the playlist panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as Icon from './Icons.jsx';
 import { bridge } from '../lib/api.js';
 import { sizedThumb, secToDuration } from '../lib/parse.js';
@@ -11,6 +12,7 @@ function useVolume(vol) {
   const [v, setV] = useState(vol ?? 100);
   const dragging = useRef(false);
   const last = useRef(0);
+  const trail = useRef(0);
   useEffect(() => {
     if (!dragging.current && vol != null) setV(vol);
   }, [vol]);
@@ -18,12 +20,12 @@ function useVolume(vol) {
     const x = Math.max(0, Math.min(100, Math.round(n)));
     setV(x);
     const now = performance.now();
+    clearTimeout(trail.current); // an older value must never land after a newer one
     if (now - last.current > 30) {
       last.current = now;
       c('volume', x);
     } else {
-      clearTimeout(set.t);
-      set.t = setTimeout(() => c('volume', x), 35);
+      trail.current = setTimeout(() => c('volume', x), 35);
     }
   };
   return { v, set, dragging };
@@ -74,17 +76,26 @@ function Slider({ value, onChange, dragging, className = '' }) {
   );
 }
 
-/** Speaker button in the options bar: click for a slider, scroll to change, double-click to mute. */
+/** Speaker button next to the playback controls: click for a slider, scroll to change, double-click to mute. */
 export function VolumeButton({ vol }) {
   const { v, set, dragging } = useVolume(vol);
   const [open, setOpen] = useState(false);
   const wrap = useRef(null);
+  const pop = useRef(null);
+  const [at, setAt] = useState({});
   const before = useRef(70);
   useEffect(() => {
     if (!open) return;
-    const close = (e) => wrap.current && !wrap.current.contains(e.target) && setOpen(false);
+    const close = (e) => !wrap.current?.contains(e.target) && !pop.current?.contains(e.target) && setOpen(false);
+    const gone = () => setOpen(false);
     window.addEventListener('pointerdown', close);
-    return () => window.removeEventListener('pointerdown', close);
+    window.addEventListener('resize', gone);
+    window.addEventListener('blur', gone);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('resize', gone);
+      window.removeEventListener('blur', gone);
+    };
   }, [open]);
   const wheel = (e) => set(v - Math.sign(e.deltaY) * 5);
   return (
@@ -92,19 +103,25 @@ export function VolumeButton({ vol }) {
       <button
         className={'mb' + (open ? ' on' : '')}
         title={`Volume ${v}% · scroll to change · double-click to mute`}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          // the slider sits right above the button (or below it when there's no room)
+          const r = wrap.current.getBoundingClientRect();
+          setAt({ top: r.top >= 30 ? Math.max(2, r.top - 38) : Math.min(window.innerHeight - 38, r.bottom + 4) });
+          setOpen((o) => !o);
+        }}
         onDoubleClick={() => (v > 0 ? ((before.current = v), set(0)) : set(before.current || 70))}
       >
         <VolIcon v={v} />
       </button>
-      {open && (
-        <div className="m-vol-pop">
+      {open && createPortal(
+        <div className="m-vol-pop" ref={pop} style={at} onWheel={wheel}>
           <button className="mb" title={v ? 'Mute' : 'Unmute'} onClick={() => (v > 0 ? ((before.current = v), set(0)) : set(before.current || 70))}>
             <VolIcon v={v} size={13} />
           </button>
           <Slider value={v} onChange={set} dragging={dragging} />
           <em>{v}</em>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -125,7 +142,7 @@ export function InlineVolume({ vol }) {
 }
 
 /** Every song in the playlist you're playing from (plus your queue). Click one to play it. */
-export function PlaylistPanel({ onClose }) {
+export function PlaylistPanel({ onClose, songKey }) {
   const [data, setData] = useState(null);
   const [q, setQ] = useState('');
   const listRef = useRef(null);
@@ -135,13 +152,17 @@ export function PlaylistPanel({ onClose }) {
     const off = bridge.onMiniList?.((d) => setData(d));
     c('list');
     c('list-size', true);
-    const refresh = setInterval(() => c('list'), 4000); // keeps "now playing" marked as songs change
+    const refresh = setInterval(() => c('list'), 20000); // safety net; song changes refresh it right away (below)
+    const esc = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', esc);
     return () => {
       off?.();
       clearInterval(refresh);
+      window.removeEventListener('keydown', esc);
       c('list-size', false);
     };
   }, []);
+  useEffect(() => void c('list'), [songKey]);
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
@@ -187,7 +208,15 @@ export function PlaylistPanel({ onClose }) {
       </div>
       <div className="m-list-search">
         <Icon.Search size={13} />
-        <input placeholder="Find in this playlist" value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} />
+        <input placeholder="Find in this playlist" value={q} onChange={(e) => {
+            setQ(e.target.value);
+            if (listRef.current) listRef.current.scrollTop = 0;
+          }}
+          onKeyDown={(e) => {
+            const r = e.key === 'Enter' && q.trim() && rows.find((x) => !x.head);
+            if (r) r.kind === 'queue' ? c('jump', r.uid) : c('playIndex', r.i);
+          }}
+          spellCheck={false} />
       </div>
       <div className="m-list-body" ref={listRef} onScroll={(e) => setScroll(e.currentTarget.scrollTop)}>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>

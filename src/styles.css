@@ -1448,3 +1448,27 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .lyo.on-light .lyo-mote { color: var(--hl); text-shadow: none; }
 .measuring .lyo-mote { display: none !important; }
 .lyo.motion-off .lyo-mote, .lyo.motion-off .sw.cur.holding .svw::before { display: none; }
+
+/* ===================== mini: volume + song list beside the controls (v1.1) ===================== */
+.m-vol-pop { bottom: auto; }
+.m-side { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.m-bar-top .m-side { margin: -3px 0 0 auto; }
+.m-wide-ctl .m-side { margin-left: auto; }
+.m-wide-ctl .m-side:has(.m-vol-inline) { flex: 1; min-width: 0; justify-content: flex-end; }
+.m-volrow { display: flex; align-items: center; gap: 8px; }
+.m-volrow .m-vol-inline { flex: 1; }
+.m-volrow .m-vol-inline .m-vol-track { max-width: none; }
+.m-progrow { display: flex; align-items: center; gap: 8px; }
+.m-progrow .m-prog { flex: 1; min-width: 0; }
+.mini.tiny .m-bar-row { justify-content: space-between; gap: 0; }
+.m-wide-art { width: min(calc(100cqh - 4px), 45cqw, calc(100cqw - 252px)); height: min(calc(100cqh - 4px), 45cqw, calc(100cqw - 252px)); }
+@container (max-height: 64px) and (max-width: 520px) { .mini.bar .m-mode { display: none; } }
+/* effects: lighter blurs when the computer can't keep up */
+[data-lite] .lyo-line.sheening .sw .ch { filter: none; }
+[data-lite] .sw.cur.holding .svw::before { filter: none; }
+[data-lite].glow::before { filter: blur(10px); }
+.mini.tiny .m-bar-row .mb { width: 25px; height: 25px; }
+.mini.tiny .m-bar-row .m-play { width: 30px; height: 30px; }
+.mini.tiny .m-bar-art { width: min(40cqw, calc(100cqh - 16px), calc(100cqw - 146px)); height: min(40cqw, calc(100cqh - 16px), calc(100cqw - 146px)); }
+/* long titles fade out instead of being chopped mid-letter */
+.m-main-text .t { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }

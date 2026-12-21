@@ -413,6 +413,38 @@ export function pause() {
   player.set({ playing: false });
   bridge.cmd('pause').catch(() => {});
 }
+// ---------- sleep timer: fade out, pause, put the volume back ----------
+let sleepT = null;
+let sleepFade = null;
+let sleepAtEnd = false;
+function endSleep() {
+  sleepAtEnd = false;
+  bridge.sleepDone?.();
+}
+export function setSleep(v, fadeMs = 8000) {
+  clearTimeout(sleepT);
+  if (sleepFade) {
+    clearInterval(sleepFade);
+    sleepFade = null;
+    bridge.cmd('volume', player.get().volume).catch(() => {});
+  }
+  sleepAtEnd = v === 'song';
+  if (!(Number(v) > 0)) return;
+  sleepT = setTimeout(() => {
+    if (!player.get().playing) return endSleep();
+    const t0 = Date.now();
+    sleepFade = setInterval(() => {
+      const k = (Date.now() - t0) / fadeMs;
+      const vol = player.get().volume; // the real setting never changes, only what the player is told
+      if (k < 1 && player.get().playing) return bridge.cmd('volume', Math.round(vol * (1 - k))).catch(() => {});
+      clearInterval(sleepFade);
+      sleepFade = null;
+      pause();
+      setTimeout(() => bridge.cmd('volume', player.get().volume).catch(() => {}), 400);
+      endSleep();
+    }, 200);
+  }, Number(v) * 60000);
+}
 export function togglePlay() {
   player.get().playing ? pause() : play();
 }
@@ -541,6 +573,10 @@ export function initPlayer() {
       player.set(patch);
       if (mine && data.state === 1) persistSession();
     } else if (type === 'ended') {
+      if (sleepAtEnd) {
+        pause();
+        return endSleep();
+      }
       if (data?.videoId === player.get().current?.videoId) next(true);
     } else if (type === 'error') {
       const t = player.get().current;

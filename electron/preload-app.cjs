@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('tm', {
   lyricsBadgeClick: () => ipcRenderer.send('lbadge:click'),
   lyricsEditSize: (w, h) => ipcRenderer.send('lyrics:editsize', w, h),
   onLyricsAdapt: on('lyrics:adapt'),
+  sleepDone: () => ipcRenderer.send('sleep:done'),
   openScreenPrefs: () => ipcRenderer.send('lyrics:openScreenPrefs'),
   // updates
   checkUpdate: () => ipcRenderer.invoke('update:check'),

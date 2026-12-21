@@ -77,7 +77,8 @@ Open it with the mini-player button (top right or in the player bar) or **Ctrl/�
 - **Always on top** can be switched on or off.
 - With more than one monitor, right-click → **Move to display**. It remembers its position on each display.
 - Drag it anywhere. Double-click the cover art to open the main window.
-- **Volume**: the speaker button opens a slider (scroll over it to adjust, double-click to mute); wide and tall layouts show the slider inline.
+- **Volume** and the **song list** sit next to the playback controls at every size, down to the smallest. The speaker button opens a slider (scroll over it to adjust, double-click to mute); roomy layouts show the slider inline.
+- **Sleep timer**: right-click → *Sleep timer* (15 min to 1 hour, or the end of this song). The music fades out, pauses, and your volume setting stays as it was.
 - **Song list**: the list button shows every song in the playlist / album / queue you're playing from, with search; click one to jump to it. The mini player grows to fit the list and shrinks back when you close it.
 
 ## Desktop lyrics

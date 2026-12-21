@@ -180,6 +180,7 @@ function useMiniBridge() {
       else if (cmd === 'repeat') P.cycleRepeat();
       else if (cmd === 'like') P.toggleLike();
       else if (cmd === 'seek') P.seek(Number(arg) || 0);
+      else if (cmd === 'sleep') P.setSleep(arg);
       else if (cmd === 'volume') P.setVolume(Number(arg) || 0);
       else if (cmd === 'addTo') {
         const cur = player.get().current;

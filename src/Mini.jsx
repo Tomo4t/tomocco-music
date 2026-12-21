@@ -165,7 +165,7 @@ export default function Mini() {
     vtRef.current = document.startViewTransition(() => flushSync(() => setLayout(target)));
   }, [target, layout]);
   const midBar = layout === 'bar' && h >= 150;
-  const tiny = layout === 'bar' && w < 330 && h < 150;
+  const tiny = layout === 'bar' && w < 350 && h < 150;
   const showTime = layout === 'bar' && w >= 430;
 
   useEffect(() => {
@@ -206,10 +206,16 @@ export default function Mini() {
   const [listOpen, setListOpen] = useState(false);
   listOpenRef.current = listOpen;
   useSlidePill(segRef, prefs.pin + (edge ? '1' : '0'));
-  const panel = listOpen && !prefs.locked ? createPortal(<PlaylistPanel onClose={() => setListOpen(false)} />, document.body) : null;
+  const panel = listOpen && !prefs.locked ? createPortal(<PlaylistPanel songKey={(track?.videoId || '') + '|' + (s?.upNext || []).map((n) => n.uid).join()} onClose={() => setListOpen(false)} />, document.body) : null;
+  // volume + song list live with the playback controls, at every size
+  const volBtn = <VolumeButton vol={s?.volume} />;
+  const listBtn = (
+    <button className={'mb m-listbtn' + (listOpen ? ' on' : '')} title="All songs in this playlist" onClick={() => setListOpen((o) => !o)} disabled={!track}>
+      <Icon.List size={15} />
+    </button>
+  );
   const winBtns = (
     <div className="m-win">
-      {panel}
       {prefs.isMac && (
         <div className="m-seg slide" role="group" aria-label="Where the mini player lives" ref={segRef}>
           <button className={prefs.pin === 'here' ? 'on' : ''} title="Pin to this Space / full-screen app (⌃⌥M brings it to another one)" onClick={() => bridge.setMini({ pin: 'here' })}>
@@ -228,10 +234,6 @@ export default function Mini() {
           {lyrEditing ? 'Done' : 'Edit'}
         </button>
       </div>
-      <VolumeButton vol={s?.volume} />
-      <button className={'mb' + (listOpen ? ' on' : '')} title="All songs in this playlist" onClick={() => setListOpen((o) => !o)} disabled={!track}>
-        <Icon.List size={14} />
-      </button>
       <button className="mb" title="Lock: see-through and click-through (⌃⌥L)" onClick={() => bridge.setMini({ locked: true })}>
         <Icon.Lock size={13} />
       </button>
@@ -261,7 +263,7 @@ export default function Mini() {
   const controls = (
     <div className="m-ctl">
       {!tiny && (
-        <button className={'mb' + (s?.smartOn ? ' accent' : s?.shuffle ? ' accent' : '')} title={s?.smartOn ? 'Smart Shuffle' : 'Shuffle'} onClick={() => c('shuffle')}>
+        <button className={'mb m-mode' + (s?.smartOn ? ' accent' : s?.shuffle ? ' accent' : '')} title={s?.smartOn ? 'Smart Shuffle' : 'Shuffle'} onClick={() => c('shuffle')}>
           {s?.smartOn ? <Icon.SmartShuffle size={15} /> : <Icon.Shuffle size={15} />}
         </button>
       )}
@@ -275,7 +277,7 @@ export default function Mini() {
         <Icon.Next size={16} />
       </button>
       {!tiny && (
-        <button className={'mb' + (s?.repeat && s.repeat !== 'off' ? ' accent' : '')} title="Repeat" onClick={() => c('repeat')}>
+        <button className={'mb m-mode' + (s?.repeat && s.repeat !== 'off' ? ' accent' : '')} title="Repeat" onClick={() => c('repeat')}>
           <Icon.Repeat size={15} />
           {s?.repeat === 'one' && <span className="one">1</span>}
         </button>
@@ -317,9 +319,32 @@ export default function Mini() {
     </>
   );
 
+  // roomy layouts: times beside the controls + a volume row; small ones: volume and list beside the controls
+  const roomy = layout === 'tall' || (layout === 'art' && w >= 360 && h >= 360);
+  const volRow = (
+    <div className="m-volrow">
+      <InlineVolume vol={s?.volume} />
+      {listBtn}
+    </div>
+  );
+  const ctlRow = (
+    <div className="m-card-row">
+      {roomy ? <span className="m-time">{secToDuration(t)}</span> : volBtn}
+      {controls}
+      {roomy ? <span className="m-time right">{secToDuration(s?.duration || 0)}</span> : listBtn}
+    </div>
+  );
+  const progRow = roomy || locked ? progress : (
+    <div className="m-progrow">
+      <span className="m-time">{secToDuration(t)}</span>
+      {progress}
+      <span className="m-time">{secToDuration(s?.duration || 0)}</span>
+    </div>
+  );
+
   if (layout === 'wide')
     return (
-      <Shell edge={locked ? null : edge} bar={winBtns} className={'wide' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
+      <Shell panel={panel} edge={locked ? null : edge} bar={winBtns} className={'wide' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
         <div className="m-wide">
           <Art url={art} className="m-tile m-wide-art" />
           <div className="m-wide-main">
@@ -331,7 +356,10 @@ export default function Mini() {
             {!locked && (
               <div className="m-wide-ctl">
                 {controls}
-                {w >= 520 && <InlineVolume vol={s?.volume} />}
+                <span className="m-side">
+                  {w >= 560 ? <InlineVolume vol={s?.volume} /> : volBtn}
+                  {listBtn}
+                </span>
               </div>
             )}
             <div className="m-wide-prog">
@@ -345,7 +373,7 @@ export default function Mini() {
 
   if (layout === 'art')
     return (
-      <Shell edge={locked ? null : edge} bar={winBtns} className={'art' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')}>
+      <Shell panel={panel} edge={locked ? null : edge} bar={winBtns} className={'art' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')}>
         <div className="m-artlay">
           <Art url={art} className="m-artlay-art" />
           <div className="m-glass">
@@ -354,15 +382,9 @@ export default function Mini() {
               {!locked && addBtn(true)}
             </div>
             {lyricLine}
-            {progress}
-            {!locked && (
-              <div className="m-card-row">
-                <span className="m-time">{secToDuration(t)}</span>
-                {controls}
-                <span className="m-time right">{secToDuration(s?.duration || 0)}</span>
-              </div>
-            )}
-            {!locked && w >= 360 && h >= 360 && <InlineVolume vol={s?.volume} />}
+            {progRow}
+            {!locked && ctlRow}
+            {!locked && roomy && volRow}
           </div>
         </div>
       </Shell>
@@ -370,17 +392,23 @@ export default function Mini() {
 
   if (layout === 'bar')
     return (
-      <Shell edge={locked ? null : edge} bar={winBtns} className={'bar' + (tiny ? ' tiny' : '') + (midBar ? ' mid' : '') + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={midBar ? art : null}>
+      <Shell panel={panel} edge={locked ? null : edge} bar={winBtns} className={'bar' + (tiny ? ' tiny' : '') + (midBar ? ' mid' : '') + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={midBar ? art : null}>
         <Art url={art} className="m-tile m-bar-art" />
         <div className="m-bar-main">
           <div className="m-bar-top">
             {titles}
-            {lockBadge}
+            {!locked && !tiny && (
+              <span className="m-side">
+                {volBtn}
+                {listBtn}
+              </span>
+            )}
           </div>
           {!locked && (
             <div className="m-bar-row">
-              {!tiny && addBtn(false)}
+              {tiny ? volBtn : addBtn(false)}
               {controls}
+              {tiny && listBtn}
               {showTime && (
                 <span className="m-time">
                   {secToDuration(t)} / {secToDuration(s?.duration || 0)}
@@ -394,7 +422,7 @@ export default function Mini() {
     );
 
   return (
-    <Shell edge={locked ? null : edge} bar={winBtns} className={layout + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
+    <Shell panel={panel} edge={locked ? null : edge} bar={winBtns} className={layout + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
       <div className="m-card">
         <div className="m-card-artwrap">
           <Art url={art} className="m-tile m-card-art" />
@@ -406,15 +434,9 @@ export default function Mini() {
             {!locked && addBtn(true)}
           </div>
           {lyricLine}
-          {progress}
-          {!locked && (
-            <div className="m-card-row">
-              <span className="m-time">{secToDuration(t)}</span>
-              {controls}
-              <span className="m-time right">{secToDuration(s?.duration || 0)}</span>
-            </div>
-          )}
-          {!locked && layout === 'tall' && <InlineVolume vol={s?.volume} />}
+          {progRow}
+          {!locked && ctlRow}
+          {!locked && layout === 'tall' && volRow}
         </div>
       </div>
       {layout === 'tall' && !locked && (
@@ -452,10 +474,11 @@ export default function Mini() {
 }
 
 /** Window shell: content in the middle, options bar slides in at the top or bottom edge. */
-function Shell({ edge, bar, className, onMenu, children, ambient }) {
+function Shell({ panel, edge, bar, className, onMenu, children, ambient }) {
   return (
     <div className={'mini ' + className + (edge ? ' edge-' + edge : '')} onContextMenu={(e) => (e.preventDefault(), onMenu())}>
       <Ambient url={ambient} />
+      {panel}
       <div className="m-content" key={className.split(' ')[0]}>
         {children}
       </div>

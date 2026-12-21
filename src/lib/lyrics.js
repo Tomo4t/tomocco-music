@@ -39,22 +39,26 @@ const norm = (x) => String(x || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' 
  */
 export function alignTo(lrc, ytm) {
   const ref = ytm.filter((x) => x.text);
+  const src = lrc.map((x, i) => ({ i, n: norm(x.text) })).filter((x) => x.n);
+  const rn = ref.map((x) => norm(x.text));
+  // longest run of lines both files share, in order (extra or missing lines on either side are fine)
+  const N = src.length;
+  const M = rn.length;
+  const L = Array.from({ length: N + 1 }, () => new Uint16Array(M + 1));
+  for (let i = N - 1; i >= 0; i--) for (let k = M - 1; k >= 0; k--) L[i][k] = src[i].n === rn[k] ? L[i + 1][k + 1] + 1 : Math.max(L[i + 1][k], L[i][k + 1]);
   const diffs = [];
   const ends = new Map();
-  let j = 0;
-  for (let i = 0; i < lrc.length; i++) {
-    const n = norm(lrc[i].text);
-    if (!n) continue;
-    for (let k = j; k < Math.min(ref.length, j + 4); k++) {
-      if (norm(ref[k].text) === n) {
-        diffs.push(ref[k].t - lrc[i].t);
-        if (ref[k].end) ends.set(i, ref[k].end);
-        j = k + 1;
-        break;
-      }
-    }
+  for (let i = 0, k = 0; i < N && k < M; ) {
+    if (src[i].n === rn[k]) {
+      diffs.push(ref[k].t - lrc[src[i].i].t);
+      if (ref[k].end) ends.set(src[i].i, ref[k].end);
+      i++;
+      k++;
+    } else if (L[i + 1][k] >= L[i][k + 1]) i++;
+    else k++;
   }
-  if (diffs.length < 3) return lrc; // can't compare: trust the word file as it is
+  // too little in common to prove it's the same song: use the recording's own timing instead
+  if (diffs.length < 3 || diffs.length < Math.min(N, M) * 0.5) return null;
   const sorted = [...diffs].sort((a, b) => a - b);
   const med = sorted[sorted.length >> 1];
   const spread = [...diffs.map((d) => Math.abs(d - med))].sort((a, b) => a - b)[diffs.length >> 1];
