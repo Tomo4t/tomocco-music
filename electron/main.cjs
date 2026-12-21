@@ -541,8 +541,17 @@ function miniHoverWatch() {
     const p = screen.getCursorScreenPoint();
     const b = miniWin.getBounds();
     const inside = !settings.mini.locked && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
-    if (inside) miniHoverOffAt = Date.now() + 450;
-    const want = inside || Date.now() < miniHoverOffAt;
+    // gesture: the bar only comes up when the pointer reaches the bottom edge;
+    // once up, it stays while the pointer is over the mini player
+    const atEdge = inside && p.y >= b.y + b.height - 24;
+    let want;
+    if (miniHoverState) {
+      if (inside) miniHoverOffAt = Date.now() + 450;
+      want = inside || Date.now() < miniHoverOffAt;
+    } else {
+      want = atEdge;
+      if (want) miniHoverOffAt = Date.now() + 450;
+    }
     if (want !== miniHoverState) {
       miniHoverState = want;
       miniWin.webContents.send('mini:hover', want);
@@ -961,6 +970,7 @@ function setLyricsPref(p) {
   if (okColor(p.color)) clean.color = p.color;
   if (p.hl === 'same' || okColor(p.hl)) clean.hl = p.hl;
   if (['dark', 'light', 'accent'].includes(p.bgColor)) clean.bgColor = p.bgColor;
+  if (['shadow', 'box', 'bar', 'outline', 'none'].includes(p.bgStyle)) clean.bgStyle = p.bgStyle;
   if (['system', 'rounded', 'serif', 'mono'].includes(p.font)) clean.font = p.font;
   if (['smooth', 'calm', 'off'].includes(p.motion)) clean.motion = p.motion;
   if (typeof p.karaoke === 'boolean') clean.karaoke = p.karaoke;

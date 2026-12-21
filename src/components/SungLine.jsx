@@ -3,7 +3,7 @@
 // - While a note is held, the word's main vowel stretches ("lo-o-ove") and glows, then springs back.
 // - Each letter fills in turn across the word's sung time; a bright edge leads the fill.
 // - On the chorus, little sparks drift up from the sung word on the beat.
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { onFeatures } from '../lib/audiofx.js';
 
 const VOWEL = /[aeiouyàáâãäåèéêëìíîïòóôõöùúûüýÿæœаеёиоуыэюяαεηιουω]/i;
@@ -35,6 +35,36 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
   const curEl = useRef(null);
   const live = useRef(0);
   const sparks = useRef(0);
+  const holdRef = useRef(0);
+  const lastTrail = useRef(0);
+
+  // how much spare room each word's row has: a held word may stretch into it, never past it
+  // (so a stretch can't push a word onto another line, and the size-to-fit never sees it)
+  const rootRef = useRef(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const first = rootRef.current;
+      const line = first?.parentElement;
+      if (!line) return;
+      const ws = [...line.querySelectorAll(':scope > .sw')];
+      const rows = new Map();
+      for (const w of ws) {
+        const r = rows.get(w.offsetTop) || { l: Infinity, r: -Infinity, ws: [] };
+        r.l = Math.min(r.l, w.offsetLeft);
+        r.r = Math.max(r.r, w.offsetLeft + w.offsetWidth);
+        r.ws.push(w);
+        rows.set(w.offsetTop, r);
+      }
+      for (const r of rows.values()) {
+        const slack = Math.max(0, line.clientWidth - (r.r - r.l) - 4);
+        for (const w of r.ws) w.style.setProperty('--room', Math.round(slack * 0.9) + 'px');
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(() => measure());
+    rootRef.current?.parentElement && ro.observe(rootRef.current.parentElement);
+    return () => ro.disconnect();
+  }, [entry]);
 
   const info = useMemo(
     () =>
@@ -73,20 +103,38 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
         const next = words[i + 1];
         if (i < 0 && words[0] && t >= words[0].t - 0.12) return setWi(0);
         if (next) {
-          const early = f.o && t >= next.t - 0.35; // the singer started the next syllable
-          const lateCap = t >= next.t + 0.55; // never fall behind
+          const curDur = i >= 0 ? info[i].dur : 0.4;
+          const nextDur = info[i + 1].dur;
+          // windows scale with the song's pace: quick words get tight windows, slow ones more room
+          const earlyWin = Math.min(0.35, Math.max(0.12, curDur * 0.6));
+          const grace = Math.min(0.6, Math.max(0.25, 0.18 + nextDur * 0.35));
+          const early = f.o && t >= next.t - earlyWin; // the singer started the next syllable
+          const lateCap = t >= next.t + grace; // never fall behind
           const released = t >= next.t && !f.s && f.v < 0.3; // note let go on time
-          if (early || lateCap || released) setWi(i + 1);
+          if (early || lateCap || released) {
+            holdRef.current = 0;
+            setWi(i + 1);
+          }
         }
         // held note -> stretch + glow on the current word
         const el = curEl.current;
         if (el && i >= 0) {
           const start = words[i].t;
-          const heldFor = t - start - Math.min(info[i].dur * 0.75, 0.45);
-          const hold = f.s && f.v > 0.3 && heldFor > 0 ? Math.min(1, heldFor / 1.4) : 0;
-          el.style.setProperty('--hold', hold.toFixed(3));
-          // sparks on the beat: chorus, or a big held note
-          if (sparkle && f.b && (chorus || hold > 0.35) && sparks.current < 14) spawnSparks(el, 2 + Math.round(f.e * 3), sparks);
+          const heldFor = t - start - Math.max(0.28, Math.min(info[i].dur * 0.55, 0.5));
+          const target = f.s && f.v > 0.3 && heldFor > 0 ? Math.min(1, heldFor / 1.2) : 0;
+          // ease in quickly, let go softly (no flicker between frames)
+          const h = holdRef.current + (target - holdRef.current) * (target > holdRef.current ? 0.35 : 0.15);
+          holdRef.current = h < 0.005 ? 0 : h;
+          el.style.setProperty('--hold', holdRef.current.toFixed(3));
+          el.classList.toggle('holding', holdRef.current > 0.12);
+          const sv = el.querySelector('.sv') || el;
+          // sparks on the beat (chorus or a big held note), and a comet trail off a long held vowel
+          if (sparkle && f.b && (chorus || holdRef.current > 0.35) && sparks.current < 16) spawnSparks(sv, 2 + Math.round(f.e * 3), sparks, false);
+          const now = performance.now();
+          if (sparkle && holdRef.current > 0.3 && now - lastTrail.current > 110 && sparks.current < 16) {
+            lastTrail.current = now;
+            spawnSparks(sv, 1, sparks, true);
+          }
         }
       }),
     [entry, info, chorus, sparkle]
@@ -94,6 +142,7 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
 
   return (
     <>
+      <i ref={rootRef} className="sw-anchor" aria-hidden />
       {words.map((w, k) => {
         const st = k < wi ? 'done' : k === wi ? 'cur' : 'todo';
         const chars = [...w.text];
@@ -102,9 +151,29 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
           <Fragment key={k}>
             <span className={'sw ' + st} ref={k === wi ? curEl : null} style={{ '--wd': info[k].dur.toFixed(3) + 's', '--n': n }}>
               {chars.map((ch, j) => (
-                <span key={j} className={'ch' + (j === info[k].sv ? ' sv' : '')} style={{ '--i': j }}>
-                  {ch}
-                </span>
+                <Fragment key={j}>
+                  {j === info[k].sv ? (
+                    // the stretch vowel + its echo trail (the trail floats: it never takes up space)
+                    <span className="svw">
+                      <span className="ch sv" style={{ '--i': j }}>
+                        {ch}
+                      </span>
+                      {k >= wi - 1 && k <= wi + 1 && (
+                        <span className="echo" aria-hidden>
+                          {[1, 2, 3, 4, 5].map((g) => (
+                            <span key={g} className="gh" style={{ '--g': g }}>
+                              {ch}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="ch" style={{ '--i': j }}>
+                      {ch}
+                    </span>
+                  )}
+                </Fragment>
               ))}
             </span>{' '}
           </Fragment>
@@ -114,15 +183,16 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
   );
 }
 
-function spawnSparks(el, count, counter) {
+function spawnSparks(el, count, counter, trail) {
   for (let i = 0; i < count; i++) {
     const s = document.createElement('i');
-    s.className = 'spark';
-    const dx = (Math.random() - 0.5) * 1.6;
-    const dy = -0.6 - Math.random() * 0.9;
+    s.className = 'spark' + (trail ? ' trail' : '');
+    // trail: drifts back and up off the stretched vowel; burst: pops upward around the word
+    const dx = trail ? -0.4 - Math.random() * 0.9 : (Math.random() - 0.5) * 1.6;
+    const dy = trail ? -0.2 - Math.random() * 0.5 : -0.6 - Math.random() * 0.9;
     s.style.setProperty('--dx', dx.toFixed(2) + 'em');
     s.style.setProperty('--dy', dy.toFixed(2) + 'em');
-    s.style.left = 10 + Math.random() * 80 + '%';
+    s.style.left = (trail ? 60 + Math.random() * 40 : 10 + Math.random() * 80) + '%';
     s.style.animationDelay = (Math.random() * 0.12).toFixed(2) + 's';
     counter.current++;
     s.addEventListener('animationend', () => (s.remove(), counter.current--), { once: true });

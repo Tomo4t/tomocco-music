@@ -1,7 +1,7 @@
-// Hook: keeps line-synced lyrics locked to the singer (see makeCalibrator).
+// Hooks that keep line-synced lyrics locked to the singer.
 import { useEffect, useRef, useState } from 'react';
 import { onFeatures } from './audiofx.js';
-import { getAutoOffset, makeCalibrator } from './lyricsync.js';
+import { getAutoOffset, makeCalibrator, makeRetimer } from './lyricsync.js';
 
 export function useAutoOffset(videoId, timeline, manualOff, enabled) {
   const [auto, setAuto] = useState(() => getAutoOffset(videoId));
@@ -16,4 +16,21 @@ export function useAutoOffset(videoId, timeline, manualOff, enabled) {
     return onFeatures((f) => 'o' in f && feed(f));
   }, [videoId, enabled]);
   return enabled ? auto : 0;
+}
+
+/** Synced lines, re-timed by listening when the file's timing is off. Returns { lines, fixed, n }. */
+export function useRetimed(videoId, synced) {
+  const [out, setOut] = useState({ lines: synced, fixed: false, n: 0 });
+  useEffect(() => {
+    if (!videoId || !synced?.length) return setOut({ lines: synced, fixed: false, n: 0 });
+    const base = synced.filter((l) => l.text);
+    const empties = synced.filter((l) => !l.text);
+    const feed = makeRetimer(videoId, base, (adj, st) => {
+      // keep the file's empty lines (instrumental breaks) where they were, relative to their neighbours
+      const merged = [...adj, ...empties].sort((a, b) => a.t - b.t);
+      setOut({ lines: merged, fixed: st.fixed, n: st.n });
+    });
+    return onFeatures((f) => 'o' in f && feed(f));
+  }, [videoId, synced]);
+  return out;
 }

@@ -14,7 +14,7 @@ import { getLyrics } from '../lib/lyrics.js';
 import { buildTimeline, entryAt, getOffset, nextChange, onOffsets, setOffset } from '../lib/lyricsync.js';
 import { useAudioReactive } from '../lib/audiofx.js';
 import { useAutoSync, plainToLines } from '../lib/autosync.js';
-import { useAutoOffset } from '../lib/autocal.js';
+import { useRetimed } from '../lib/autocal.js';
 import { SungLine } from '../components/SungLine.jsx';
 import { importer, parseSpotifyFile, newJob, runJob, applyJob, stopJob, clearJob, setItem } from '../lib/importer.js';
 
@@ -611,11 +611,12 @@ export function LyricsView() {
   const now = () => (status.time || 0) + (running ? (Date.now() - (status.at || Date.now())) / 1000 : 0) + off + autoRef.current;
   useAudioReactive(box, 'app', true);
   const auto = useAutoSync(track?.videoId, data?.plain, !data?.synced && !!data?.plain);
+  const retimed = useRetimed(track?.videoId, data?.synced || null);
   const tl = useMemo(
-    () => (data?.synced ? buildTimeline(data.synced, status.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, status.duration || 0, { open: true }) : []),
-    [data, status.duration > 0, auto?.lines]
+    () => (data?.synced ? buildTimeline(retimed.lines || data.synced, status.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, status.duration || 0, { open: true }) : []),
+    [data, status.duration > 0, auto?.lines, retimed.lines]
   );
-  const autoOff = useAutoOffset(track?.videoId, tl, off, !!data?.synced);
+  const autoOff = 0; // re-timing lives in the lines (useRetimed)
   autoRef.current = autoOff;
   const [idx, setIdx] = useState(-1);
   const [epoch, setEpoch] = useState(0);
@@ -693,6 +694,7 @@ export function LyricsView() {
           <div className="ly-source">
             Lyrics provided by {data.source}
             {auto && !data?.synced && <span className="ly-auto">· synced by listening</span>}
+            {retimed.fixed && <span className="ly-auto">· timing fixed by listening</span>}
             {tl.length > 0 && (
               <span className="ly-nudge">
                 <button onClick={() => setOffset(track.videoId, off - 0.1)} title="Show lyrics later">−</button>

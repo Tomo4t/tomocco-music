@@ -222,3 +222,88 @@ export function makeCalibrator(id, getTimeline, getManual, onChange) {
     quiet = 0;
   };
 }
+
+// ---------- re-timing: fix badly timed lyric files by listening ----------
+// Every time the singer starts a phrase after a pause, the matching line gets its real start time.
+// Lines in between follow their neighbours' corrections (handles files that drift).
+// If the corrections disagree a lot, the file was badly timed -> flagged "fixed".
+const RT_KEY = (id) => 'tm.retime.' + id;
+export function readRetime(id) {
+  try {
+    return (id && JSON.parse(localStorage.getItem(RT_KEY(id)) || 'null')) || null;
+  } catch {
+    return null;
+  }
+}
+export function clearRetime(id) {
+  try {
+    localStorage.removeItem(RT_KEY(id));
+  } catch {}
+}
+export function makeRetimer(id, base, onChange) {
+  // base: [{t, text, words?}] from the lyric file (only lines with text)
+  const saved = readRetime(id);
+  const corr = new Map(saved && saved.n === base.length ? Object.entries(saved.corr || {}).map(([k, v]) => [Number(k), v]) : []);
+  const deltaAt = (i) => {
+    if (corr.has(i)) return corr.get(i) - base[i].t;
+    let p = -1;
+    let q = -1;
+    for (let k = i - 1; k >= 0; k--) if (corr.has(k)) (p = k), (k = -1);
+    for (let k = i + 1; k < base.length; k++) if (corr.has(k)) (q = k), (k = base.length);
+    const dp = p >= 0 ? corr.get(p) - base[p].t : null;
+    const dq = q >= 0 ? corr.get(q) - base[q].t : null;
+    if (dp != null && dq != null) return dp + ((dq - dp) * (i - p)) / (q - p);
+    return dp ?? dq ?? 0;
+  };
+  const eff = (i) => base[i].t + deltaAt(i);
+  const stats = () => {
+    const ds = [...corr.entries()].map(([i, c]) => c - base[i].t).sort((a, b) => a - b);
+    if (ds.length < 4) return { fixed: false, n: ds.length };
+    const med = ds[ds.length >> 1];
+    const mad = ds.map((d) => Math.abs(d - med)).sort((a, b) => a - b)[ds.length >> 1];
+    return { fixed: mad > 0.3 || ds[ds.length - 1] - ds[0] > 1.2 || Math.abs(med) > 0.6, n: ds.length, med };
+  };
+  const adjusted = () =>
+    base.map((l, i) => {
+      const d = deltaAt(i);
+      return d ? { ...l, t: l.t + d, words: l.words ? l.words.map((w) => ({ ...w, t: w.t + d })) : l.words } : l;
+    });
+  const save = () => {
+    const st = stats();
+    try {
+      localStorage.setItem(RT_KEY(id), JSON.stringify({ n: base.length, corr: Object.fromEntries(corr), fixed: st.fixed, count: st.n }));
+    } catch {}
+    onChange(adjusted(), st);
+  };
+  let quiet = 0;
+  let lastT = -1;
+  onChange(adjusted(), stats());
+  return function feed(f) {
+    const dt = lastT < 0 ? 0 : Math.max(0, Math.min(0.2, f.t - lastT));
+    const jumped = lastT >= 0 && Math.abs(f.t - lastT) > 1.5;
+    lastT = f.t;
+    if (jumped) return (quiet = 0);
+    if (f.v < 0.2) return (quiet += dt);
+    if (quiet >= 0.4 && f.v > 0.42) {
+      // which line is this phrase? the one whose (current best) start is nearest
+      let best = -1;
+      let bestD = 1e9;
+      for (let i = 0; i < base.length; i++) {
+        const d = Math.abs(eff(i) - f.t);
+        if (d < bestD) (bestD = d), (best = i);
+      }
+      const near = corr.size ? 1.4 : 2.8; // once we know the song's drift, only nearby lines
+      if (best >= 0 && bestD < near) {
+        const prevOk = best === 0 || eff(best - 1) < f.t - 0.35;
+        const nextOk = best === base.length - 1 || eff(best + 1) > f.t + 0.35;
+        if (prevOk && nextOk) {
+          const old = corr.get(best);
+          // refine slowly if we already had a reading, so one stray onset can't wreck it
+          corr.set(best, old == null ? f.t - 0.05 : old * 0.6 + (f.t - 0.05) * 0.4);
+          save();
+        }
+      }
+    }
+    quiet = 0;
+  };
+}

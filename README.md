@@ -66,6 +66,8 @@ Avatar menu → **Import from Spotify**, or the **+** next to Your Library:
 3. The app finds every song on YouTube Music in the background. You review anything unsure, then it likes them and/or adds them to a new playlist.
 
 ## Floating mini player
+Move the pointer to the mini player's bottom edge to bring up its options bar (it stays while you're over the mini player).
+
 
 Open it with the mini-player button (top right or in the player bar) or **Ctrl/⌘ + Shift + M**. Resize it by dragging its edges and the layout adapts: a slim bar, a big-artwork card, or (tall) card + Up next with Smart Shuffle suggestions. Right-click → *Size* has presets.
 
@@ -84,7 +86,9 @@ While lyrics are showing, the app listens to the song (a silent tap in the playe
 - each word fills with colour across the time it's sung; long held notes fill slowly and stretch a touch
 - a soft glow behind the lyrics swells with the music and kicks on the beat; the sung line breathes with it
 - **follows the singer word by word**: the next word lights when the voice starts a new syllable (never more than ~0.35 s early or ~0.55 s late)
-- **held notes stretch**: while a note is held, the word's main vowel stretches out ("lo-o-ove") and glows, then springs back
+- **held notes stretch**: while a note is held, the vowel streams out into a glowing echo trail ("lo-o-o-ove"), the word ripples and warms toward the accent, and sparks trail off it; it springs back when the note ends. The stretch only uses the row's spare room, so it never re-wraps the line and never changes the size-to-fit
+- **badly timed lyric files are fixed by listening**: every line the singer starts after a pause gets its real start time, lines in between follow their neighbours (handles files that drift), and the Sync tab says when a file was fixed
+- **backdrops**: soft shadow (default), box, fade bar, outline or none
 - **always in sync**: for timed lyrics, each phrase start is compared with the singer and the song's timing is auto-tuned (Edit → Sync shows it)
 - **knows the song**: repeated lines are treated as the chorus (brighter glow, sparks on the beat), and big moments (a drop, the chorus hitting) send out a ring of light
 - songs that only have plain lyrics get **auto-synced by listening**: each line is timed as it's sung and remembered for next time (nudge it in Edit → Sync if needed)

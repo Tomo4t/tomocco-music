@@ -1,13 +1,13 @@
 // Floating desktop lyrics. Click-through while locked; unlock to move / resize it.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { getAutoOffset } from './lib/lyricsync.js';
+import { readRetime, clearRetime } from './lib/lyricsync.js';
 import { buildTimeline, entryAt, getNowShowing, getOffset, makeClock, nextChange, onNowShowing, onOffsets, setNowShowing, setOffset } from './lib/lyricsync.js';
 import * as Icon from './components/Icons.jsx';
 import { bridge } from './lib/api.js';
 import { useSlidePill } from './lib/slide.js';
 import { ColorPicker } from './components/ColorPicker.jsx';
 import { useAudioReactive, useFakeGroove, onFeatures } from './lib/audiofx.js';
-import { useAutoOffset } from './lib/autocal.js';
+import { useRetimed } from './lib/autocal.js';
 import { SungLine } from './components/SungLine.jsx';
 import { useAutoSync, plainToLines } from './lib/autosync.js';
 import { getLyrics } from './lib/lyrics.js';
@@ -84,17 +84,17 @@ export default function LyricsOverlay() {
   const rootRef = useRef(null);
   useAudioReactive(rootRef, 'lyrics', prefs.glow !== false || prefs.karaoke !== false);
   const auto = useAutoSync(trackId, lyr?.plain, !lyr?.synced && !!lyr?.plain);
+  const retimed = useRetimed(trackId, lyr?.synced || null);
   const realTl = useMemo(
-    () => (lyr?.synced ? buildTimeline(lyr.synced, s?.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, s?.duration || 0, { open: true }) : []),
-    [lyr, s?.duration > 0, auto?.lines]
+    () => (lyr?.synced ? buildTimeline(retimed.lines || lyr.synced, s?.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, s?.duration || 0, { open: true }) : []),
+    [lyr, s?.duration > 0, auto?.lines, retimed.lines]
   );
   const demo = editing && !realTl.length;
   useFakeGroove(demo);
   const tl = useMemo(() => (demo ? buildTimeline(DEMO_LINES, DEMO_LEN) : realTl), [demo, realTl]);
   const demoStart = useRef(Date.now());
   const running = demo || clock.current.running;
-  const autoOff = useAutoOffset(trackId, realTl, off, !!lyr?.synced);
-  useEffect(() => setEpoch((x) => x + 1), [autoOff]);
+  const autoOff = 0; // re-timing now lives in the lines themselves (useRetimed)
   const now = () => (demo ? ((Date.now() - demoStart.current) / 1000) % DEMO_LEN : clock.current.now() + off + autoOff);
   // big moments: a ring of light goes out from the lyrics
   useEffect(
@@ -144,6 +144,19 @@ export default function LyricsOverlay() {
   const entry = tl[idx] || null;
   // when this entry started showing, in song time (fixes animation delays for its whole life)
   const mountNow = useMemo(() => now(), [idx, epoch, demo, off, autoOff]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the line that just finished drifts up and dissolves while the new one comes in
+  const [outgoing, setOutgoing] = useState(null);
+  const prevLine = useRef(null);
+  useEffect(() => {
+    const cur = entry && entry.kind === 'line' ? { key: idx + '-' + epoch, text: entry.text } : null;
+    const prev = prevLine.current;
+    prevLine.current = cur;
+    if (prev && (!cur || prev.key !== cur.key) && running && prefs.motion !== 'off') {
+      setOutgoing(prev);
+      const tmo = setTimeout(() => setOutgoing((o) => (o === prev ? null : o)), 650);
+      return () => clearTimeout(tmo);
+    }
+  }, [idx, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lineAt = (from, dir) => {
     for (let i = from; i >= 0 && i < tl.length; i += dir) if (tl[i].kind === 'line') return { e: tl[i], i };
@@ -234,12 +247,24 @@ export default function LyricsOverlay() {
     if (!el) return;
     let cur = Number(el.style.getPropertyValue('--fit')) || 1;
     const room = () => window.innerHeight - 6;
+    // measure the plain text only: singing effects (stretch, echoes, sparks, pulses) never change the fit
     const fits = (f) => {
       if (f !== cur) el.style.setProperty('--fit', (cur = f));
-      return el.offsetHeight <= room() && el.scrollWidth <= el.clientWidth + 1;
+      if (el.offsetHeight > room()) return false;
+      // each line's own text must fit its width (the backdrop haze / glow may spill out on purpose)
+      for (const ln of el.children) if (ln.classList.contains('lyo-line') && ln.scrollWidth > ln.clientWidth + 1) return false;
+      return true;
     };
     // Usually 1 layout pass; only when text overflows do we refine (max ~4 passes, not 9).
     const measure = () => {
+      el.classList.add('measuring');
+      try {
+        measureInner();
+      } finally {
+        el.classList.remove('measuring');
+      }
+    };
+    const measureInner = () => {
       let f = 1;
       if (!fits(1)) {
         const over = el.offsetHeight / room();
@@ -268,6 +293,7 @@ export default function LyricsOverlay() {
   }, [shownKey, fs, prefs.lines, prefs.weight, prefs.font, prefs.lineGap]);
 
   const bgBase = prefs.bgColor === 'light' ? '245, 245, 247' : prefs.bgColor === 'accent' ? null : '24, 24, 27';
+  const bgStyle = prefs.bgStyle || 'shadow';
   const bg = bgBase ? `rgba(${bgBase}, ${prefs.bgOpacity ?? 0.35})` : `color-mix(in srgb, var(--accent) ${Math.round((prefs.bgOpacity ?? 0.35) * 100)}%, transparent)`;
   const motion = prefs.motion || 'smooth';
   const cls = [
@@ -281,6 +307,7 @@ export default function LyricsOverlay() {
     demo ? 'demo' : '',
     auto && !lyr?.synced ? 'autosync' : '',
     entry?.kind === 'line' && entry.chorus ? 'in-chorus' : '',
+    'bg-' + bgStyle,
   ].join(' ');
 
   return (
@@ -288,6 +315,8 @@ export default function LyricsOverlay() {
       ref={rootRef}
       className={cls}
       style={{
+        '--bgrgb': bgBase || '24, 24, 27',
+        '--bga': prefs.bgOpacity ?? 0.35,
         '--shf': prefs.shadow !== false ? 'drop-shadow(0 2px 5px rgba(0,0,0,.6))' : 'drop-shadow(0 0 0 transparent)',
         '--fs': fs + 'px',
         '--lc': color,
@@ -305,6 +334,11 @@ export default function LyricsOverlay() {
       {editing && <span className="lyo-tip">{demo ? 'Example text · ' : auto && !lyr?.synced ? 'Auto-synced by listening · ' : ''}Drag to move · drag edges to resize</span>}
       <div className="lyo-box" ref={boxRef} style={{ '--fit': fit }}>
         {shown.map(renderSlot)}
+        {outgoing && (prefs.lines ?? 2) < 3 && (
+          <div className="lyo-out" key={'out' + outgoing.key} aria-hidden>
+            <div>{outgoing.text}</div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -333,7 +367,7 @@ const SWATCHES = [
   ['mint', '#8BE3B5'],
   ['lilac', '#B9A6F5'],
 ];
-const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, motion: 'smooth' };
+const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, motion: 'smooth' };
 
 // Sends at most once per frame; the last value always lands.
 let pend = null;
@@ -461,23 +495,20 @@ function SyncTab() {
 }
 
 function AutoTuned({ id }) {
-  const [a, setA] = useState(getAutoOffset(id));
+  const [r, setR] = useState(readRetime(id));
   useEffect(() => {
-    const iv = setInterval(() => setA(getAutoOffset(id)), 1500);
+    const iv = setInterval(() => setR(readRetime(id)), 1500);
     return () => clearInterval(iv);
   }, [id]);
-  if (!a) return <span className="lyo-note">Listening to the singer keeps the timing locked.</span>;
+  if (!r?.count) return <span className="lyo-note">Listening to the singer keeps the timing locked.</span>;
   return (
     <span className="lyo-note auto">
-      Auto-tuned to the singer: {a > 0 ? '+' : ''}
-      {a.toFixed(2)}s
+      {r.fixed ? `This song's lyric file was badly timed: fixed by listening (${r.count} lines)` : `Locked to the singer (${r.count} lines checked)`}
       <button
         className="ghost"
         onClick={() => {
-          try {
-            localStorage.removeItem('tm.autoOff.' + id);
-          } catch {}
-          setA(0);
+          clearRetime(id);
+          setR(null);
         }}
       >
         Reset
@@ -554,8 +585,16 @@ export function EditBar({ prefs, onLocal }) {
               <Field label="Sung words">
                 <Swatches value={p.hl} onPick={(c) => set({ hl: c })} withSame onCustom={() => setPicking('hl')} />
               </Field>
-              <Field label="Background">
-                <Seg value={p.bgColor} onPick={(k) => set({ bgColor: k })} label="Background" options={[['dark', 'Dark'], ['light', 'Light'], ['accent', 'Accent']]} />
+              <Field label="Backdrop">
+                <Seg
+                  value={p.bgStyle || 'shadow'}
+                  onPick={(k) => set({ bgStyle: k })}
+                  label="Backdrop"
+                  options={[['shadow', 'Soft shadow'], ['box', 'Box'], ['bar', 'Fade bar'], ['outline', 'Outline'], ['none', 'None']]}
+                />
+              </Field>
+              <Field label="Tint">
+                <Seg value={p.bgColor} onPick={(k) => set({ bgColor: k })} label="Tint" options={[['dark', 'Dark'], ['light', 'Light'], ['accent', 'Accent']]} />
               </Field>
               <Range label="Back" value={Math.round(p.bgOpacity * 100)} min={0} max={90} onChange={(v) => set({ bgOpacity: v / 100 })} fmt={(v) => v + '%'} />
               <Range label="Text" value={Math.round(p.textOpacity * 100)} min={20} max={100} onChange={(v) => set({ textOpacity: v / 100 })} fmt={(v) => v + '%'} />
