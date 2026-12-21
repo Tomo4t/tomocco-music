@@ -303,6 +303,19 @@ export const mockBridge = {
   async login() {},
   async logout() {},
   async reloadPlayer() {},
+  onLyricsAdapt(f) {
+    window.__mockAdapt = f;
+    return () => {};
+  },
+  openScreenPrefs() {},
+  sendMiniList() {},
+  onMiniList(f) {
+    window.__mockList = f;
+    return () => {};
+  },
+  async timedLyrics() {
+    return window.__mockTimed || null;
+  },
   audioWant() {},
   onAudioFeatures(f) {
     window.__mockAF = f;

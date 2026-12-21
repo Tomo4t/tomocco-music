@@ -4,7 +4,7 @@
 //   ytmWin   : hidden music.youtube.com page that does the actual playback with the user's account
 //   miniWin  : floating mini player (always on top, can follow you across macOS Spaces / full-screen apps)
 //   loginWin : visible Google sign-in window (shares the ytm session)
-const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut, desktopCapturer, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createUpdater } = require('./updater.cjs');
@@ -604,6 +604,8 @@ function showMiniMenu() {
           { type: 'separator' },
         ]
       : []),
+    { label: 'Open Tomocco Music', click: () => showMain() },
+    { type: 'separator' },
     { label: 'Lock (clicks pass through)   ⌃⌥L', type: 'checkbox', checked: !!settings.mini.locked, click: (i) => setMiniPref({ locked: i.checked }) },
     {
       label: 'See-through',
@@ -793,7 +795,9 @@ function createLyricsWindow() {
   lyricsWin.loadURL(rendererURL('lyrics'));
   lyricsWin.once('ready-to-show', () => {
     applyLyricsLook();
+    applyLyricsGlass();
     lyricsWin.showInactive();
+    setTimeout(syncAdaptive, 600);
     if (lastPlayerState) lyricsWin.webContents.send('player:state', lastPlayerState);
   });
   const remember = () => {
@@ -812,6 +816,7 @@ function createLyricsWindow() {
   lyricsWin.on('resize', placeSoon);
   lyricsWin.on('closed', () => {
     lyricsWin = null;
+    clearInterval(adaptTimer);
     if (listeners.delete('lyrics')) syncListening();
     syncLyricsEditor();
     clearInterval(lyrHoverTimer);
@@ -954,6 +959,90 @@ function toggleLyrics(force) {
   sendLyricsPrefs();
 }
 
+// Frosted glass behind the lyrics: the OS blurs whatever is behind the window.
+function applyLyricsGlass() {
+  if (!lyricsWin || lyricsWin.isDestroyed()) return;
+  const on = settings.lyrics.bgStyle === 'glass';
+  try {
+    if (isMac) {
+      lyricsWin.setVibrancy(on ? 'hud' : null);
+      macwin.roundWindow(lyricsWin, on ? settings.lyrics.radius ?? 18 : 0);
+    }
+    else if (process.platform === 'win32' && lyricsWin.setBackgroundMaterial) lyricsWin.setBackgroundMaterial(on ? 'acrylic' : 'none');
+  } catch {}
+}
+
+// Adaptive: look at what's on screen right around the lyrics (never under them, so we never
+// read our own text) and tell the lyrics how bright it is and what colour it leans to.
+let adaptTimer = null;
+let adaptBusy = false;
+let adaptLast = null;
+function sendAdapt(a) {
+  adaptLast = a;
+  for (const w of [lyricsWin, lyrEdit]) if (w && !w.isDestroyed()) w.webContents.send('lyrics:adapt', a);
+}
+function syncAdaptive() {
+  clearInterval(adaptTimer);
+  adaptTimer = null;
+  if (settings.lyrics.adapt !== 'match' || !lyricsWin || lyricsWin.isDestroyed()) {
+    if (adaptLast) sendAdapt(null);
+    return;
+  }
+  adaptTimer = setInterval(sampleBehindLyrics, 1500);
+  sampleBehindLyrics();
+}
+async function sampleBehindLyrics() {
+  if (adaptBusy || !lyricsWin || lyricsWin.isDestroyed() || !lyricsWin.isVisible()) return;
+  if (isMac && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('screen') === 'denied') {
+    sendAdapt({ status: 'needs-permission' });
+    return;
+  }
+  adaptBusy = true;
+  try {
+    const lb = lyricsWin.getBounds();
+    const d = screen.getDisplayMatching(lb);
+    const W = 480;
+    const scale = W / d.bounds.width;
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: W, height: Math.round(d.bounds.height * scale) } });
+    const src = sources.find((x) => String(x.display_id) === String(d.id)) || sources[0];
+    if (!src || src.thumbnail.isEmpty()) throw new Error('no capture');
+    const img = src.thumbnail;
+    const { width: iw, height: ih } = img.getSize();
+    const bmp = img.toBitmap(); // BGRA
+    // a band around the lyrics window, in thumbnail pixels
+    const pad = Math.max(6, Math.round(40 * scale));
+    const x0 = Math.round((lb.x - d.bounds.x) * scale);
+    const y0 = Math.round((lb.y - d.bounds.y) * scale);
+    const x1 = Math.round((lb.x + lb.width - d.bounds.x) * scale);
+    const y1 = Math.round((lb.y + lb.height - d.bounds.y) * scale);
+    const e0 = lyrEdit && !lyrEdit.isDestroyed() && lyrEdit.isVisible() ? lyrEdit.getBounds() : null;
+    const eb = e0 && [Math.round((e0.x - d.bounds.x) * scale), Math.round((e0.y - d.bounds.y) * scale), Math.round((e0.x + e0.width - d.bounds.x) * scale), Math.round((e0.y + e0.height - d.bounds.y) * scale)];
+    let n = 0, r = 0, g = 0, b = 0, lum2 = 0, lumS = 0;
+    for (let y = Math.max(0, y0 - pad); y < Math.min(ih, y1 + pad); y += 2) {
+      for (let x = Math.max(0, x0 - pad); x < Math.min(iw, x1 + pad); x += 2) {
+        if (x >= x0 && x < x1 && y >= y0 && y < y1) continue; // skip the lyrics themselves
+        if (eb && x >= eb[0] && x < eb[2] && y >= eb[1] && y < eb[3]) continue; // and our own editor bar
+        const i = (y * iw + x) * 4;
+        const B = bmp[i], G = bmp[i + 1], R = bmp[i + 2];
+        const L = (0.2126 * R + 0.7152 * G + 0.0722 * B) / 255;
+        r += R; g += G; b += B; lumS += L; lum2 += L * L; n++;
+      }
+    }
+    if (!n) throw new Error('nothing to sample');
+    const lum = lumS / n;
+    const busy = Math.sqrt(Math.max(0, lum2 / n - lum * lum)); // how busy/contrasty the area is
+    const blank = r + g + b === 0; // no permission yet: macOS hands back a black picture
+    sendAdapt(blank ? { status: 'needs-permission' } : { status: 'ok', lum, busy, rgb: [Math.round(r / n), Math.round(g / n), Math.round(b / n)] });
+  } catch {
+    sendAdapt({ status: 'unavailable' });
+  } finally {
+    adaptBusy = false;
+  }
+}
+ipcMain.on('lyrics:openScreenPrefs', () => {
+  if (isMac) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+});
+
 function setLyricsPref(p) {
   const L = settings.lyrics;
   const clean = {};
@@ -969,8 +1058,14 @@ function setLyricsPref(p) {
   const okColor = (c) => ['white', 'accent', 'yellow', 'cyan', 'pink', 'mint', 'lilac'].includes(c) || /^#[0-9a-f]{6}$/i.test(c || '');
   if (okColor(p.color)) clean.color = p.color;
   if (p.hl === 'same' || okColor(p.hl)) clean.hl = p.hl;
-  if (['dark', 'light', 'accent'].includes(p.bgColor)) clean.bgColor = p.bgColor;
-  if (['shadow', 'box', 'bar', 'outline', 'none'].includes(p.bgStyle)) clean.bgStyle = p.bgStyle;
+  if (['dark', 'light', 'accent'].includes(p.bgColor) || /^#[0-9a-f]{6}$/i.test(p.bgColor || '')) clean.bgColor = p.bgColor;
+  if (['shadow', 'faded', 'box', 'glass', 'bar', 'outline', 'none'].includes(p.bgStyle)) clean.bgStyle = p.bgStyle;
+  if (['off', 'match'].includes(p.adapt)) clean.adapt = p.adapt;
+  if (['normal', 'upper', 'lower'].includes(p.textCase)) clean.textCase = p.textCase;
+  if (p.tracking != null) clean.tracking = num(p.tracking, -4, 12);
+  if (p.radius != null) clean.radius = num(p.radius, 0, 40);
+  if (['subtle', 'normal', 'max'].includes(p.fx)) clean.fx = p.fx;
+  for (const k of ['sparks', 'echo', 'pulse', 'rings']) if (typeof p[k] === 'boolean') clean[k] = p[k];
   if (['system', 'rounded', 'serif', 'mono'].includes(p.font)) clean.font = p.font;
   if (['smooth', 'calm', 'off'].includes(p.motion)) clean.motion = p.motion;
   if (typeof p.karaoke === 'boolean') clean.karaoke = p.karaoke;
@@ -978,8 +1073,12 @@ function setLyricsPref(p) {
   if (p.lineGap != null) clean.lineGap = num(p.lineGap, 0, 24);
   if (['center', 'left', 'right'].includes(p.align)) clean.align = p.align;
   const winChange = ('locked' in clean && clean.locked !== L.locked) || ('follow' in clean && clean.follow !== L.follow);
+  const glassChange = 'bgStyle' in clean && (clean.bgStyle === 'glass') !== (L.bgStyle === 'glass');
+  const adaptChange = 'adapt' in clean && clean.adapt !== L.adapt;
   settings.lyrics = { ...L, ...clean };
   saveSettings();
+  if (glassChange || ('radius' in clean && settings.lyrics.bgStyle === 'glass')) applyLyricsGlass();
+  if (adaptChange) syncAdaptive();
   if (winChange) applyLyricsLook();
   else sendLyricsPrefs({ styleOnly: true });
   if (p.reset && lyricsWin && !lyricsWin.isDestroyed()) {
@@ -991,6 +1090,10 @@ function setLyricsPref(p) {
 // ---------------- IPC ----------------
 const ALLOWED_ENDPOINT = /^[a-z_/]+(\?[\w=&%.-]*)?$/i;
 
+ipcMain.handle('ytm:timedLyrics', async (_e, browseId) => {
+  if (!/^MPLY[\w-]+$/.test(String(browseId || ''))) return null;
+  return ytmExec(`window.__tm.timedLyrics && window.__tm.timedLyrics(${JSON.stringify(browseId)})`);
+});
 ipcMain.handle('ytm:api', async (_e, endpoint, body) => {
   if (typeof endpoint !== 'string' || !ALLOWED_ENDPOINT.test(endpoint)) throw new Error('bad endpoint');
   return ytmExec(`window.__tm.api(${JSON.stringify(endpoint)}, ${JSON.stringify(body || {})})`);
@@ -1076,12 +1179,44 @@ ipcMain.on('mini:cmd', (e, cmd, arg) => {
   if (cmd === 'add-menu') return showAddMenu(miniWin);
   if (cmd === 'lyrics') return toggleLyrics();
   if (cmd === 'close') return toggleMini(false);
+  if (cmd === 'list-size') return miniListSize(!!arg);
   sendToMain('mini:cmd', { cmd, arg });
 });
+// the app answers the mini's "show me the whole playlist" request
+ipcMain.on('mini:list', (e, payload) => {
+  if (!mainWin || e.sender !== mainWin.webContents) return;
+  if (miniWin && !miniWin.isDestroyed()) miniWin.webContents.send('mini:list', payload);
+});
+// a small mini grows while its song list is open, then goes back to its size
+let listRestore = null;
+function miniListSize(open) {
+  if (!miniWin || miniWin.isDestroyed()) return;
+  const b = miniWin.getBounds();
+  if (open) {
+    if (b.height >= 320 && b.width >= 280) return;
+    const wa = screen.getDisplayMatching(b).workArea;
+    const width = Math.max(b.width, 300);
+    const height = Math.max(b.height, 360);
+    let y = b.y + b.height - height; // grow upward (the mini usually sits low on the screen)
+    if (y < wa.y) y = Math.min(b.y, wa.y + wa.height - height);
+    let x = Math.min(b.x, wa.x + wa.width - width);
+    listRestore = { from: b, to: { x, y, width, height } };
+    miniWin.setBounds({ x, y, width, height }, true);
+  } else if (listRestore) {
+    const now = miniWin.getBounds();
+    const t = listRestore.to;
+    // only shrink back if the user didn't resize it meanwhile
+    if (Math.abs(now.width - t.width) < 4 && Math.abs(now.height - t.height) < 4) {
+      const f = listRestore.from;
+      miniWin.setBounds({ x: now.x + (now.width - f.width > 0 ? 0 : 0), y: now.y + now.height - f.height, width: f.width, height: f.height }, true);
+    }
+    listRestore = null;
+  }
+}
 ipcMain.handle('mini:toggle', (_e, force) => toggleMini(force));
 ipcMain.handle('lyrics:toggle', (_e, force) => toggleLyrics(force));
 ipcMain.handle('lyrics:set', (_e, p) => setLyricsPref(p || {}));
-ipcMain.handle('lyrics:prefs', () => ({ ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac }));
+ipcMain.handle('lyrics:prefs', () => ({ ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac, canGlass: isMac || process.platform === 'win32' }));
 ipcMain.on('lbadge:click', (e) => {
   if (!lyrBadge || e.sender !== lyrBadge.webContents) return;
   hideLyrBadge(true);

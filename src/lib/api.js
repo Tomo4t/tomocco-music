@@ -120,6 +120,13 @@ export async function getLyricsYTM(videoId) {
   return P.parseLyrics(await call('browse', { browseId: n.lyricsId }, { ttl: 60 * MIN }));
 }
 
+/** Timed lyrics made for this exact recording (YouTube Music / Musixmatch), or null. */
+export async function getTimedLyricsYTM(videoId) {
+  const n = await getNext({ videoId });
+  if (!n.lyricsId || !bridge.timedLyrics) return null;
+  return bridge.timedLyrics(n.lyricsId);
+}
+
 export async function getTrackInfo(videoId) {
   const n = await getNext({ videoId });
   return { likeStatus: n.likeStatus, lyricsId: n.lyricsId, track: n.tracks.find((t) => t.videoId === videoId) || n.tracks[0] || null };

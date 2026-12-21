@@ -21,7 +21,7 @@ function stretchIndex(word) {
   return last;
 }
 
-export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
+export function SungLine({ entry, nowFn, chorus = false, sparkle = true, echo = true, fxk = 1, sheen = 0 }) {
   const words = entry.words;
   const startIdx = () => {
     const t = nowFn();
@@ -64,6 +64,25 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
     const ro = new ResizeObserver(() => measure());
     rootRef.current?.parentElement && ro.observe(rootRef.current.parentElement);
     return () => ro.disconnect();
+  }, [entry]);
+
+  // a wave of light runs across the line as it arrives (strongest on the chorus)
+  useEffect(() => {
+    const line = rootRef.current?.parentElement;
+    if (!line || !(sheen > 0) || !line.animate) return;
+    const ws = [...line.querySelectorAll(':scope > .sw')];
+    if (!ws.length) return;
+    line.classList.add('sheening');
+    const amt = Math.min(1.4, sheen);
+    const anims = ws.map((w, k) =>
+      w.animate([{ '--sheen': 0 }, { '--sheen': amt, offset: 0.35 }, { '--sheen': 0 }], { duration: 950, delay: 60 + k * 65, easing: 'ease-out', fill: 'none' })
+    );
+    const done = setTimeout(() => line.classList.remove('sheening'), 60 + ws.length * 65 + 1000);
+    return () => {
+      clearTimeout(done);
+      anims.forEach((a) => a.cancel());
+      line.classList.remove('sheening');
+    };
   }, [entry]);
 
   const info = useMemo(
@@ -129,15 +148,15 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
           el.classList.toggle('holding', holdRef.current > 0.12);
           const sv = el.querySelector('.sv') || el;
           // sparks on the beat (chorus or a big held note), and a comet trail off a long held vowel
-          if (sparkle && f.b && (chorus || holdRef.current > 0.35) && sparks.current < 16) spawnSparks(sv, 2 + Math.round(f.e * 3), sparks, false);
+          if (sparkle && f.b && (chorus || holdRef.current > 0.35) && sparks.current < 16) spawnSparks(sv, Math.max(1, Math.round((2 + f.e * 3) * fxk)), sparks, false);
           const now = performance.now();
-          if (sparkle && holdRef.current > 0.3 && now - lastTrail.current > 110 && sparks.current < 16) {
+          if (sparkle && holdRef.current > 0.3 && now - lastTrail.current > 110 / fxk && sparks.current < 16 * fxk) {
             lastTrail.current = now;
             spawnSparks(sv, 1, sparks, true);
           }
         }
       }),
-    [entry, info, chorus, sparkle]
+    [entry, info, chorus, sparkle, fxk]
   );
 
   return (
@@ -158,7 +177,7 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true }) {
                       <span className="ch sv" style={{ '--i': j }}>
                         {ch}
                       </span>
-                      {k >= wi - 1 && k <= wi + 1 && (
+                      {echo && k >= wi - 1 && k <= wi + 1 && (
                         <span className="echo" aria-hidden>
                           {[1, 2, 3, 4, 5].map((g) => (
                             <span key={g} className="gh" style={{ '--g': g }}>

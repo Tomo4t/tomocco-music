@@ -77,6 +77,8 @@ Open it with the mini-player button (top right or in the player bar) or **Ctrl/�
 - **Always on top** can be switched on or off.
 - With more than one monitor, right-click → **Move to display**. It remembers its position on each display.
 - Drag it anywhere. Double-click the cover art to open the main window.
+- **Volume**: the speaker button opens a slider (scroll over it to adjust, double-click to mute); wide and tall layouts show the slider inline.
+- **Song list**: the list button shows every song in the playlist / album / queue you're playing from, with search; click one to jump to it. The mini player grows to fit the list and shrinks back when you close it.
 
 ## Desktop lyrics
 Synced lyrics floating over every app, living with the mini player (pinned or following). Words light up as they're sung, instrumental breaks show breathing dots, and each song's timing can be nudged in **Edit → Sync**. Toggle with **⌘/Ctrl+Shift+L**; press **Edit** next to the lyrics button (mini player or player bar) to change size, font, colours (with a built-in colour picker), effects and motion.
@@ -88,7 +90,13 @@ While lyrics are showing, the app listens to the song (a silent tap in the playe
 - **follows the singer word by word**: the next word lights when the voice starts a new syllable (never more than ~0.35 s early or ~0.55 s late)
 - **held notes stretch**: while a note is held, the vowel streams out into a glowing echo trail ("lo-o-o-ove"), the word ripples and warms toward the accent, and sparks trail off it; it springs back when the note ends. The stretch only uses the row's spare room, so it never re-wraps the line and never changes the size-to-fit
 - **badly timed lyric files are fixed by listening**: every line the singer starts after a pause gets its real start time, lines in between follow their neighbours (handles files that drift), and the Sync tab says when a file was fixed
-- **backdrops**: soft shadow (default), box, fade bar, outline or none
+- **backdrops**: soft shadow (default), faded box (soft feathered edges), box, glass (real frosted glass on Mac / Windows 11), fade bar, outline or none, in dark, light, accent or **any colour you pick**, with adjustable corner roundness
+- **adaptive mode** (Edit → Colour → *Match what's behind*): every 1.5 s the app looks at the screen just around the lyrics (never under them) and switches between light and dark text, tints the backdrop to match the app behind and makes it stronger over busy backgrounds; colours fade over about a second. Needs macOS Screen Recording permission (the editor has a button to the right settings page); macOS shows its screen-recording indicator while it's on
+- **text options**: case (Aa / AA / aa) and letter spacing; the size-to-fit takes them into account
+- **effects you control**: sparks, echo trail, beat pulse and rings each switch on/off, plus an overall strength (Subtle / Normal / Max)
+- **more magic**: a wave of light runs across each new line (strongest on the chorus), a soft halo blooms behind held notes, and little notes float up off the dots in instrumental breaks
+- **best timing source first**: word-by-word timed files (lined up to this exact recording) → YouTube Music's own timed lyrics (Musixmatch, made for this recording) → LRCLIB → plain lyrics synced by listening
+- **speaker / Bluetooth delay is corrected**: the app reads how long sound takes to reach your speakers or headphones and holds the lyrics and the effects back by exactly that, so with AirPods the words land when you hear them, not ~0.2 s early
 - **always in sync**: for timed lyrics, each phrase start is compared with the singer and the song's timing is auto-tuned (Edit → Sync shows it)
 - **knows the song**: repeated lines are treated as the chorus (brighter glow, sparks on the beat), and big moments (a drop, the chorus hitting) send out a ring of light
 - songs that only have plain lyrics get **auto-synced by listening**: each line is timed as it's sung and remembered for next time (nudge it in Edit → Sync if needed)

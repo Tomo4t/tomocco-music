@@ -25,6 +25,17 @@ export function parseLRC(lrc) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+/** Rough syllable count (Latin script); other scripts fall back to length. */
+export function syllables(word) {
+  const w = String(word || '').toLowerCase().replace(/[^a-zà-ÿ']/g, '');
+  if (!w) return Math.max(1, Math.round(String(word || '').length / 2));
+  let n = (w.match(/[aeiouyà-ÿ]+/g) || []).length;
+  n += (w.match(/(?:i[aou]|[^q]u[aeio]|eo|ie(?=[tr]))/g) || []).length; // split vowels: qui-et, pi-a-no, li-on
+  if (/[^aeiou]e$/.test(w) && n > 1 && !/[^aeiou]le$/.test(w)) n--; // silent final e (love, time) but not "little"
+  if (/(?:ed)$/.test(w) && n > 1 && !/[td]ed$/.test(w)) n--; // "loved" (1), "wanted" (2)
+  return Math.max(1, n);
+}
+
 /**
  * Turn lines into a timeline of entries:
  *  { kind: 'line', t, end, text, words: [{t, text}], real }
@@ -39,6 +50,15 @@ export function buildTimeline(lines, duration = 0, { open = false } = {}) {
   const counts = new Map();
   for (const l of lines) if (l.text) counts.set(norm(l.text), (counts.get(norm(l.text)) || 0) + 1);
   const isChorus = (txt) => norm(txt).length >= 8 && (counts.get(norm(txt)) || 0) >= 2;
+  // the song's singing pace (syllables per second), learned from lines that are sung back to back
+  const sylOf = (txt) => String(txt).split(' ').filter(Boolean).reduce((a, p) => a + syllables(p), 0);
+  const rates = [];
+  for (let i = 0; i < lines.length - 1; i++) {
+    const room = lines[i + 1].t - lines[i].t;
+    if (lines[i].text && room > 0.8 && room < 8) rates.push(sylOf(lines[i].text) / (room * 0.92));
+  }
+  rates.sort((a, b) => a - b);
+  const pace = clamp(rates.length ? rates[rates.length >> 1] : 3.6, 1.4, 6.5);
   const first = lines.find((l) => l.text);
   if (first && first.t > 3) out.push({ kind: 'gap', t: 0, end: first.t, intro: true });
   for (let i = 0; i < lines.length; i++) {
@@ -50,15 +70,24 @@ export function buildTimeline(lines, duration = 0, { open = false } = {}) {
       if (nextT - l.t > 2.5) out.push({ kind: 'gap', t: l.t, end: nextT });
       continue;
     }
-    const chars = l.text.length;
     const room = nextT - l.t;
-    // how long the line is actually being sung (rough, but close for most songs)
-    const sung = l.words ? Math.max(0.6, l.words[l.words.length - 1].t - l.t + 0.45) : clamp(chars * 0.085 + 0.5, 1.1, 7);
-    const sungEnd = l.t + Math.min(room - 0.1, sung);
+    const parts = l.text.split(' ').filter(Boolean);
+    const syl = parts.map(syllables);
+    const totalSyl = syl.reduce((a, b) => a + b, 0);
+    // how long the line is actually sung:
+    //  - the lyric file says where the line ends (and it ends well before the next one), or
+    //  - estimate from syllables; when the line barely has room, it fills it
+    let sungEnd;
+    if (l.end && l.end > l.t + 0.3 && l.end < nextT - 0.25) sungEnd = l.end;
+    else if (l.words) sungEnd = l.t + Math.min(room - 0.1, Math.max(0.6, l.words[l.words.length - 1].t - l.t + 0.45));
+    else {
+      const est = clamp(totalSyl / pace + 0.25, 0.9, 8);
+      sungEnd = l.t + (room <= est * 1.5 ? room * 0.92 : est);
+    }
     let words = l.words;
     if (!words) {
-      const parts = l.text.split(' ').filter(Boolean);
-      const weight = parts.map((p) => p.length + 1.5);
+      // syllable-weighted: "beautiful" gets three beats, "you" one; a small breath after commas
+      const weight = parts.map((p, k) => syl[k] + 0.3 + (/[,.;:!?…]$/.test(p) ? 0.35 : 0));
       const total = weight.reduce((a, b) => a + b, 0);
       let acc = 0;
       words = parts.map((p, k) => {
@@ -98,6 +127,15 @@ export function nextChange(timeline, i, lead = 0.12) {
 }
 
 /** Song clock from player state. States carry `at` (when the time was read), so delays between windows don't matter. */
+// what you hear runs a little behind the player (speaker / Bluetooth delay); the lyrics follow what you hear
+let outLat = 0;
+export function setOutputLatency(x) {
+  const v = Math.max(0, Math.min(0.5, Number(x) || 0));
+  outLat = Math.abs(v - outLat) > 0.15 ? v : outLat + (v - outLat) * 0.2; // glide small changes, jump on a device switch
+}
+export function outputLatency() {
+  return outLat;
+}
 export function makeClock() {
   let base = { t: 0, at: Date.now(), running: false };
   return {
@@ -109,7 +147,7 @@ export function makeClock() {
       return Math.abs(this.now() - before); // jump size (seek detection)
     },
     now() {
-      return base.t + (base.running ? (Date.now() - base.at) / 1000 : 0);
+      return base.t + (base.running ? (Date.now() - base.at) / 1000 - outLat : 0);
     },
     get running() {
       return base.running;
@@ -240,7 +278,7 @@ export function clearRetime(id) {
     localStorage.removeItem(RT_KEY(id));
   } catch {}
 }
-export function makeRetimer(id, base, onChange) {
+export function makeRetimer(id, base, onChange, { trusted = false } = {}) {
   // base: [{t, text, words?}] from the lyric file (only lines with text)
   const saved = readRetime(id);
   const corr = new Map(saved && saved.n === base.length ? Object.entries(saved.corr || {}).map(([k, v]) => [Number(k), v]) : []);
@@ -263,11 +301,17 @@ export function makeRetimer(id, base, onChange) {
     const mad = ds.map((d) => Math.abs(d - med)).sort((a, b) => a - b)[ds.length >> 1];
     return { fixed: mad > 0.3 || ds[ds.length - 1] - ds[0] > 1.2 || Math.abs(med) > 0.6, n: ds.length, med };
   };
-  const adjusted = () =>
-    base.map((l, i) => {
+  const adjusted = () => {
+    // trusted timing (made for this recording): leave it alone unless the readings clearly say it's off
+    if (trusted) {
+      const st = stats();
+      if (!(st.n >= 3 && (st.fixed || Math.abs(st.med || 0) > 0.25))) return base;
+    }
+    return base.map((l, i) => {
       const d = deltaAt(i);
-      return d ? { ...l, t: l.t + d, words: l.words ? l.words.map((w) => ({ ...w, t: w.t + d })) : l.words } : l;
+      return d ? { ...l, t: l.t + d, end: l.end ? l.end + d : l.end, words: l.words ? l.words.map((w) => ({ ...w, t: w.t + d })) : l.words } : l;
     });
+  };
   const save = () => {
     const st = stats();
     try {

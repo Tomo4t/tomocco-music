@@ -1296,13 +1296,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 @keyframes lyoOut { from { opacity: 1; transform: none; filter: blur(0); } to { opacity: 0; transform: translateY(-0.7em) scale(0.97); filter: blur(5px); } }
 .lyo.motion-off .lyo-out { display: none; }
 
-/* ===================== backdrop styles ===================== */
-.lyo.bg-shadow .lyo-box, .lyo.bg-none .lyo-box, .lyo.bg-outline .lyo-box { background: transparent; }
-.lyo.bg-shadow .lyo-box::after { content: ''; position: absolute; inset: -12% -6%; z-index: -1; pointer-events: none; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(var(--bgrgb), calc(var(--bga) * 1.7)) 0%, rgba(var(--bgrgb), calc(var(--bga) * 1.1)) 45%, rgba(var(--bgrgb), 0) 100%);
-  filter: blur(20px); }
-.lyo.bg-bar .lyo-box { border-radius: 0; background: linear-gradient(90deg, rgba(var(--bgrgb), 0), rgba(var(--bgrgb), var(--bga)) 18%, rgba(var(--bgrgb), var(--bga)) 82%, rgba(var(--bgrgb), 0)); }
-.lyo.bg-outline .sw .ch, .lyo.bg-outline .lyo-line, .lyo.bg-outline .echo .gh { -webkit-text-stroke: calc(var(--fs) * 0.045 * var(--fit, 1)) rgba(var(--bgrgb), calc(0.35 + var(--bga))); paint-order: stroke fill; }
+/* ===================== backdrop styles (see 'backdrops v2' below) ===================== */
 .lyo .lyo-box { isolation: isolate; }
 
 /* ===== effects are layout-neutral: nothing the singing does can move or re-wrap the text ===== */
@@ -1345,3 +1339,112 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
   transition: max-width 0.12s linear, opacity 0.12s linear;
 }
 .sw.done .svw .echo .gh, .sw.todo .svw .echo .gh { max-width: 0; opacity: 0; }
+
+/* ===================== mini: volume ===================== */
+.m-volbtn { position: relative; display: inline-flex; }
+.m-vol-pop { position: fixed; left: 8px; right: 8px; bottom: 44px; z-index: 50; height: 36px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 8px; border-radius: 12px;
+  background: rgba(24, 24, 27, 0.96); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.08); animation: tabIn 0.18s var(--ease); -webkit-app-region: no-drag; }
+.m-vol-pop em { font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--sub); min-width: 22px; text-align: right; }
+.m-vol-track { position: relative; flex: 1; height: 18px; cursor: pointer; touch-action: none; outline: none; -webkit-app-region: no-drag; }
+.m-vol-track::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 4px; translate: 0 -50%; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
+.m-vol-fill { position: absolute; left: 0; top: 50%; height: 4px; translate: 0 -50%; border-radius: 999px; background: var(--text); transition: background 0.15s var(--ease); }
+.m-vol-track:hover .m-vol-fill, .m-vol-track:focus-visible .m-vol-fill { background: var(--accent); }
+.m-vol-knob { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #fff; translate: -50% -50%; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); opacity: 0; transition: opacity 0.15s var(--ease); }
+.m-vol-track:hover .m-vol-knob, .m-vol-track:active .m-vol-knob, .m-vol-track:focus-visible .m-vol-knob { opacity: 1; }
+.m-vol-inline { display: flex; align-items: center; gap: 6px; min-width: 0; -webkit-app-region: no-drag; }
+.m-vol-inline .m-vol-track { min-width: 60px; max-width: 140px; }
+.m-wide-ctl { display: flex; align-items: center; gap: 12px; }
+.m-wide-ctl .m-vol-inline { flex: 1; justify-content: flex-end; }
+.m-glass .m-vol-inline .m-vol-track { max-width: none; }
+.mini.tall .m-card-info .m-vol-inline .m-vol-track { max-width: none; }
+/* narrow mini: icons only on Pin/Follow, "open app" lives in the ⋯ menu */
+@media (max-width: 340px) { .m-edge .m-win .m-expand { display: none; } }
+@media (max-width: 300px) { .m-edge .m-win .m-seg button span { display: none; } }
+
+/* ===================== mini: playlist panel ===================== */
+.m-list { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: rgba(20, 20, 23, 0.97); backdrop-filter: blur(20px); animation: listIn 0.28s cubic-bezier(0.3, 0.9, 0.3, 1); -webkit-app-region: no-drag; }
+@keyframes listIn { from { opacity: 0; transform: translateY(12px); } }
+.m-list-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 14px; -webkit-app-region: drag; }
+.m-list-head .mb { -webkit-app-region: no-drag; }
+.m-list-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.m-list-title b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-list-title span { font-size: 11px; color: var(--sub); }
+.m-list-search { display: flex; align-items: center; gap: 8px; margin: 0 10px 6px; padding: 0 10px; height: 30px; border-radius: 999px; background: var(--elev2); color: var(--sub); }
+.m-list-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font-size: 12.5px; }
+.m-list-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 4px 8px; scrollbar-width: thin; }
+.m-list-sec { position: absolute; left: 10px; right: 10px; height: 46px; display: flex; align-items: flex-end; padding-bottom: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--sub); }
+.m-list-row { position: absolute; left: 4px; right: 4px; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: 10px; text-align: left; color: var(--text); }
+.m-list-row:hover { background: var(--hover); }
+.m-list-row.now { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.m-list-row.now .t { color: var(--accent); }
+.m-list-art { width: 34px; height: 34px; border-radius: 6px; overflow: hidden; background: var(--elev2); flex: none; }
+.m-list-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.m-list-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.m-list-text .t { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.m-list-text .s { font-size: 11px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-list-dur { font-size: 11px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.m-list-empty { padding: 30px; text-align: center; color: var(--sub); font-size: 12.5px; }
+.m-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; flex: none; }
+.m-eq i { width: 2.5px; background: var(--accent); border-radius: 1px; animation: meq 0.9s ease-in-out infinite; }
+.m-eq i:nth-child(2) { animation-delay: -0.3s; } .m-eq i:nth-child(3) { animation-delay: -0.6s; }
+@keyframes meq { 0%, 100% { height: 30%; } 50% { height: 100%; } }
+.m-next-head { gap: 6px; }
+
+/* ===================== lyrics backdrops v2 (smooth colour changes) ===================== */
+@property --lc { syntax: '<color>'; inherits: true; initial-value: #ececf0; }
+@property --hl { syntax: '<color>'; inherits: true; initial-value: #ececf0; }
+@property --bgc { syntax: '<color>'; inherits: true; initial-value: #18181b; }
+.lyo { transition: --lc 0.9s ease, --hl 0.9s ease, --bgc 0.9s ease; }
+.lyo .lyo-box { background: transparent; border-radius: var(--rad, 18px); letter-spacing: calc(var(--trk, -1) * 0.01em); }
+.lyo .lyo-line { letter-spacing: inherit; }
+.lyo .lyo-box::after { transition: opacity 0.5s ease; }
+/* box */
+.lyo.bg-box .lyo-box { background: color-mix(in srgb, var(--bgc) calc(var(--bga) * 100%), transparent); transition: background-color 0.9s ease; }
+/* faded box: a box whose edges melt away */
+.lyo.bg-faded .lyo-box::after { content: ''; position: absolute; inset: 4px; z-index: -1; pointer-events: none; border-radius: calc(var(--rad, 18px) + 10px);
+  background: color-mix(in srgb, var(--bgc) calc(min(1, var(--bga) * 1.3) * 100%), transparent); filter: blur(14px); }
+/* soft shadow: a smooth haze behind the words */
+.lyo.bg-shadow .lyo-box::after { content: ''; position: absolute; inset: -12% -6%; z-index: -1; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bgc) calc(min(1, var(--bga) * 1.7) * 100%), transparent) 0%, color-mix(in srgb, var(--bgc) calc(min(1, var(--bga) * 1.1) * 100%), transparent) 45%, transparent 100%);
+  filter: blur(20px); }
+/* fade bar */
+.lyo.bg-bar .lyo-box { border-radius: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bgc) calc(var(--bga) * 100%), transparent) 18%, color-mix(in srgb, var(--bgc) calc(var(--bga) * 100%), transparent) 82%, transparent); }
+/* outline */
+.lyo.bg-outline .sw .ch, .lyo.bg-outline .lyo-line, .lyo.bg-outline .echo .gh { -webkit-text-stroke: calc(var(--fs) * 0.045 * var(--fit, 1)) color-mix(in srgb, var(--bgc) calc(min(1, 0.35 + var(--bga)) * 100%), transparent); paint-order: stroke fill; }
+/* glass: the window itself is frosted by the system; a light tint on top */
+.lyo.bg-glass { background: color-mix(in srgb, var(--bgc) calc(var(--bga) * 45%), transparent); }
+.lyo.bg-glass .lyo-box { background: transparent; }
+/* text case */
+.lyo.case-upper .lyo-box { text-transform: uppercase; }
+.lyo.case-lower .lyo-box { text-transform: lowercase; }
+/* on a light background (adaptive): dark text, light glows */
+.lyo.on-light .sw .spark { background: color-mix(in srgb, var(--hl) 70%, #000); box-shadow: 0 0 6px 1px color-mix(in srgb, var(--hl) 40%, transparent); }
+.lyo.on-light .echo .gh { text-shadow: none; }
+/* effects strength (Subtle / Normal / Max) */
+.lyo .lyo-line.now { scale: calc(1 + var(--beat, 0) * 0.018 * var(--fxk, 1)); }
+.lyo .lyo-line.now.chorus { scale: calc(1.02 + var(--beat, 0) * 0.022 * var(--fxk, 1)); }
+.lyo.glow::before { opacity: calc(min(1, var(--en, 0) * (0.28 + var(--mood, 0.35) * 0.5) * var(--fxk, 1))); }
+.lyo.in-chorus.glow::before { opacity: calc(min(1, var(--en, 0) * (0.45 + var(--mood, 0.35) * 0.6) * var(--fxk, 1))); }
+.lyo .sw.cur { filter: drop-shadow(0 0 calc((3px + var(--hold, 0) * 14px) * var(--fxk, 1)) color-mix(in srgb, var(--hl) calc(min(100%, (35% + var(--hold, 0) * 40%) * var(--fxk, 1))), transparent)); }
+.lyo.no-pulse .lyo-line.now, .lyo.no-pulse .lyo-line.now.chorus, .lyo.no-pulse .lyo-dots { scale: none; }
+.lyo-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lyo-cdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); vertical-align: -2px; }
+.lyo-note { font-size: 11.5px; color: var(--text-2, #a1a1aa); display: inline-flex; align-items: center; gap: 6px; }
+.lyo-note.ok { color: var(--text-1, #e4e4e7); }
+
+/* ===================== more magic (v1.0) ===================== */
+@property --sheen { syntax: '<number>'; inherits: true; initial-value: 0; }
+/* a wave of light across the line as it arrives */
+.lyo-line.sheening .sw .ch { filter: brightness(calc(1 + var(--sheen, 0) * 0.85)); }
+.lyo-line.sheening .sw { text-shadow: 0 0 calc(var(--sheen, 0) * 0.35em) color-mix(in srgb, var(--hl) calc(var(--sheen, 0) * 60%), transparent); }
+/* a soft halo blooms behind a held note */
+.lyo .sw.cur.holding .svw::before { content: ''; position: absolute; left: 50%; top: 55%; width: 2.4em; height: 2.4em; translate: -50% -50%; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--hl) 50%, transparent), color-mix(in srgb, var(--hl) 12%, transparent) 60%, transparent);
+  opacity: calc(min(0.9, var(--hold, 0) * 0.85 * var(--fxk, 1))); scale: calc(0.6 + var(--hold, 0) * 0.7); filter: blur(3px); transition: opacity 0.2s linear; }
+.measuring .svw::before { display: none !important; }
+/* instrumental breaks: notes float up off the dots */
+.lyo-dots { position: relative; }
+.lyo-mote { position: absolute; bottom: 30%; font-style: normal; line-height: 1; color: color-mix(in srgb, var(--hl) 80%, #fff); text-shadow: 0 0 8px color-mix(in srgb, var(--hl) 70%, transparent); pointer-events: none; opacity: 0; will-change: transform, opacity; }
+.lyo.on-light .lyo-mote { color: var(--hl); text-shadow: none; }
+.measuring .lyo-mote { display: none !important; }
+.lyo.motion-off .lyo-mote, .lyo.motion-off .sw.cur.holding .svw::before { display: none; }

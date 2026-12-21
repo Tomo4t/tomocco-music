@@ -611,7 +611,7 @@ export function LyricsView() {
   const now = () => (status.time || 0) + (running ? (Date.now() - (status.at || Date.now())) / 1000 : 0) + off + autoRef.current;
   useAudioReactive(box, 'app', true);
   const auto = useAutoSync(track?.videoId, data?.plain, !data?.synced && !!data?.plain);
-  const retimed = useRetimed(track?.videoId, data?.synced || null);
+  const retimed = useRetimed(track?.videoId, data?.synced || null, /timed/.test(data?.source || ''));
   const tl = useMemo(
     () => (data?.synced ? buildTimeline(retimed.lines || data.synced, status.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, status.duration || 0, { open: true }) : []),
     [data, status.duration > 0, auto?.lines, retimed.lines]

@@ -204,6 +204,23 @@ function useMiniBridge() {
           if (pos >= 0) P.jumpToContext(pos);
         }
       } else if (cmd === 'smart') (player.get().smart ? P.disableSmart() : P.enableSmart());
+      else if (cmd === 'list') {
+        // the whole playlist / album the mini is playing from, in its own order, plus the queue
+        const s = player.get();
+        const curIdx = s.order[s.pos];
+        bridge.sendMiniList?.({
+          title: s.context?.title || 'Now playing',
+          current: s.from === 'queue' ? -1 : curIdx ?? -1,
+          queue: s.userQueue.slice(0, 50).map((t) => ({ uid: t._uid, title: t.title, artists: (t.artists || []).map((a) => a.name).join(', '), thumb: t.thumb, dur: t.durationSec || 0 })),
+          tracks: s.contextTracks.slice(0, 3000).map((t, i) => ({ i, title: t.title, artists: (t.artists || []).map((a) => a.name).join(', '), thumb: t.thumb, dur: t.durationSec || 0, smart: !!t.smart })),
+        });
+      } else if (cmd === 'playIndex') {
+        const s = player.get();
+        const i = Number(arg);
+        const pos = s.order.indexOf(i);
+        if (pos >= 0) P.jumpToContext(pos);
+        else if (s.contextTracks[i]) P.playContext(s.contextTracks, i, s.context);
+      }
     });
     const off2 = bridge.onMiniPrefs((p) => ui.set({ miniPrefs: p, miniOpen: !!p.open }));
     const off3 = bridge.onUpdate ? bridge.onUpdate((u) => ui.set({ update: u })) : () => {};

@@ -65,6 +65,7 @@ function load() {
     const send0 = objc.func('objc_msgSend', 'uint64', ['uint64', 'uint64']);
     const send1 = objc.func('objc_msgSend', 'uint64', ['uint64', 'uint64', 'uint64']);
     const sendL = objc.func('objc_msgSend', 'uint64', ['uint64', 'uint64', 'int64']);
+    const sendD = objc.func('objc_msgSend', 'void', ['uint64', 'uint64', 'double']);
     // Electron's ElectronNSPanel overrides setCollectionBehavior: and always ORs in
     // CanJoinAllSpaces|FullScreenAuxiliary (so "pin to one Space" could never stick).
     // Call NSWindow's own implementation instead via objc_msgSendSuper.
@@ -75,7 +76,7 @@ function load() {
     const S = {};
     for (const n of ['window', 'setCollectionBehavior:', 'collectionBehavior', 'setLevel:', 'setHidesOnDeactivate:', 'setCanHide:', 'orderFrontRegardless'])
       S[n] = sel(n);
-    for (const n of ['windowNumber']) S[n] = sel(n);
+    for (const n of ['windowNumber', 'setWantsLayer:', 'layer', 'setCornerRadius:', 'setMasksToBounds:']) S[n] = sel(n);
     // --- SkyLight (private) for "fixed while swiping": a space that sits above all Spaces ---
     let sky = null;
     try {
@@ -111,7 +112,7 @@ function load() {
       sky = null;
     }
     const setBehavior = (w, bits) => sendSuper1({ receiver: w, super_class: NSWindowClass }, S['setCollectionBehavior:'], BigInt(bits));
-    api = { send0, send1, sendL, S, setBehavior, sky };
+    api = { send0, send1, sendL, sendD, S, setBehavior, sky };
   } catch (e) {
     console.error('macwin: native helper unavailable', e);
     lastError = String(e && e.message ? e.message : e).slice(0, 160);
@@ -322,6 +323,23 @@ function status() {
 }
 
 /** Allow the native path again after it was turned off (menu item). */
+/** Round the corners of a whole window (so frosted glass doesn't end in square corners). */
+function roundWindow(win, radius) {
+  if (process.platform !== 'darwin' || !win || win.isDestroyed()) return false;
+  const a = load();
+  if (!a) return false;
+  return guarded(() => {
+    const view = win.getNativeWindowHandle().readBigUInt64LE(0);
+    if (!view) return false;
+    a.send1(view, a.S['setWantsLayer:'], 1n);
+    const layer = a.send0(view, a.S['layer']);
+    if (!layer) return false;
+    a.sendD(BigInt(layer), a.S['setCornerRadius:'], Math.max(0, Number(radius) || 0));
+    a.send1(BigInt(layer), a.S['setMasksToBounds:'], radius > 0 ? 1n : 0n);
+    return true;
+  });
+}
+
 function reset() {
   try {
     fs.writeFileSync(guardFile(), '{}');
@@ -332,4 +350,4 @@ function reset() {
 
 module.exports = {
   activeSpace,
-  releaseSticky, applyMode, keepOnTop, status, reset, setSticky };
+  releaseSticky, applyMode, keepOnTop, status, reset, setSticky, roundWindow };

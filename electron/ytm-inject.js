@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 6) return 'already';
+  if (window.__tm && window.__tm.version === 8) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -55,6 +55,37 @@
       if (app?.networkManager?.fetch) return app.networkManager.fetch('/' + endpoint, body);
       throw e;
     }
+  }
+
+  // Timed lyrics (start + end per line, made for this exact recording). YouTube Music's phone
+  // client has them; the web client only has plain text. Returns compact lines or null.
+  async function timedLyrics(browseId) {
+    if (!/^MPLY[\w-]+$/.test(String(browseId || ''))) return null;
+    const ctx = { client: { clientName: 'ANDROID_MUSIC', clientVersion: '7.21.50', androidSdkVersion: 30, hl: hl || 'en', gl: (cfg('INNERTUBE_CONTEXT') || {}).client?.gl || 'US' } };
+    const r = await fetch('/youtubei/v1/browse?prettyPrint=false', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-YouTube-Client-Name': '21', 'X-YouTube-Client-Version': '7.21.50' },
+      body: JSON.stringify({ context: ctx, browseId }),
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    let model = null;
+    const walk = (o, d) => {
+      if (model || !o || typeof o !== 'object' || d > 40) return;
+      if (o.timedLyricsModel) return (model = o.timedLyricsModel);
+      for (const k in o) if (k !== 'frameworkUpdates') walk(o[k], d + 1);
+    };
+    walk(j.contents, 0);
+    const data = model?.lyricsData?.timedLyricsData;
+    if (!Array.isArray(data) || !data.length) return null;
+    return {
+      source: String(model.lyricsData.sourceMessage || '').replace(/^Source:\s*/i, '') || 'YouTube Music',
+      lines: data.map((x) => ({
+        t: Number(x.cueRange?.startTimeMilliseconds || 0) / 1000,
+        end: Number(x.cueRange?.endTimeMilliseconds || 0) / 1000,
+        text: /^[♪♫\s]*$/.test(x.lyricLine || '') ? '' : String(x.lyricLine || '').trim(),
+      })),
+    };
   }
 
   const player = () => document.querySelector('#movie_player');
@@ -327,7 +358,9 @@
       lift = 1;
       af.lastLift = now;
     }
-    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, o, s: sus, bpm: af.bpm, lift, t: +v.currentTime.toFixed(2), at: Date.now() });
+    // how long until what we just analysed comes out of the speakers (Bluetooth headphones can be 0.2 s+)
+    const lat = Math.max(0, Math.min(0.5, (eq.ctx.baseLatency || 0) + (eq.ctx.outputLatency || 0)));
+    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, o, s: sus, bpm: af.bpm, lift, lat: +lat.toFixed(3), t: +v.currentTime.toFixed(2), at: Date.now() });
   }
 
   function eqApply(cfg) {
@@ -406,8 +439,9 @@
   };
 
   window.__tm = {
-    version: 6,
+    version: 8,
     api,
+    timedLyrics,
     cmd: (name, ...args) => {
       const f = cmd[name];
       if (!f) throw new Error('unknown command ' + name);

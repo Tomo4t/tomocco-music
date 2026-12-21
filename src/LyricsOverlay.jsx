@@ -84,7 +84,7 @@ export default function LyricsOverlay() {
   const rootRef = useRef(null);
   useAudioReactive(rootRef, 'lyrics', prefs.glow !== false || prefs.karaoke !== false);
   const auto = useAutoSync(trackId, lyr?.plain, !lyr?.synced && !!lyr?.plain);
-  const retimed = useRetimed(trackId, lyr?.synced || null);
+  const retimed = useRetimed(trackId, lyr?.synced || null, /timed/.test(lyr?.source || ''));
   const realTl = useMemo(
     () => (lyr?.synced ? buildTimeline(retimed.lines || lyr.synced, s?.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, s?.duration || 0, { open: true }) : []),
     [lyr, s?.duration > 0, auto?.lines, retimed.lines]
@@ -100,7 +100,7 @@ export default function LyricsOverlay() {
   useEffect(
     () =>
       onFeatures((f) => {
-        if (!f.lift || prefs.glow === false || prefs.motion === 'off') return;
+        if (!f.lift || prefs.glow === false || prefs.motion === 'off' || prefs.rings === false) return;
         const root = rootRef.current;
         if (!root) return;
         const r = document.createElement('i');
@@ -114,7 +114,36 @@ export default function LyricsOverlay() {
           { duration: 1100, easing: 'cubic-bezier(0.2,0.7,0.3,1)' }
         ).onfinish = () => r.remove();
       }),
-    [prefs.glow, prefs.motion]
+    [prefs.glow, prefs.motion, prefs.rings]
+  );
+
+  // instrumental breaks: little notes float up off the dots on the beat
+  const motes = useRef(0);
+  useEffect(
+    () =>
+      onFeatures((f) => {
+        if (!f.b || prefs.glow === false || prefs.motion === 'off' || prefs.sparks === false) return;
+        const dots = rootRef.current?.querySelector('.lyo-line.now .lyo-dots');
+        if (!dots || motes.current > (prefs.fx === 'max' ? 12 : prefs.fx === 'subtle' ? 4 : 8) || Math.random() > 0.55 + f.e * 0.4) return;
+        const m = document.createElement('i');
+        m.className = 'lyo-mote';
+        m.textContent = Math.random() < 0.55 ? '♪' : Math.random() < 0.5 ? '♫' : '✦';
+        const dx = (Math.random() - 0.5) * 3;
+        m.style.left = 10 + Math.random() * 80 + '%';
+        m.style.fontSize = (0.42 + Math.random() * 0.3).toFixed(2) + 'em';
+        motes.current++;
+        dots.appendChild(m);
+        const a = m.animate(
+          [
+            { opacity: 0, transform: 'translate(0, 0.2em) rotate(0deg) scale(0.6)' },
+            { opacity: 0.9, offset: 0.2 },
+            { opacity: 0, transform: `translate(${dx.toFixed(2)}em, -${(1.6 + Math.random() * 1.4).toFixed(2)}em) rotate(${((Math.random() - 0.5) * 50).toFixed(0)}deg) scale(1)` },
+          ],
+          { duration: 1500 + Math.random() * 900, easing: 'cubic-bezier(0.2,0.6,0.3,1)' }
+        );
+        a.onfinish = a.oncancel = () => (m.remove(), motes.current--);
+      }),
+    [prefs.glow, prefs.motion, prefs.sparks, prefs.fx]
   );
 
   // Re-render only when the entry changes: sleep until the next line / break is due.
@@ -138,6 +167,17 @@ export default function LyricsOverlay() {
     return () => clearTimeout(timer);
   }, [tl, running, epoch, off, autoOff, s?.time, s?.at, demo]);
 
+  // what's behind the lyrics (adaptive mode); dark/light switches with a little hysteresis
+  const [adapt, setAdapt] = useState(null);
+  const [adaptDark, setAdaptDark] = useState(true);
+  useEffect(
+    () =>
+      bridge.onLyricsAdapt?.((a) => {
+        setAdapt(a);
+        if (a?.status === 'ok') setAdaptDark((d) => (d ? a.lum < 0.62 : a.lum < 0.48));
+      }) || undefined,
+    []
+  );
   const color = colorOf(prefs.color);
   const hl = prefs.hl && prefs.hl !== 'same' ? colorOf(prefs.hl) : color;
   const fs = prefs.fontSize;
@@ -234,7 +274,15 @@ export default function LyricsOverlay() {
     }
     return (
       <div key={l.key} className={'lyo-line now' + (e.chorus ? ' chorus' : '')}>
-        <SungLine entry={e} nowFn={now} chorus={!!e.chorus} sparkle={prefs.glow !== false && prefs.motion !== 'off'} />
+        <SungLine
+          entry={e}
+          nowFn={now}
+          chorus={!!e.chorus}
+          sparkle={prefs.sparks !== false && prefs.glow !== false && prefs.motion !== 'off'}
+          echo={prefs.echo !== false}
+          fxk={fxk}
+          sheen={prefs.glow === false || prefs.motion === 'off' ? 0 : e.chorus ? 0.85 * fxk : prefs.fx === 'subtle' ? 0 : 0.32 * fxk}
+        />
       </div>
     );
   };
@@ -290,11 +338,29 @@ export default function LyricsOverlay() {
     };
     window.addEventListener('resize', onResize);
     return () => (window.removeEventListener('resize', onResize), cancelAnimationFrame(raf));
-  }, [shownKey, fs, prefs.lines, prefs.weight, prefs.font, prefs.lineGap]);
+  }, [shownKey, fs, prefs.lines, prefs.weight, prefs.font, prefs.lineGap, prefs.tracking, prefs.textCase]);
 
-  const bgBase = prefs.bgColor === 'light' ? '245, 245, 247' : prefs.bgColor === 'accent' ? null : '24, 24, 27';
   const bgStyle = prefs.bgStyle || 'shadow';
-  const bg = bgBase ? `rgba(${bgBase}, ${prefs.bgOpacity ?? 0.35})` : `color-mix(in srgb, var(--accent) ${Math.round((prefs.bgOpacity ?? 0.35) * 100)}%, transparent)`;
+  // backdrop colour: dark / light / accent / any colour you pick
+  let bgc = /^#[0-9a-f]{6}$/i.test(prefs.bgColor || '') ? prefs.bgColor : prefs.bgColor === 'light' ? '#f5f5f7' : prefs.bgColor === 'accent' ? 'var(--accent)' : '#18181b';
+  let lcEff = color;
+  let hlEff = hl;
+  let bga = prefs.bgOpacity ?? 0.35;
+  // adaptive: fit in with whatever app is behind the lyrics (and always stay readable)
+  const ad = prefs.adapt === 'match' && adapt?.status === 'ok' ? adapt : null;
+  if (ad) {
+    const [r, g, b] = ad.rgb;
+    const mix = (c, k, t) => Math.round(c + (t - c) * k);
+    if (adaptDark) {
+      bgc = `rgb(${mix(r, 0.62, 10)} ${mix(g, 0.62, 10)} ${mix(b, 0.62, 12)})`; // a deep shade of what's behind
+    } else {
+      bgc = `rgb(${mix(r, 0.7, 250)} ${mix(g, 0.7, 250)} ${mix(b, 0.7, 252)})`; // a soft light shade of it
+      lcEff = '#17171b';
+      hlEff = prefs.hl && prefs.hl !== 'same' ? `color-mix(in srgb, ${colorOf(prefs.hl)} 70%, #000)` : '#0e0e12';
+    }
+    bga = Math.min(0.88, bga + ad.busy * 0.9); // busy backgrounds get a stronger backdrop
+  }
+  const fxk = prefs.fx === 'subtle' ? 0.55 : prefs.fx === 'max' ? 1.6 : 1;
   const motion = prefs.motion || 'smooth';
   const cls = [
     'lyo',
@@ -308,6 +374,9 @@ export default function LyricsOverlay() {
     auto && !lyr?.synced ? 'autosync' : '',
     entry?.kind === 'line' && entry.chorus ? 'in-chorus' : '',
     'bg-' + bgStyle,
+    'case-' + (prefs.textCase || 'normal'),
+    prefs.pulse === false ? 'no-pulse' : '',
+    ad && !adaptDark ? 'on-light' : '',
   ].join(' ');
 
   return (
@@ -315,19 +384,21 @@ export default function LyricsOverlay() {
       ref={rootRef}
       className={cls}
       style={{
-        '--bgrgb': bgBase || '24, 24, 27',
-        '--bga': prefs.bgOpacity ?? 0.35,
-        '--shf': prefs.shadow !== false ? 'drop-shadow(0 2px 5px rgba(0,0,0,.6))' : 'drop-shadow(0 0 0 transparent)',
+        '--bgc': bgc,
+        '--bga': bga,
+        '--fxk': fxk,
+        '--trk': prefs.tracking ?? -1,
+        '--rad': (prefs.radius ?? 18) + 'px',
+        '--shf': prefs.shadow !== false ? (ad && !adaptDark ? 'drop-shadow(0 1px 4px rgba(255,255,255,.55))' : 'drop-shadow(0 2px 5px rgba(0,0,0,.6))') : 'drop-shadow(0 0 0 transparent)',
         '--fs': fs + 'px',
-        '--lc': color,
-        '--hl': hl,
+        '--lc': lcEff,
+        '--hl': hlEff,
         '--to': prefs.textOpacity ?? 1,
-        '--bg': bg,
         '--fw': prefs.weight ?? 800,
         '--ff': FONTS[prefs.font] || FONTS.system,
         '--lg': (prefs.lineGap ?? 4) + 'px',
         '--dim': prefs.karaoke === false ? 1 : 0.42,
-        '--sh': prefs.shadow !== false ? '0 2px 10px rgba(0,0,0,.65), 0 0 2px rgba(0,0,0,.8)' : 'none',
+        '--sh': prefs.shadow !== false ? (ad && !adaptDark ? '0 1px 6px rgba(255,255,255,.5)' : '0 2px 10px rgba(0,0,0,.65), 0 0 2px rgba(0,0,0,.8)') : 'none',
       }}
     >
       {editing && <SizeTag />}
@@ -367,7 +438,7 @@ const SWATCHES = [
   ['mint', '#8BE3B5'],
   ['lilac', '#B9A6F5'],
 ];
-const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, motion: 'smooth' };
+const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', adapt: 'off', textCase: 'normal', tracking: -1, radius: 18, lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, sparks: true, echo: true, pulse: true, rings: true, fx: 'normal', motion: 'smooth' };
 
 // Sends at most once per frame; the last value always lands.
 let pend = null;
@@ -528,7 +599,9 @@ const TABS = [
 /** The lyrics editor: tabs on top, the settings for that tab below. */
 export function EditBar({ prefs, onLocal }) {
   const [tab, setTab] = useState('text');
-  const [picking, setPicking] = useState(null); // 'color' | 'hl'
+  const [picking, setPicking] = useState(null); // 'color' | 'hl' | 'bg'
+  const [adapt, setAdapt] = useState(null);
+  useEffect(() => bridge.onLyricsAdapt?.((a) => setAdapt(a)) || undefined, []);
   const set = (p) => {
     onLocal?.(p);
     sendLyr(p);
@@ -566,14 +639,23 @@ export function EditBar({ prefs, onLocal }) {
                 ]}
               />
             </Field>
+            <Field label="Case">
+              <Seg
+                value={p.textCase || 'normal'}
+                onPick={(k) => set({ textCase: k })}
+                label="Case"
+                options={[['normal', 'Aa'], ['upper', 'AA'], ['lower', 'aa']]}
+              />
+            </Field>
+            <Range label="Letters" value={p.tracking ?? -1} min={-4} max={12} onChange={(v) => set({ tracking: v })} fmt={(v) => (v > 0 ? '+' : '') + v} />
         </div>
         <div className={"lyo-body" + (tab === 'color' ? ' on' : '')} aria-hidden={tab !== 'color'}>
           {picking ? (
             <ColorPicker
               key={picking}
-              title={picking === 'hl' ? 'Sung words' : 'Text colour'}
-              value={picking === 'hl' ? p.hl : p.color}
-              onChange={(c) => set(picking === 'hl' ? { hl: c } : { color: c })}
+              title={picking === 'hl' ? 'Sung words' : picking === 'bg' ? 'Backdrop colour' : 'Text colour'}
+              value={picking === 'hl' ? p.hl : picking === 'bg' ? (/^#/.test(p.bgColor) ? p.bgColor : '#18181b') : p.color}
+              onChange={(c) => set(picking === 'hl' ? { hl: c } : picking === 'bg' ? { bgColor: c } : { color: c })}
               onClose={() => setPicking(null)}
               backLabel="← Colours"
             />
@@ -590,12 +672,53 @@ export function EditBar({ prefs, onLocal }) {
                   value={p.bgStyle || 'shadow'}
                   onPick={(k) => set({ bgStyle: k })}
                   label="Backdrop"
-                  options={[['shadow', 'Soft shadow'], ['box', 'Box'], ['bar', 'Fade bar'], ['outline', 'Outline'], ['none', 'None']]}
+                  options={[
+                    ['shadow', 'Shadow'],
+                    ['faded', 'Faded box'],
+                    ['box', 'Box'],
+                    ...(p.canGlass ? [['glass', 'Glass']] : []),
+                    ['bar', 'Bar'],
+                    ['outline', 'Outline'],
+                    ['none', 'None'],
+                  ]}
                 />
               </Field>
-              <Field label="Tint">
-                <Seg value={p.bgColor} onPick={(k) => set({ bgColor: k })} label="Tint" options={[['dark', 'Dark'], ['light', 'Light'], ['accent', 'Accent']]} />
+              <Field label="Colour">
+                <div className="lyo-row">
+                  <Seg
+                    value={/^#/.test(p.bgColor) ? 'custom' : p.bgColor}
+                    onPick={(k) => (k === 'custom' ? setPicking('bg') : set({ bgColor: k }))}
+                    label="Backdrop colour"
+                    options={[
+                      ['dark', 'Dark'],
+                      ['light', 'Light'],
+                      ['accent', 'Accent'],
+                      ['custom', /^#/.test(p.bgColor) ? <span className="lyo-cdot" style={{ background: p.bgColor }} /> : 'Pick…'],
+                    ]}
+                  />
+                </div>
               </Field>
+              <Field label="Adaptive">
+                <div className="lyo-row">
+                  <Toggle
+                    on={p.adapt === 'match'}
+                    onClick={() => set({ adapt: p.adapt === 'match' ? 'off' : 'match' })}
+                    title="Watches what's behind the lyrics and changes the text and backdrop so they always look right"
+                  >
+                    Match what's behind
+                  </Toggle>
+                  {p.adapt === 'match' && adapt?.status === 'needs-permission' && (
+                    <span className="lyo-note">
+                      Needs Screen Recording access{' '}
+                      <button className="ghost" onClick={() => bridge.openScreenPrefs?.()}>
+                        Open settings
+                      </button>
+                    </span>
+                  )}
+                  {p.adapt === 'match' && adapt?.status === 'ok' && <span className="lyo-note ok"><span className="lyo-cdot" style={{ background: `rgb(${adapt.rgb.join(',')})` }} /> On</span>}
+                </div>
+              </Field>
+              <Range label="Corners" value={p.radius ?? 18} min={0} max={40} onChange={(v) => set({ radius: v })} fmt={(v) => v + 'px'} />
               <Range label="Back" value={Math.round(p.bgOpacity * 100)} min={0} max={90} onChange={(v) => set({ bgOpacity: v / 100 })} fmt={(v) => v + '%'} />
               <Range label="Text" value={Math.round(p.textOpacity * 100)} min={20} max={100} onChange={(v) => set({ textOpacity: v / 100 })} fmt={(v) => v + '%'} />
             </>
@@ -623,8 +746,23 @@ export function EditBar({ prefs, onLocal }) {
             <Toggle on={p.shadow !== false} onClick={() => set({ shadow: !(p.shadow !== false) })} title="Shadow so text reads on any background">
               Shadow
             </Toggle>
+            <Toggle on={p.sparks !== false} onClick={() => set({ sparks: !(p.sparks !== false) })} title="Little sparks fly off words as they're sung">
+              Sparks
+            </Toggle>
+            <Toggle on={p.echo !== false} onClick={() => set({ echo: !(p.echo !== false) })} title="Held notes leave a glowing echo trail">
+              Echo
+            </Toggle>
+            <Toggle on={p.pulse !== false} onClick={() => set({ pulse: !(p.pulse !== false) })} title="The line breathes with the beat">
+              Beat pulse
+            </Toggle>
+            <Toggle on={p.rings !== false} onClick={() => set({ rings: !(p.rings !== false) })} title="Rings of light when the song lifts">
+              Rings
+            </Toggle>
             <Field label="Motion">
               <Seg value={p.motion} onPick={(k) => set({ motion: k })} label="Motion" options={[['smooth', 'Smooth'], ['calm', 'Calm'], ['off', 'Off']]} />
+            </Field>
+            <Field label="Strength">
+              <Seg value={p.fx || 'normal'} onPick={(k) => set({ fx: k })} label="Effect strength" options={[['subtle', 'Subtle'], ['normal', 'Normal'], ['max', 'Max']]} />
             </Field>
         </div>
         <div className={"lyo-body" + (tab === 'sync' ? ' on' : '')} aria-hidden={tab !== 'sync'}>

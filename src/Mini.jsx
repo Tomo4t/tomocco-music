@@ -7,7 +7,8 @@
 // Bigger layouts get an ambient glow from the cover and the line being sung right now.
 // It has no playback logic: it shows state sent by the main window and sends commands back.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { flushSync, createPortal } from 'react-dom';
+import { VolumeButton, InlineVolume, PlaylistPanel } from './components/MiniExtras.jsx';
 import * as Icon from './components/Icons.jsx';
 import { useSlidePill } from './lib/slide.js';
 import { bridge } from './lib/api.js';
@@ -149,13 +150,15 @@ export default function Mini() {
       : h >= 250 && w >= 200
       ? 'card'
       : 'bar';
+  const listOpenRef = useRef(false);
   // Switch layouts with a view transition: art, title, controls and progress glide to their new spots.
   const [layout, setLayout] = useState(target);
   const vtRef = useRef(null);
   useLayoutEffect(() => {
     if (target === layout) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!document.startViewTransition || reduce) return setLayout(target);
+    // no morph while the song list is open (it would be drawn over the list)
+    if (!document.startViewTransition || reduce || listOpenRef.current) return setLayout(target);
     try {
       vtRef.current?.skipTransition();
     } catch {}
@@ -200,9 +203,13 @@ export default function Mini() {
   const artists = s?.ad ? 'Ad' : (track?.artists || []).map((a) => a.name).join(', ');
 
   const segRef = useRef(null);
+  const [listOpen, setListOpen] = useState(false);
+  listOpenRef.current = listOpen;
   useSlidePill(segRef, prefs.pin + (edge ? '1' : '0'));
+  const panel = listOpen && !prefs.locked ? createPortal(<PlaylistPanel onClose={() => setListOpen(false)} />, document.body) : null;
   const winBtns = (
     <div className="m-win">
+      {panel}
       {prefs.isMac && (
         <div className="m-seg slide" role="group" aria-label="Where the mini player lives" ref={segRef}>
           <button className={prefs.pin === 'here' ? 'on' : ''} title="Pin to this Space / full-screen app (⌃⌥M brings it to another one)" onClick={() => bridge.setMini({ pin: 'here' })}>
@@ -221,13 +228,17 @@ export default function Mini() {
           {lyrEditing ? 'Done' : 'Edit'}
         </button>
       </div>
+      <VolumeButton vol={s?.volume} />
+      <button className={'mb' + (listOpen ? ' on' : '')} title="All songs in this playlist" onClick={() => setListOpen((o) => !o)} disabled={!track}>
+        <Icon.List size={14} />
+      </button>
       <button className="mb" title="Lock: see-through and click-through (⌃⌥L)" onClick={() => bridge.setMini({ locked: true })}>
         <Icon.Lock size={13} />
       </button>
       <button className="mb" title="More options" onClick={() => c('menu')}>
         <Icon.More size={14} />
       </button>
-      <button className="mb" title="Open Tomocco Music" onClick={() => c('open-main')}>
+      <button className="mb m-expand" title="Open Tomocco Music" onClick={() => c('open-main')}>
         <Icon.Expand size={13} />
       </button>
       <button className="mb" title="Close mini player (desktop lyrics close with it) · ⌃⌥M brings it back" onClick={() => c('close')}>
@@ -317,7 +328,12 @@ export default function Mini() {
               {!locked && addBtn(true)}
             </div>
             {lyricLine}
-            {!locked && <div className="m-wide-ctl">{controls}</div>}
+            {!locked && (
+              <div className="m-wide-ctl">
+                {controls}
+                {w >= 520 && <InlineVolume vol={s?.volume} />}
+              </div>
+            )}
             <div className="m-wide-prog">
               {progress}
               <div className="m-wide-times">{times}</div>
@@ -346,6 +362,7 @@ export default function Mini() {
                 <span className="m-time right">{secToDuration(s?.duration || 0)}</span>
               </div>
             )}
+            {!locked && w >= 360 && h >= 360 && <InlineVolume vol={s?.volume} />}
           </div>
         </div>
       </Shell>
@@ -397,12 +414,16 @@ export default function Mini() {
               <span className="m-time right">{secToDuration(s?.duration || 0)}</span>
             </div>
           )}
+          {!locked && layout === 'tall' && <InlineVolume vol={s?.volume} />}
         </div>
       </div>
       {layout === 'tall' && !locked && (
         <div className="m-next">
           <div className="m-next-head">
             <span>Up next{s?.contextTitle ? ` · ${s.contextTitle}` : ''}</span>
+            <button className="m-chip" onClick={() => setListOpen(true)} title="Every song in this playlist">
+              <Icon.List size={11} /> All
+            </button>
             {s?.canSmart && (
               <button className={'m-chip' + (s?.smartOn ? ' on' : '')} onClick={() => c('smart')} title="Mix in new songs that fit this playlist">
                 <Icon.Sparkle size={11} /> Smart Shuffle

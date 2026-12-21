@@ -1,12 +1,21 @@
 // Audio-reactive visuals: energy / voice / beat from the hidden player, smoothed into CSS variables.
 import { useEffect } from 'react';
 import { bridge } from './api.js';
+import { setOutputLatency } from './lyricsync.js';
 
 const subs = new Set();
 let off = null;
+// The player analyses sound a moment before you hear it (speaker / Bluetooth delay).
+// Hold each reading back by that much, so beats and words land exactly when you hear them.
 function ensure() {
   if (off || !bridge.onAudioFeatures) return;
-  off = bridge.onAudioFeatures((f) => subs.forEach((fn) => fn(f)));
+  off = bridge.onAudioFeatures((f) => {
+    const lat = typeof f.lat === 'number' ? f.lat : 0;
+    setOutputLatency(lat);
+    const wait = lat * 1000 - Math.max(0, Date.now() - (f.at || Date.now()));
+    if (wait > 8) setTimeout(() => subs.forEach((fn) => fn(f)), wait);
+    else subs.forEach((fn) => fn(f));
+  });
 }
 /** Raw features: {e, v, b, t, at} about 25 times a second while something shows lyrics. */
 export function onFeatures(fn) {
