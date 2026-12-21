@@ -303,6 +303,11 @@ export const mockBridge = {
   async login() {},
   async logout() {},
   async reloadPlayer() {},
+  audioWant() {},
+  onAudioFeatures(f) {
+    window.__mockAF = f;
+    return () => {};
+  },
   async discordGet() {
     return window.__mockDiscord || { on: false, id: '', showPaused: false, status: 'off' };
   },

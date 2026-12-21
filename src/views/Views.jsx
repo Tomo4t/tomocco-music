@@ -12,6 +12,8 @@ import { openMenu, toast } from '../lib/ui.js';
 import { dominantColor, fallbackColor } from '../lib/color.js';
 import { getLyrics } from '../lib/lyrics.js';
 import { buildTimeline, entryAt, getOffset, nextChange, onOffsets, setOffset } from '../lib/lyricsync.js';
+import { useAudioReactive } from '../lib/audiofx.js';
+import { useAutoSync, plainToLines } from '../lib/autosync.js';
 import { importer, parseSpotifyFile, newJob, runJob, applyJob, stopJob, clearJob, setItem } from '../lib/importer.js';
 
 function useColor(url, seed) {
@@ -604,7 +606,12 @@ export function LyricsView() {
   }, [track?.videoId]);
   const running = playing && status.state !== 3;
   const now = () => (status.time || 0) + (running ? (Date.now() - (status.at || Date.now())) / 1000 : 0) + off;
-  const tl = useMemo(() => buildTimeline(data?.synced, status.duration || 0), [data, status.duration > 0]);
+  useAudioReactive(box, 'app', true);
+  const auto = useAutoSync(track?.videoId, data?.plain, !data?.synced && !!data?.plain);
+  const tl = useMemo(
+    () => (data?.synced ? buildTimeline(data.synced, status.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, status.duration || 0, { open: true }) : []),
+    [data, status.duration > 0, auto?.lines]
+  );
   const [idx, setIdx] = useState(-1);
   const [epoch, setEpoch] = useState(0);
   useEffect(() => {
@@ -652,20 +659,38 @@ export function LyricsView() {
               return (
                 <div key={i + (isNow ? '-' + epoch : '')} className={'ly-line' + (isNow ? ' now' : i < idx ? ' past' : '')} onClick={() => seek(Math.max(0, e.t - off))}>
                   {isNow
-                    ? e.words.map((w, k) => (
-                        <Fragment key={k}>
-                          <span className="lw" style={{ '--d': (w.t - mountNow).toFixed(3) + 's' }}>
-                            {w.text}
-                          </span>{' '}
-                        </Fragment>
-                      ))
+                    ? e.words.map((w, k) => {
+                        const nt = k + 1 < e.words.length ? e.words[k + 1].t : e.sungEnd || w.t + 0.6;
+                        const wd = Math.max(0.12, Math.min(4, nt - w.t));
+                        const held = wd > 0.85 && w.text.length <= 12;
+                        return (
+                          <Fragment key={k}>
+                            <span className={'lw' + (held ? ' held' : '')} style={{ '--d': (w.t - mountNow).toFixed(3) + 's', '--wd': wd.toFixed(3) + 's', '--stretch': (held ? Math.min(0.06, (wd - 0.6) * 0.022) : 0).toFixed(3) + 'em' }}>
+                              {w.text}
+                            </span>{' '}
+                          </Fragment>
+                        );
+                      })
                     : e.text}
                 </div>
               );
             })}
+            {auto && !data?.synced &&
+              plainToLines(data.plain)
+                .slice(auto.lines.length)
+                .map((t, i) => (
+                  <div key={'u' + i} className="ly-line future">
+                    {t}
+                  </div>
+                ))}
           </div>
         )}
-        {!loading && !tl.length && data?.plain && <div className="ly-plain">{data.plain}</div>}
+        {!loading && !tl.length && data?.plain && (
+          <>
+            {auto && <div className="ly-listening">Listening to the song to sync these lyrics…</div>}
+            <div className="ly-plain">{data.plain}</div>
+          </>
+        )}
         {!loading && !tl.length && !data?.plain && (
           <div className="ly-none">
             <h2>Looks like we don’t have the lyrics for this song.</h2>
@@ -674,6 +699,7 @@ export function LyricsView() {
         {data?.source && (
           <div className="ly-source">
             Lyrics provided by {data.source}
+            {auto && !data?.synced && <span className="ly-auto">· synced by listening</span>}
             {tl.length > 0 && (
               <span className="ly-nudge">
                 <button onClick={() => setOffset(track.videoId, off - 0.1)} title="Show lyrics later">−</button>

@@ -1,0 +1,83 @@
+// Audio-reactive visuals: energy / voice / beat from the hidden player, smoothed into CSS variables.
+import { useEffect } from 'react';
+import { bridge } from './api.js';
+
+const subs = new Set();
+let off = null;
+function ensure() {
+  if (off || !bridge.onAudioFeatures) return;
+  off = bridge.onAudioFeatures((f) => subs.forEach((fn) => fn(f)));
+}
+/** Raw features: {e, v, b, t, at} about 25 times a second while something shows lyrics. */
+export function onFeatures(fn) {
+  ensure();
+  subs.add(fn);
+  return () => subs.delete(fn);
+}
+
+/**
+ * Keeps --en (energy), --vo (voice), --beat (decaying pulse) and --mood (recent average energy)
+ * on `ref` (0..1). Only composited properties should use them (opacity / transform), so it stays cheap.
+ */
+export function useAudioReactive(ref, who, enabled = true) {
+  useEffect(() => {
+    if (!enabled) return;
+    bridge.audioWant?.(who, true);
+    let target = { e: 0, v: 0 };
+    let cur = { e: 0, v: 0, beat: 0, mood: 0.35 };
+    let lastAt = 0;
+    let raf = 0;
+    const set = () => {
+      const el = ref.current;
+      if (!el) return;
+      el.style.setProperty('--en', cur.e.toFixed(3));
+      el.style.setProperty('--vo', cur.v.toFixed(3));
+      el.style.setProperty('--beat', cur.beat.toFixed(3));
+      el.style.setProperty('--mood', cur.mood.toFixed(3));
+    };
+    const loop = () => {
+      const stale = performance.now() - lastAt > 450; // paused / nothing coming: settle down
+      const te = stale ? 0 : target.e;
+      const tv = stale ? 0 : target.v;
+      cur.e += (te - cur.e) * (te > cur.e ? 0.35 : 0.12); // rise fast, fall softly
+      cur.v += (tv - cur.v) * 0.25;
+      cur.beat *= 0.86;
+      set();
+      if (stale && cur.e < 0.01 && cur.beat < 0.01) {
+        raf = 0;
+        return;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    const offF = onFeatures((f) => {
+      target = f;
+      lastAt = performance.now();
+      if (f.b) cur.beat = Math.min(1, 0.55 + f.e * 0.6);
+      cur.mood = cur.mood * 0.995 + f.e * 0.005; // ~8 s average
+      if (!raf) raf = requestAnimationFrame(loop);
+    });
+    return () => {
+      offF();
+      cancelAnimationFrame(raf);
+      bridge.audioWant?.(who, false);
+    };
+  }, [who, enabled]);
+}
+
+/** A soft fake groove (for the example text while editing, when nothing is playing). */
+export function useFakeGroove(enabled) {
+  useEffect(() => {
+    if (!enabled) return;
+    ensure();
+    const t0 = performance.now();
+    let lastBeat = 0;
+    const iv = setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      const e = 0.45 + 0.3 * Math.sin(t * 0.7) * Math.sin(t * 0.23) + 0.1 * Math.sin(t * 5.1);
+      const beat = t - lastBeat > 0.52 ? ((lastBeat = t), 1) : 0;
+      const f = { e: Math.max(0, Math.min(1, e)), v: 0.6, b: beat, t, at: Date.now() };
+      subs.forEach((fn) => fn(f));
+    }, 40);
+    return () => clearInterval(iv);
+  }, [enabled]);
+}

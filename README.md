@@ -79,6 +79,12 @@ Open it with the mini-player button (top right or in the player bar) or **Ctrl/�
 ## Desktop lyrics
 Synced lyrics floating over every app, living with the mini player (pinned or following). Words light up as they're sung, instrumental breaks show breathing dots, and each song's timing can be nudged in **Edit → Sync**. Toggle with **⌘/Ctrl+Shift+L**; press **Edit** next to the lyrics button (mini player or player bar) to change size, font, colours (with a built-in colour picker), effects and motion.
 
+## Lyrics that feel the song
+While lyrics are showing, the app listens to the song (a silent tap in the player, nothing you hear changes) for its energy, beat and when the voice is singing:
+- each word fills with colour across the time it's sung; long held notes fill slowly and stretch a touch
+- a soft glow behind the lyrics swells with the music and kicks on the beat; the sung line breathes with it
+- songs that only have plain lyrics get **auto-synced by listening**: each line is timed as it's sung and remembered for next time (nudge it in Edit → Sync if needed)
+
 ## Equalizer
 10 bands (32 Hz – 16 kHz), presets (Bass boost, Vocal, Warm, Bright, Acoustic, Electronic, Late night), preamp and a live curve. Open it from the sliders button in the player bar or Settings. It runs in the hidden player with Web Audio, glides between settings (no clicks), has a limiter against clipping, and switches itself off (and reloads the player) if audio ever goes silent through it.
 

@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 4) return 'already';
+  if (window.__tm && window.__tm.version === 5) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -168,8 +168,8 @@
   setInterval(() => {
     hook();
     push(false);
-    const v = eq.cfg.on ? video() : null;
-    if (v && v !== eq.el) eqApply(); // the player swapped its <video>: re-attach the EQ
+    const v = eq.cfg.on || af.on ? video() : null;
+    if (v && v !== eq.el) (eqApply(), af.on && afStart()); // the player swapped its <video>: re-attach
   }, 250);
   setInterval(setMediaSession, 2000);
 
@@ -237,6 +237,69 @@
       }
     }, 500);
   }
+  // ---------- listening: energy, beat and voice activity for the lyrics (~25 times a second) ----------
+  const af = { on: false, an: null, timer: null, freq: null, time: null, peak: { e: 1e-6, lo: 1e-9, vo: 1e-9, hi: 1e-9 }, prevLo: 0, fluxAvg: 0, lastBeat: 0, voS: 0, eS: 0 };
+  function afStart() {
+    if (!eqBuild()) return 'unavailable';
+    if (!af.an) {
+      af.an = eq.ctx.createAnalyser();
+      af.an.fftSize = 2048;
+      af.an.smoothingTimeConstant = 0.55;
+      eq.pre.connect(af.an); // a tap: listens, changes nothing you hear
+      af.freq = new Float32Array(af.an.frequencyBinCount);
+      af.time = new Float32Array(af.an.fftSize);
+    }
+    clearInterval(af.timer);
+    af.timer = setInterval(afTick, 40);
+    return 'ok';
+  }
+  function afStop() {
+    clearInterval(af.timer);
+    af.timer = null;
+  }
+  function band(lo, hi) {
+    const hz = eq.ctx.sampleRate / 2 / af.freq.length;
+    let sum = 0;
+    for (let i = Math.max(1, Math.floor(lo / hz)); i <= Math.min(af.freq.length - 1, Math.ceil(hi / hz)); i++) sum += Math.pow(10, af.freq[i] / 10);
+    return sum;
+  }
+  function afTick() {
+    const v = eq.el;
+    if (!v || v.paused || !af.an) return;
+    af.an.getFloatFrequencyData(af.freq);
+    af.an.getFloatTimeDomainData(af.time);
+    let rms = 0;
+    for (let i = 0; i < af.time.length; i++) rms += af.time[i] * af.time[i];
+    rms = Math.sqrt(rms / af.time.length);
+    const lo = band(35, 160);
+    const vo = band(280, 3400);
+    const hi = band(4500, 12000);
+    // auto-gain: everything 0..1 relative to what this song has done recently
+    const P = af.peak;
+    P.e = Math.max(rms, P.e * 0.997);
+    P.lo = Math.max(lo, P.lo * 0.997);
+    P.vo = Math.max(vo, P.vo * 0.997);
+    P.hi = Math.max(hi, P.hi * 0.997);
+    const e = Math.min(1, rms / P.e);
+    const loN = lo / P.lo;
+    // beat: a jump in the low end well above its recent average
+    const flux = Math.max(0, loN - af.prevLo);
+    af.prevLo = loN;
+    af.fluxAvg = af.fluxAvg * 0.92 + flux * 0.08;
+    const now = performance.now();
+    let b = 0;
+    if (flux > af.fluxAvg * 2.2 + 0.04 && now - af.lastBeat > 170 && e > 0.2) {
+      b = 1;
+      af.lastBeat = now;
+    }
+    // voice: mid band strong relative to the rest (crude, but follows singing well in most mixes)
+    const ratio = vo / (lo + vo + hi + 1e-12);
+    const voRaw = Math.min(1, (vo / P.vo) * Math.min(1, ratio * 1.6));
+    af.voS = af.voS * 0.6 + voRaw * 0.4;
+    af.eS = af.eS * 0.7 + e * 0.3;
+    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, t: +v.currentTime.toFixed(2), at: Date.now() });
+  }
+
   function eqApply(cfg) {
     eq.cfg = { ...eq.cfg, ...(cfg || {}) };
     if (!eq.cfg.on && !eq.ctx) return 'off'; // never touch audio until the EQ is first switched on
@@ -251,6 +314,10 @@
   const cmd = {
     eq(cfg) {
       return eqApply(cfg);
+    },
+    listen(on) {
+      af.on = !!on;
+      return on ? afStart() : (afStop(), 'off');
     },
     load(videoId, m, startAt = 0) {
       const p = player();
@@ -309,7 +376,7 @@
   };
 
   window.__tm = {
-    version: 4,
+    version: 5,
     api,
     cmd: (name, ...args) => {
       const f = cmd[name];

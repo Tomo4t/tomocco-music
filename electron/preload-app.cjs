@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('tm', {
   login: () => ipcRenderer.invoke('auth:login'),
   logout: () => ipcRenderer.invoke('auth:logout'),
   reloadPlayer: () => ipcRenderer.invoke('ytm:reload'),
+  audioWant: (who, on) => ipcRenderer.send('audio:want', who, on),
+  onAudioFeatures: on('audio:features'),
   discordGet: () => ipcRenderer.invoke('discord:get'),
   discordSet: (p) => ipcRenderer.invoke('discord:set', p),
   onDiscordStatus: on('discord:status'),

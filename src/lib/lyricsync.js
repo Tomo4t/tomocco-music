@@ -31,7 +31,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
  *  { kind: 'gap',  t, end, intro? }   instrumental break (breathing dots)
  *  { kind: 'end',  t }                 after the last line
  */
-export function buildTimeline(lines, duration = 0) {
+export function buildTimeline(lines, duration = 0, { open = false } = {}) {
   const out = [];
   if (!lines?.length) return out;
   const first = lines.find((l) => l.text);
@@ -39,7 +39,7 @@ export function buildTimeline(lines, duration = 0) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     const next = lines[i + 1];
-    const nextT = next ? next.t : Math.max(l.t + 4, duration || l.t + 6);
+    const nextT = next ? next.t : open ? Math.max(l.t + 4, duration || l.t + 60) : Math.max(l.t + 4, duration || l.t + 6);
     if (!l.text) {
       // an empty LRC line = instrumental until the next line
       if (nextT - l.t > 2.5) out.push({ kind: 'gap', t: l.t, end: nextT });
@@ -67,7 +67,7 @@ export function buildTimeline(lines, duration = 0) {
     if (next && nextT - sungEnd > 7) out.push({ kind: 'gap', t: sungEnd + 1.6, end: nextT });
   }
   const last = out[out.length - 1];
-  if (last && last.kind === 'line') out.push({ kind: 'end', t: (last.sungEnd || last.t) + 4 });
+  if (!open && last && last.kind === 'line') out.push({ kind: 'end', t: (last.sungEnd || last.t) + 4 });
   return out;
 }
 

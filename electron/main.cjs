@@ -803,6 +803,7 @@ function createLyricsWindow() {
   lyricsWin.on('resize', placeSoon);
   lyricsWin.on('closed', () => {
     lyricsWin = null;
+    if (listeners.delete('lyrics')) syncListening();
     syncLyricsEditor();
     clearInterval(lyrHoverTimer);
     hideLyrBadge(true);
@@ -1023,10 +1024,28 @@ ipcMain.handle('ytm:show-debug', () => {
 });
 
 // events from the hidden YTM page
-const YTM_EVENTS = new Set(['status', 'ended', 'error', 'ready', 'remote']);
+const YTM_EVENTS = new Set(['status', 'ended', 'error', 'ready', 'remote', 'eq']);
+// "listening" (audio features for the lyrics): switched on only while something shows lyrics
+const listeners = new Set();
+function syncListening() {
+  const want = listeners.size > 0;
+  ytmExec(`window.__tm && window.__tm.cmd('listen', ${want ? 'true' : 'false'})`).catch(() => {});
+}
+ipcMain.on('audio:want', (e, who, on) => {
+  const key = String(who || '').slice(0, 20);
+  if (on) listeners.add(key);
+  else listeners.delete(key);
+  syncListening();
+});
 ipcMain.on('ytm:event', (e, type, data) => {
   if (!ytmWin || e.sender !== ytmWin.webContents) return;
+  if (type === 'af') {
+    if (lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.webContents.send('audio:features', data);
+    if (listeners.has('app')) sendToMain('audio:features', data);
+    return;
+  }
   if (!YTM_EVENTS.has(type)) return;
+  if (type === 'ready' && listeners.size) setTimeout(syncListening, 800); // fresh player: listen again
   sendToMain('ytm:event', { type, data });
 });
 

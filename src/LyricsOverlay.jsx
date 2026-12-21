@@ -5,6 +5,8 @@ import * as Icon from './components/Icons.jsx';
 import { bridge } from './lib/api.js';
 import { useSlidePill } from './lib/slide.js';
 import { ColorPicker } from './components/ColorPicker.jsx';
+import { useAudioReactive, useFakeGroove } from './lib/audiofx.js';
+import { useAutoSync, plainToLines } from './lib/autosync.js';
 import { getLyrics } from './lib/lyrics.js';
 
 const COLORS = { white: '#ECECF0', yellow: '#F5D76E', cyan: '#7FD8F5', pink: '#F59AC8', mint: '#8BE3B5', lilac: '#B9A6F5' };
@@ -76,8 +78,15 @@ export default function LyricsOverlay() {
   }, [s?.accent]);
 
   const editing = !prefs.locked;
-  const realTl = useMemo(() => buildTimeline(lyr?.synced, s?.duration || 0), [lyr, s?.duration > 0]);
+  const rootRef = useRef(null);
+  useAudioReactive(rootRef, 'lyrics', prefs.glow !== false || prefs.karaoke !== false);
+  const auto = useAutoSync(trackId, lyr?.plain, !lyr?.synced && !!lyr?.plain);
+  const realTl = useMemo(
+    () => (lyr?.synced ? buildTimeline(lyr.synced, s?.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, s?.duration || 0, { open: true }) : []),
+    [lyr, s?.duration > 0, auto?.lines]
+  );
   const demo = editing && !realTl.length;
+  useFakeGroove(demo);
   const tl = useMemo(() => (demo ? buildTimeline(DEMO_LINES, DEMO_LEN) : realTl), [demo, realTl]);
   const demoStart = useRef(Date.now());
   const running = demo || clock.current.running;
@@ -133,10 +142,19 @@ export default function LyricsOverlay() {
     const want = prefs.lines ?? 2;
     if (want === 3) shown.push(prev ? { key: 'l' + prev.i + '-p', role: 'prev', kind: 'line', e: prev.e } : { key: 'sp', role: 'prev', kind: 'blank' });
     shown.push(nowSlot);
-    if (want >= 2) shown.push(next && nowSlot.kind !== 'end' ? { key: 'l' + next.i + '-n', role: 'next', kind: 'line', e: next.e } : { key: 'sn', role: 'next', kind: 'blank' });
+    // auto-syncing: we don't know *when* the next line comes yet, but we know its words
+    const upcoming = !next && auto && !lyr?.synced ? plainToLines(lyr.plain)[auto.lines.length] : null;
+    if (want >= 2)
+      shown.push(
+        next && nowSlot.kind !== 'end'
+          ? { key: 'l' + next.i + '-n', role: 'next', kind: 'line', e: next.e }
+          : upcoming
+          ? { key: 'u' + auto.lines.length, role: 'next', kind: 'text', text: upcoming }
+          : { key: 'sn', role: 'next', kind: 'blank' }
+      );
   } else if (s?.track) {
     shown = [{ key: 'title', role: 'now', kind: 'text', text: lyr?.loading ? '…' : `♪  ${title}` }];
-    if ((prefs.lines ?? 2) > 1 && !lyr?.loading) shown.push({ key: 'sub', role: 'next', kind: 'text', text: lyr?.plain ? 'Synced lyrics not available for this song' : artist });
+    if ((prefs.lines ?? 2) > 1 && !lyr?.loading) shown.push({ key: 'sub', role: 'next', kind: 'text', text: lyr?.plain ? 'Listening to sync the lyrics…' : artist });
   }
 
   const renderSlot = (l) => {
@@ -178,13 +196,21 @@ export default function LyricsOverlay() {
     }
     return (
       <div key={l.key} className="lyo-line now">
-        {e.words.map((w, k) => (
-          <Fragment key={k}>
-            <span className="lw" style={{ '--d': (w.t - mountNow).toFixed(3) + 's' }}>
-              {w.text}
-            </span>{' '}
-          </Fragment>
-        ))}
+        {e.words.map((w, k) => {
+          const nt = k + 1 < e.words.length ? e.words[k + 1].t : e.sungEnd || w.t + 0.6;
+          const wd = Math.max(0.12, Math.min(4, nt - w.t));
+          const held = wd > 0.85 && w.text.length <= 12;
+          return (
+            <Fragment key={k}>
+              <span
+                className={'lw' + (held ? ' held' : '')}
+                style={{ '--d': (w.t - mountNow).toFixed(3) + 's', '--wd': wd.toFixed(3) + 's', '--stretch': (held ? Math.min(0.06, (wd - 0.6) * 0.022) : 0).toFixed(3) + 'em' }}
+              >
+                {w.text}
+              </span>{' '}
+            </Fragment>
+          );
+        })}
       </div>
     );
   };
@@ -242,12 +268,15 @@ export default function LyricsOverlay() {
     prefs.glow === false ? 'noglow' : 'glow',
     !running ? 'paused' : '',
     demo ? 'demo' : '',
+    auto && !lyr?.synced ? 'autosync' : '',
   ].join(' ');
 
   return (
     <div
+      ref={rootRef}
       className={cls}
       style={{
+        '--shf': prefs.shadow !== false ? 'drop-shadow(0 2px 5px rgba(0,0,0,.6))' : 'drop-shadow(0 0 0 transparent)',
         '--fs': fs + 'px',
         '--lc': color,
         '--hl': hl,
@@ -261,7 +290,7 @@ export default function LyricsOverlay() {
       }}
     >
       {editing && <SizeTag />}
-      {editing && <span className="lyo-tip">{demo ? 'Example text · ' : ''}Drag to move · drag edges to resize</span>}
+      {editing && <span className="lyo-tip">{demo ? 'Example text · ' : auto && !lyr?.synced ? 'Auto-synced by listening · ' : ''}Drag to move · drag edges to resize</span>}
       <div className="lyo-box" ref={boxRef} style={{ '--fit': fit }}>
         {shown.map(renderSlot)}
       </div>
