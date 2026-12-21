@@ -8,10 +8,13 @@ const on = (channel) => (fn) => {
 };
 
 contextBridge.exposeInMainWorld('tm', {
-  api: (endpoint, body) => ipcRenderer.invoke('ytm:api', endpoint, body),
+  api: (endpoint, body, acct) => ipcRenderer.invoke('ytm:api', endpoint, body, acct),
+  accounts: () => ipcRenderer.invoke('ytm:accounts'),
+  switchAccount: (link) => ipcRenderer.invoke('auth:switch', link),
+  onAccountsChanged: on('accounts:changed'),
   cmd: (name, ...args) => ipcRenderer.invoke('ytm:cmd', name, ...args),
   authState: () => ipcRenderer.invoke('ytm:auth-state'),
-  login: () => ipcRenderer.invoke('auth:login'),
+  login: (o) => ipcRenderer.invoke('auth:login', o),
   logout: () => ipcRenderer.invoke('auth:logout'),
   reloadPlayer: () => ipcRenderer.invoke('ytm:reload'),
   timedLyrics: (browseId) => ipcRenderer.invoke('ytm:timedLyrics', browseId),

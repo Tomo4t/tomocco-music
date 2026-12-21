@@ -21,6 +21,8 @@ const LOGIN_URL =
   'https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&continue=' +
   encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&next=' + encodeURIComponent(YTM_URL));
 
+const ADD_URL = LOGIN_URL.replace('/ServiceLogin?', '/AddSession?passive=false&');
+
 app.setName('Tomocco Music');
 let updater = null;
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -152,7 +154,27 @@ function hookLoginHeaders() {
   });
 }
 
-function openLogin() {
+/** YouTube's own "switch to this account" link, made to land on YouTube Music. */
+function signinURL(link) {
+  if (typeof link !== 'string' || !link.startsWith('/signin?')) return null;
+  const u = new URL(link, 'https://www.youtube.com');
+  if (u.origin !== 'https://www.youtube.com' || u.pathname !== '/signin') return null;
+  u.searchParams.set('next', YTM_URL);
+  return u.toString();
+}
+/** Play from another signed-in account (reloads the hidden player). */
+function switchAccount(link) {
+  const url = signinURL(link);
+  if (!url || !ytmWin || ytmWin.isDestroyed()) return false;
+  newReady();
+  const ready = ytmReady;
+  ytmWin.loadURL(url).catch(() => {});
+  setTimeout(() => ready === ytmReady && !ready.done && ytmWin && !ytmWin.isDestroyed() && ytmWin.loadURL(YTM_URL).catch(() => {}), 15000);
+  return true;
+}
+
+/** add: sign in to one more account; back: link that makes the current account the main one again. */
+function openLogin({ add = false, back = null } = {}) {
   if (loginWin && !loginWin.isDestroyed()) {
     loginWin.focus();
     return;
@@ -175,8 +197,22 @@ function openLogin() {
     },
   });
   loginWin.webContents.setUserAgent(FIREFOX_UA);
+  let backURL = add ? signinURL(back) : null;
   const done = (url) => {
     if (url.startsWith('https://music.youtube.com')) {
+      if (add) {
+        // signing in makes the new account the default: hand that back, and keep the music playing
+        if (backURL) {
+          const next = backURL;
+          backURL = null;
+          setTimeout(() => loginWin && !loginWin.isDestroyed() && loginWin.loadURL(next).catch(() => {}), 50);
+          setTimeout(() => loginWin && !loginWin.isDestroyed() && loginWin.close(), 10000);
+          return;
+        }
+        loginWin?.close();
+        sendToMain('accounts:changed');
+        return;
+      }
       loginWin?.close();
       newReady();
       ytmWin?.loadURL(YTM_URL);
@@ -184,8 +220,8 @@ function openLogin() {
   };
   loginWin.webContents.on('did-navigate', (_e, url) => done(url));
   loginWin.webContents.on('did-redirect-navigation', (_e, url) => done(url));
-  loginWin.on('closed', () => (loginWin = null));
-  loginWin.loadURL(LOGIN_URL);
+  loginWin.on('closed', () => ((loginWin = null), add && sendToMain('accounts:changed')));
+  loginWin.loadURL(add ? ADD_URL : LOGIN_URL);
 }
 
 async function logout() {
@@ -1249,9 +1285,11 @@ ipcMain.handle('ytm:timedLyrics', async (_e, browseId) => {
   if (!/^MPLY[\w-]+$/.test(String(browseId || ''))) return null;
   return ytmExec(`window.__tm.timedLyrics && window.__tm.timedLyrics(${JSON.stringify(browseId)})`);
 });
-ipcMain.handle('ytm:api', async (_e, endpoint, body) => {
+ipcMain.handle('ytm:accounts', () => ytmExec('window.__tm.accounts()'));
+ipcMain.handle('ytm:api', async (_e, endpoint, body, acct) => {
   if (typeof endpoint !== 'string' || !ALLOWED_ENDPOINT.test(endpoint)) throw new Error('bad endpoint');
-  return ytmExec(`window.__tm.api(${JSON.stringify(endpoint)}, ${JSON.stringify(body || {})})`);
+  const who = acct && Number.isInteger(acct.u) ? { u: acct.u, p: /^\d+$/.test(acct.p || '') ? acct.p : null } : null;
+  return ytmExec(`window.__tm.api(${JSON.stringify(endpoint)}, ${JSON.stringify(body || {})}, ${JSON.stringify(who)})`);
 });
 function applyDiscord() {
   discord.configure({ on: settings.discord.on, id: settings.discord.id, onStatus: (st) => sendToMain('discord:status', st) });
@@ -1280,7 +1318,8 @@ ipcMain.handle('ytm:auth-state', async () => {
     return { loggedIn: false };
   }
 });
-ipcMain.handle('auth:login', () => openLogin());
+ipcMain.handle('auth:login', (_e, o) => openLogin({ add: !!o?.add, back: o?.back }));
+ipcMain.handle('auth:switch', (_e, link) => switchAccount(link));
 ipcMain.handle('auth:logout', () => logout());
 ipcMain.handle('ytm:reload', () => {
   newReady();

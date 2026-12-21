@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 8) return 'already';
+  if (window.__tm && window.__tm.version === 9) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -26,14 +26,17 @@
     }
   }
 
-  async function api(endpoint, body = {}) {
+  // Google keeps several sign-ins in one session, numbered 0, 1, 2… `acct` picks whose library a
+  // request is about ({ u: number, p: brand channel id }). Without it: the account that plays.
+  async function api(endpoint, body = {}, acct = null) {
     const ctx = JSON.parse(JSON.stringify(cfg('INNERTUBE_CONTEXT') || {}));
     if (ctx.client && hl) ctx.client.hl = hl;
+    if (acct) delete ctx.user;
     const origin = location.origin;
     const headers = {
       'Content-Type': 'application/json',
       'X-Origin': origin,
-      'X-Goog-AuthUser': String(cfg('SESSION_INDEX') ?? 0),
+      'X-Goog-AuthUser': String(acct ? Number(acct.u) || 0 : cfg('SESSION_INDEX') ?? 0),
       'X-Youtube-Client-Name': String(cfg('INNERTUBE_CONTEXT_CLIENT_NAME') ?? 67),
       'X-Youtube-Client-Version': String(cfg('INNERTUBE_CLIENT_VERSION') ?? ''),
     };
@@ -42,7 +45,7 @@
       const ts = Math.floor(Date.now() / 1000);
       headers.Authorization = `SAPISIDHASH ${ts}_${await sha1(`${ts} ${m[1]} ${origin}`)}`;
     }
-    const pageId = cfg('DELEGATED_SESSION_ID');
+    const pageId = acct ? acct.p : cfg('DELEGATED_SESSION_ID');
     if (pageId) headers['X-Goog-PageId'] = pageId;
     const url = `/youtubei/v1/${endpoint}${endpoint.includes('?') ? '&' : '?'}prettyPrint=false`;
     try {
@@ -50,11 +53,61 @@
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.json();
     } catch (e) {
+      if (acct) throw e; // the page's own layer only knows the main account
       // fall back to the page's own network layer
       const app = document.querySelector('ytmusic-app');
       if (app?.networkManager?.fetch) return app.networkManager.fetch('/' + endpoint, body);
       throw e;
     }
+  }
+
+  /** Every signed-in account, as YouTube's own account switcher lists them. */
+  async function accounts() {
+    const r = await fetch('/getAccountSwitcherEndpoint', { credentials: 'include' });
+    if (!r.ok) return [];
+    const j = JSON.parse((await r.text()).replace(/^[^{]*/, ''));
+    const txt = (o) => o?.simpleText || (o?.runs || []).map((x) => x.text).join('') || '';
+    const mainU = Number(cfg('SESSION_INDEX') ?? 0);
+    const out = [];
+    const walk = (o, d) => {
+      if (!o || typeof o !== 'object' || d > 40) return;
+      const it = o.accountItem;
+      if (it) {
+        const s = JSON.stringify(it);
+        const u = (s.match(/authuser=(\d+)/) || [])[1];
+        const p = (s.match(/pageid=(\d+)/i) || [])[1] || null;
+        // channels someone else owns and only lets you manage can't be addressed separately
+        if (u != null && !it.isDisabled && (p || !it.channelDelegationRole)) {
+          const th = it.accountPhoto?.thumbnails || [];
+          const name = txt(it.accountName);
+          const handle = txt(it.channelHandle);
+          out.push({
+            u: Number(u),
+            p,
+            name,
+            handle,
+            photo: th.length ? th[th.length - 1].url.replace(/^\/\//, 'https://') : null,
+            key: (handle || txt(it.accountByline) || name) + '|' + (p || ''),
+            signin: (s.match(/"signinUrl":"(\/signin\?[^"]+)"/) || [])[1] || null,
+          });
+        }
+        return;
+      }
+      for (const k in o) walk(o[k], d + 1);
+    };
+    walk(j.data || j, 0);
+    const pg = cfg('DELEGATED_SESSION_ID') || null;
+    const main = out.find((a) => a.u === mainU && a.p === pg) || out.find((a) => a.u === mainU);
+    return out.map((a) => ({ ...a, main: a === main }));
+  }
+
+  // The picture is never shown, so ask for the smallest one: music videos otherwise stream full
+  // video in the background. Sound quality is chosen separately by YouTube Music.
+  let saver = true;
+  function saveData() {
+    try {
+      player()?.setPlaybackQualityRange?.(saver ? 'tiny' : 'auto', saver ? 'tiny' : 'auto');
+    } catch {}
   }
 
   // Timed lyrics (start + end per line, made for this exact recording). YouTube Music's phone
@@ -391,6 +444,8 @@
         p.unMute?.();
       } catch {}
       p.loadVideoById({ videoId, startSeconds: startAt || 0 });
+      saveData();
+      setTimeout(saveData, 1500); // again once the song's formats are known
       setMediaSession();
       return true;
     },
@@ -400,6 +455,7 @@
       expected = videoId;
       meta = m || null;
       p.cueVideoById({ videoId, startSeconds: startAt || 0 });
+      saveData();
       setMediaSession();
       return true;
     },
@@ -427,6 +483,11 @@
       if (!p) return;
       on ? p.mute() : p.unMute();
     },
+    dataSaver(on) {
+      saver = !!on;
+      saveData();
+      return saver;
+    },
     setLanguage(lang) {
       hl = lang || '';
     },
@@ -439,7 +500,8 @@
   };
 
   window.__tm = {
-    version: 8,
+    version: 9,
+    accounts,
     api,
     timedLyrics,
     cmd: (name, ...args) => {

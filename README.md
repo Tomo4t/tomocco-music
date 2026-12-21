@@ -57,6 +57,11 @@ Changes to the Electron runtime itself, or new native permissions, still need a 
 
 The shuffle button cycles **off → shuffle → Smart Shuffle**, like Spotify. Smart Shuffle mixes in new songs that fit the playlist, marked with ✦. Press **Add** (player bar, queue or mini player) to keep one in your playlist, or **×** if it's not for you. Settings → *Smart Shuffle mix* sets how often suggestions show up.
 
+## Several accounts
+Profile picture → **Accounts…** → *Add account*. Each signed-in account gets its own foldable group in the sidebar (playlists, artists, albums, its own Liked Music). The **main** account plays the music and gets your likes and history, so use the one with Premium; *Make main* switches it. Adding songs to another account's playlist saves them in that account. *Hide* removes an account's group without signing it out. All accounts share one Google session, kept on your computer.
+
+**Data saver** (Settings, on by default) asks for the smallest picture when a song is a music video, since the picture is never shown.
+
 ## Import from Spotify
 
 Avatar menu → **Import from Spotify**, or the **+** next to Your Library:

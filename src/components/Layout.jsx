@@ -3,7 +3,7 @@ import * as Icon from './Icons.jsx';
 import { ColorPicker } from './ColorPicker.jsx';
 import { EqualizerModal } from './EqualizerModal.jsx';
 import { Thumb, ArtistLinks, itemMenu, trackMenu, addSuggestionOrPick } from './common.jsx';
-import { useStore } from '../lib/store.js';
+import { useStore, loadJSON, saveJSON } from '../lib/store.js';
 import { nav, go, back, forward, route, openItem } from '../lib/nav.js';
 import { library } from '../lib/library.js';
 import { ui, openMenu, closeMenu, setPanel, toggleSidebar, openModal, closeModal, toast, setSettings } from '../lib/ui.js';
@@ -12,7 +12,7 @@ import { player } from '../lib/player.js';
 import { secToDuration } from '../lib/parse.js';
 import { bridge } from '../lib/api.js';
 import * as api from '../lib/api.js';
-import { refreshLibrary } from '../lib/library.js';
+import { refreshLibrary, hideAccount } from '../lib/library.js';
 
 const isMac = navigator.userAgent.includes('Mac');
 
@@ -20,6 +20,7 @@ const isMac = navigator.userAgent.includes('Mac');
 export function TopBar() {
   const n = useStore(nav, (s) => ({ index: s.index, len: s.stack.length, r: s.stack[s.index] }));
   const account = useStore(library, (s) => s.account);
+  const accounts = useStore(library, (s) => s.accounts);
   const miniOpen = useStore(ui, (s) => s.miniOpen);
   const [q, setQ] = useState(n.r.name === 'search' ? n.r.q || '' : '');
   const [sugs, setSugs] = useState([]);
@@ -123,13 +124,15 @@ export function TopBar() {
           onClick={(e) =>
             openMenu(e, [
               { label: account?.name || 'Signed in', disabled: true },
+              { label: 'Accounts…', icon: <Icon.User />, onClick: () => openModal({ type: 'accounts' }) },
               { sep: true },
               { label: 'Settings', icon: <Icon.Settings />, onClick: () => openModal({ type: 'settings' }) },
               { label: 'Import from Spotify', icon: <Icon.Import />, onClick: () => go({ name: 'import' }) },
               { label: 'Refresh library', onClick: () => refreshLibrary().then(() => toast('Library refreshed')) },
               { label: 'Open in YouTube Music website', onClick: () => bridge.openExternal('https://music.youtube.com/') },
+              { label: 'Offline downloads (YouTube Music website)', onClick: () => bridge.openExternal('https://music.youtube.com/library') },
               { sep: true },
-              { label: 'Sign out', onClick: () => bridge.logout() },
+              { label: accounts.length > 1 ? 'Sign out of all accounts' : 'Sign out', onClick: () => bridge.logout() },
             ])
           }
         >
@@ -183,7 +186,7 @@ function UpdatePill() {
 
 // ---------------- sidebar (Your Library) ----------------
 export function Sidebar() {
-  const lib = useStore(library, (s) => ({ playlists: s.playlists, albums: s.albums, artists: s.artists, loaded: s.loaded, likedCount: s.likedCount }));
+  const lib = useStore(library, (s) => ({ playlists: s.playlists, albums: s.albums, artists: s.artists, loaded: s.loaded, likedCount: s.likedCount, others: s.others, account: s.account }));
   const collapsed = useStore(ui, (s) => s.sidebarCollapsed);
   const r = useStore(nav, (s) => s.stack[s.index]);
   const playingCtx = useStore(player, (s) => ({ id: s.context?.id, playing: s.playing }));
@@ -192,16 +195,28 @@ export function Sidebar() {
   const [finding, setFinding] = useState(false);
   const [sort, setSort] = useState('recents');
 
-  let items = [
-    ...lib.playlists.map((p) => ({ ...p, _type: 'Playlist' })),
-    ...lib.artists.map((p) => ({ ...p, _type: 'Artist' })),
-    ...lib.albums.map((p) => ({ ...p, _type: 'Album' })),
-  ];
-  if (filter) items = items.filter((i) => i._type === filter);
-  if (find) items = items.filter((i) => (i.title + ' ' + (i.subtitle || '')).toLowerCase().includes(find.toLowerCase()));
-  if (sort === 'alpha') items = [...items].sort((a, b) => a.title.localeCompare(b.title));
-  const liked = items.find((i) => i.id === 'VLLM');
-  if (liked) items = [liked, ...items.filter((i) => i !== liked)];
+  const arrange = (l) => {
+    let items = [
+      ...l.playlists.map((p) => ({ ...p, _type: 'Playlist' })),
+      ...l.artists.map((p) => ({ ...p, _type: 'Artist' })),
+      ...l.albums.map((p) => ({ ...p, _type: 'Album' })),
+    ];
+    if (filter) items = items.filter((i) => i._type === filter);
+    if (find) items = items.filter((i) => (i.title + ' ' + (i.subtitle || '')).toLowerCase().includes(find.toLowerCase()));
+    if (sort === 'alpha') items = [...items].sort((a, b) => a.title.localeCompare(b.title));
+    const liked = items.find((i) => i.id.startsWith('VLLM'));
+    return liked ? [liked, ...items.filter((i) => i !== liked)] : items;
+  };
+  // one group per signed-in account; each can be folded away
+  const [folded, setFolded] = useState(() => loadJSON('tm.foldedAccounts', []));
+  const fold = (key) => {
+    const next = folded.includes(key) ? folded.filter((k) => k !== key) : [...folded, key];
+    setFolded(next);
+    saveJSON('tm.foldedAccounts', next);
+  };
+  const groups = [{ key: 'main', name: lib.account?.name || 'My library', photo: lib.account?.photo, items: arrange(lib) }, ...lib.others.map((o) => ({ key: o.key, name: o.name, photo: o.photo, failed: o.failed, items: arrange(o) }))];
+  const grouped = groups.length > 1;
+  const items = groups[0].items;
 
   const isOpen = (i) => (r.name === 'playlist' || r.name === 'album' || r.name === 'artist') && r.id === i.id;
 
@@ -273,7 +288,19 @@ export function Sidebar() {
               )}
             </div>
           ))}
-        {items.map((i) => {
+        {groups.map((g) => (
+          <div className="lib-group" key={g.key}>
+            {grouped && (
+              <button className={'lib-acct' + (folded.includes(g.key) ? ' folded' : '')} onClick={() => fold(g.key)} title={g.name + (g.key === 'main' ? ' · plays the music' : '')}>
+                <Thumb src={g.photo} size={22} round />
+                {!collapsed && <span>{g.name}</span>}
+                {!collapsed && g.key === 'main' && <em>Main</em>}
+                {!collapsed && <Icon.Fwd size={14} />}
+              </button>
+            )}
+            <div className={'lib-fold' + (grouped && folded.includes(g.key) ? ' folded' : '')} inert={grouped && folded.includes(g.key)}>
+              <div>
+                {g.items.map((i) => {
           const active = playingCtx.id === i.id;
           return (
             <div
@@ -283,7 +310,7 @@ export function Sidebar() {
               onContextMenu={(e) => openMenu(e, itemMenu(i))}
               title={i.title}
             >
-              {i.id === 'VLLM' ? (
+              {i.id.startsWith('VLLM') ? (
                 <div className="liked-art">
                   <Icon.HeartFill size={20} />
                 </div>
@@ -292,9 +319,9 @@ export function Sidebar() {
               )}
               {!collapsed && (
                 <div className="lib-text">
-                  <div className="t">{i.id === 'VLLM' ? 'Liked Music' : i.title}</div>
+                  <div className="t">{i.id.startsWith('VLLM') ? 'Liked Music' : i.title}</div>
                   <div className="s">
-                    {i.id === 'VLLM' ? `Playlist${lib.likedCount ? ` • ${lib.likedCount} songs` : ''}` : i._type === 'Artist' ? 'Artist' : `${i._type} • ${(i.artists || []).map((a) => a.name).join(', ') || i.subtitle}`}
+                    {i.id.startsWith('VLLM') ? `Playlist${i.id === 'VLLM' && lib.likedCount ? ` • ${lib.likedCount} songs` : ''}` : i._type === 'Artist' ? 'Artist' : `${i._type} • ${(i.artists || []).map((a) => a.name).join(', ') || i.subtitle}`}
                   </div>
                 </div>
               )}
@@ -302,7 +329,12 @@ export function Sidebar() {
             </div>
           );
         })}
-        {lib.loaded && !items.length && !collapsed && <div className="empty">Nothing here yet.</div>}
+                {grouped && !g.items.length && lib.loaded && !collapsed && <div className="empty">{g.failed ? "Couldn't load this account." : 'Nothing here yet.'}</div>}
+              </div>
+            </div>
+          </div>
+        ))}
+        {lib.loaded && !grouped && !items.length && !collapsed && <div className="empty">Nothing here yet.</div>}
       </div>
     </aside>
   );
@@ -739,7 +771,7 @@ export function Modal() {
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
       <div className={'modal' + (modal.type === 'eq' ? ' wide' : '')}>
-        {modal.type === 'newPlaylist' ? <NewPlaylist {...modal} /> : modal.type === 'settings' ? <SettingsModal /> : modal.type === 'eq' ? <EqualizerModal /> : null}
+        {modal.type === 'newPlaylist' ? <NewPlaylist {...modal} /> : modal.type === 'settings' ? <SettingsModal /> : modal.type === 'accounts' ? <AccountsModal /> : modal.type === 'eq' ? <EqualizerModal /> : null}
       </div>
     </div>
   );
@@ -749,11 +781,14 @@ function NewPlaylist({ videoIds = [] }) {
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
   const [busy, setBusy] = useState(false);
+  const accounts = useStore(library, (x) => x.accounts).filter((a) => !a.hidden);
+  const [who, setWho] = useState('');
   const create = async () => {
     if (!title.trim()) return;
     setBusy(true);
+    const target = accounts.find((a) => a.key === who && !a.main);
     try {
-      const id = await api.createPlaylist(title.trim(), desc.trim(), videoIds);
+      const id = await api.createPlaylist(title.trim(), desc.trim(), videoIds, target ? { u: target.u, p: target.p } : null);
       toast('Playlist created');
       closeModal();
       await refreshLibrary();
@@ -768,6 +803,16 @@ function NewPlaylist({ videoIds = [] }) {
       <h2>Create playlist</h2>
       <input className="field" autoFocus placeholder="Name" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} />
       <textarea className="field" placeholder="Add an optional description" value={desc} onChange={(e) => setDesc(e.target.value)} />
+      {accounts.length > 1 && (
+        <select className="field" aria-label="Account" value={who} onChange={(e) => setWho(e.target.value)}>
+          {accounts.map((a) => (
+            <option key={a.key} value={a.main ? '' : a.key}>
+              Save to {a.name}
+              {a.main ? ' (main)' : ''}
+            </option>
+          ))}
+        </select>
+      )}
       <p className="muted small">New playlists are private. They’re saved to your YouTube Music account.</p>
       <div className="modal-actions">
         <button className="pill-btn ghost" onClick={closeModal}>
@@ -864,6 +909,57 @@ function DiscordSettings() {
 
 const ACCENTS = ['#D9553F', '#E8A33D', '#66C08C', '#4F9BD9', '#9B7BD9', '#D95C9B', '#1ed760', '#ECECF0'];
 
+/** Signed-in accounts: add more, choose which one plays, hide a library. */
+function AccountsModal() {
+  const accounts = useStore(library, (s) => s.accounts);
+  const main = accounts.find((a) => a.main);
+  return (
+    <>
+      <h2>Accounts</h2>
+      <p className="muted small">Every account's library gets its own group in the sidebar. The main account plays the music, so make it the one with Premium.</p>
+      {accounts.map((a) => (
+        <div className="setting acct-row" key={a.key}>
+          <Thumb src={a.photo} size={40} round />
+          <div className="acct-name">
+            <b>{a.name}</b>
+            <div className="muted small">{a.main ? 'Main account · plays the music' : a.handle || 'Library only'}</div>
+          </div>
+          {!a.main && (
+            <div className="col-gap row">
+              <button className="pill-btn ghost small" onClick={() => hideAccount(a.key, !a.hidden)}>
+                {a.hidden ? 'Show' : 'Hide'}
+              </button>
+              {a.signin && (
+                <button
+                  className="pill-btn ghost small"
+                  title="Reloads the player, so the music stops for a moment"
+                  onClick={() => {
+                    P.pause();
+                    bridge.switchAccount(a.signin);
+                    closeModal();
+                    toast(`Switching to ${a.name}…`);
+                  }}
+                >
+                  Make main
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+      {!accounts.length && <p className="muted">Loading accounts…</p>}
+      <div className="modal-actions">
+        <button className="pill-btn ghost" onClick={() => bridge.login({ add: true, back: main?.signin })}>
+          Add account
+        </button>
+        <button className="pill-btn" onClick={closeModal}>
+          Done
+        </button>
+      </div>
+    </>
+  );
+}
+
 function SettingsModal() {
   const settings = useStore(ui, (s) => s.settings);
   const mini = useStore(ui, (s) => s.miniPrefs);
@@ -933,6 +1029,23 @@ function SettingsModal() {
         </div>
         <label className="autoplay-toggle inline">
           <input type="checkbox" checked={autoplay} onChange={(e) => P.setAutoplay(e.target.checked)} />
+          <i className="switch" />
+        </label>
+      </div>
+      <div className="setting">
+        <div>
+          <b>Data saver</b>
+          <div className="muted small">Music videos stream the smallest picture, since you never see it. The sound isn't lowered.</div>
+        </div>
+        <label className="autoplay-toggle inline">
+          <input
+            type="checkbox"
+            checked={settings.dataSaver !== false}
+            onChange={(e) => {
+              setSettings({ dataSaver: e.target.checked });
+              bridge.cmd('dataSaver', e.target.checked).catch(() => {});
+            }}
+          />
           <i className="switch" />
         </label>
       </div>

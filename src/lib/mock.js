@@ -259,7 +259,17 @@ function tick() {
 
 export const mockBridge = {
   mock: true,
-  async api(endpoint, body) {
+  async accounts() {
+    return window.__mockAccounts || [{ u: 0, p: null, key: 'a|', name: 'Tomo', handle: '@tomo', main: true, signin: '/signin?x' }];
+  },
+  async switchAccount(l) {
+    (window.__mockCmds ||= []).push(['switch', l]);
+  },
+  onAccountsChanged() {
+    return () => {};
+  },
+  async api(endpoint, body, acct) {
+    (window.__mockApi ||= []).push([endpoint, body.browseId || body.playlistId || '', acct]);
     await new Promise((r) => setTimeout(r, 120));
     if (endpoint === 'browse') {
       const id = body.browseId || '';

@@ -11,7 +11,7 @@ import { ui } from './lib/ui.js';
 import { bridge, isMock } from './lib/api.js';
 import * as P from './lib/player.js';
 import { player, initPlayer } from './lib/player.js';
-import { library, refreshLibrary } from './lib/library.js';
+import { library, refreshLibrary, refreshOthers, resetForNewMain } from './lib/library.js';
 
 initPlayer();
 
@@ -242,6 +242,11 @@ function useMiniBridge() {
 // test hooks (browser preview only; the real app has window.tm)
 if (isMock) window.__t = { go, P, player, ui, library, openModal };
 
+function setUpPlayer() {
+  bridge.cmd('setLanguage', ui.get().settings.lang ?? 'en').catch(() => {});
+  bridge.cmd('dataSaver', ui.get().settings.dataSaver !== false).catch(() => {});
+}
+
 export default function App() {
   const [auth, setAuth] = useState({ loggedIn: isMock ? true : null });
   const settings = useStore(ui, (s) => s.settings);
@@ -255,14 +260,29 @@ export default function App() {
   }, [settings.accent]);
 
   useEffect(() => {
-    const off = bridge.onAuth((a) => setAuth(a));
-    bridge.authState().then((a) => a && a.loggedIn !== null && setAuth(a));
-    return off;
+    let was = null;
+    const off = bridge.onAuth((a) => {
+      setAuth(a);
+      // the hidden player reloaded (maybe as another account): set it up again and refresh
+      if (a.loggedIn && was) {
+        const before = library.get().accounts.find((x) => x.main)?.key;
+        setUpPlayer();
+        bridge.accounts?.().then((l) => {
+          if (before && l?.find((x) => x.main)?.key !== before) resetForNewMain();
+          refreshLibrary();
+          window.dispatchEvent(new Event('tm:reload'));
+        }).catch(() => {});
+      }
+      if (a.loggedIn) was = true;
+    });
+    const off2 = bridge.onAccountsChanged?.(() => refreshOthers());
+    bridge.authState().then((a) => a && a.loggedIn !== null && (setAuth(a), a.loggedIn && (was = true)));
+    return () => (off(), off2?.());
   }, []);
 
   useEffect(() => {
     if (!auth.loggedIn) return;
-    bridge.cmd('setLanguage', ui.get().settings.lang ?? 'en').catch(() => {});
+    setUpPlayer();
     refreshLibrary();
     setTimeout(resumeIfNeeded, 4000);
   }, [auth.loggedIn]);

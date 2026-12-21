@@ -6,13 +6,20 @@ export const bridge = typeof window !== 'undefined' && window.tm ? window.tm : m
 export const isMock = bridge === mockBridge;
 
 const cache = new Map();
-async function call(endpoint, body = {}, { ttl = 0 } = {}) {
-  const key = ttl ? endpoint + JSON.stringify(body) : null;
+// ----- which signed-in account a playlist belongs to (null = the main one) -----
+const owners = new Map(); // playlist id (no VL) or continuation token -> { u, p }
+const bare = (id) => String(id || '').replace(/^VL/, '');
+export const setOwner = (id, acct) => (acct ? owners.set(bare(id), acct) : owners.delete(bare(id)));
+export const clearOwners = () => [...owners.keys()].forEach((k) => k.length < 60 && owners.delete(k)); // (long keys are paging tokens still in use)
+const ownerOf = (id) => owners.get(bare(id)) || null;
+
+async function call(endpoint, body = {}, { ttl = 0, acct = null } = {}) {
+  const key = ttl ? endpoint + JSON.stringify(body) + (acct ? '#' + acct.u + '/' + (acct.p || '') : '') : null;
   if (key) {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.t < ttl) return hit.v;
   }
-  const v = await bridge.api(endpoint, body);
+  const v = await bridge.api(endpoint, body, acct);
   if (key) cache.set(key, { t: Date.now(), v });
   return v;
 }
@@ -32,10 +39,23 @@ export async function getHomeMore(token) {
 
 export async function getCollection(browseId) {
   const id = browseId.startsWith('MPRE') || browseId.startsWith('VL') ? browseId : 'VL' + browseId;
-  return P.parseCollection(await call('browse', { browseId: id }, { ttl: 30 * 1000 }), id);
+  const acct = ownerOf(id);
+  // every account's liked songs share one id on YouTube, so other accounts' are kept as "VLLM@…" here
+  const other = id.startsWith('VLLM@');
+  if (other && !acct) throw new Error('That account is signed out');
+  const c = P.parseCollection(await call('browse', { browseId: other ? 'VLLM' : id }, { ttl: 30 * 1000, acct }), id);
+  if (acct && c.continuation) owners.set(c.continuation, acct);
+  if (other) Object.assign(c, { playlistId: null, owned: false });
+  return c;
 }
 export async function getCollectionMore(token) {
-  return P.parseTracksContinuation(await call('browse', { continuation: token }));
+  const acct = owners.get(token) || null;
+  const r = P.parseTracksContinuation(await call('browse', { continuation: token }, { acct }));
+  if (acct) {
+    owners.delete(token);
+    if (r.continuation) owners.set(r.continuation, acct);
+  }
+  return r;
 }
 /** Loads every track of a playlist/album (follows continuations). */
 export async function getAllTracks(browseId, max = 5000) {
@@ -80,10 +100,10 @@ export async function getNext({ videoId, playlistId, radio = false, params } = {
     body.params = 'wAEB';
   }
   if (params) body.params = params;
-  return P.parseNext(await call('next', body));
+  return P.parseNext(await call('next', body, { acct: !radio && !params && playlistId ? ownerOf(playlistId) : null }));
 }
 export async function getNextMore(playlistId, token) {
-  return P.parseNextContinuation(await call('next', { playlistId, continuation: token, isAudioOnly: true, enablePersistentPlaylistPanel: true }));
+  return P.parseNextContinuation(await call('next', { playlistId, continuation: token, isAudioOnly: true, enablePersistentPlaylistPanel: true }, { acct: ownerOf(playlistId) }));
 }
 /** Radio for a song (videoId) or for a whole playlist ({ playlistId }). */
 export async function getRadio(seed, want = 50) {
@@ -133,14 +153,14 @@ export async function getTrackInfo(videoId) {
 }
 
 // ----- library -----
-export async function getLibraryPlaylists() {
-  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_liked_playlists' })).items.filter((i) => i.kind === 'playlist');
+export async function getLibraryPlaylists(acct = null) {
+  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_liked_playlists' }, { acct })).items.filter((i) => i.kind === 'playlist');
 }
-export async function getLibraryAlbums() {
-  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_liked_albums' })).items.filter((i) => i.kind === 'album');
+export async function getLibraryAlbums(acct = null) {
+  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_liked_albums' }, { acct })).items.filter((i) => i.kind === 'album');
 }
-export async function getLibraryArtists() {
-  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_library_corpus_track_artists' })).items.filter((i) => i.kind === 'artist');
+export async function getLibraryArtists(acct = null) {
+  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_library_corpus_track_artists' }, { acct })).items.filter((i) => i.kind === 'artist');
 }
 export async function getAccount() {
   return P.parseAccount(await call('account/account_menu', {}));
@@ -152,24 +172,25 @@ export async function rate(videoId, status) {
   return call(ep, { target: { videoId } });
 }
 export async function savePlaylist(playlistId, save) {
-  return call(save ? 'like/like' : 'like/removelike', { target: { playlistId } });
+  return call(save ? 'like/like' : 'like/removelike', { target: { playlistId } }, { acct: ownerOf(playlistId) });
 }
 export async function addToPlaylist(playlistId, videoIds) {
   const id = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
   return call('browse/edit_playlist', {
     playlistId: id,
     actions: videoIds.map((v) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v, dedupeOption: 'DEDUPE_OPTION_SKIP' })),
-  });
+  }, { acct: ownerOf(id) });
 }
 export async function removeFromPlaylist(playlistId, items) {
   const id = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
   return call('browse/edit_playlist', {
     playlistId: id,
     actions: items.map((t) => ({ action: 'ACTION_REMOVE_VIDEO', removedVideoId: t.videoId, setVideoId: t.setVideoId })),
-  });
+  }, { acct: ownerOf(id) });
 }
-export async function createPlaylist(title, description = '', videoIds = []) {
-  const r = await call('playlist/create', { title, description, privacyStatus: 'PRIVATE', videoIds });
+export async function createPlaylist(title, description = '', videoIds = [], acct = null) {
+  const r = await call('playlist/create', { title, description, privacyStatus: 'PRIVATE', videoIds }, { acct });
+  if (acct && r?.playlistId) setOwner(r.playlistId, acct);
   return r?.playlistId;
 }
 export async function subscribe(channelId, on) {

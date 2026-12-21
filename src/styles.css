@@ -1529,3 +1529,18 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .mini.art .m-glass { background: rgba(18, 18, 21, 0.7); }
 .mini.art .m-prog-track { background: rgba(255, 255, 255, 0.24); }
 @media (max-width: 270px) { .mini.art .m-glass .mb { width: 25px; height: 25px; } .mini.art .m-ctl { gap: 0; } }
+
+/* ===================== several accounts ===================== */
+.lib-acct { position: sticky; top: 0; z-index: 2; width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px; margin-top: 4px; background: var(--panel); color: var(--text); font-size: 13px; font-weight: 700; text-align: left; border-radius: 6px; }
+.lib-acct span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-acct em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--sub); }
+.lib-acct > svg { color: var(--sub); rotate: 90deg; transition: rotate 0.3s var(--ease); }
+.lib-acct.folded > svg { rotate: 0deg; }
+.lib-acct:hover { background: var(--elev); }
+.sidebar.collapsed .lib-acct { justify-content: center; }
+.lib-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.34s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.25s ease; }
+.lib-fold > div { min-height: 0; overflow: hidden; }
+.lib-fold.folded { grid-template-rows: 0fr; opacity: 0; }
+.acct-row { justify-content: flex-start; gap: 12px; }
+.acct-name { flex: 1; min-width: 0; }
+.col-gap.row { flex-direction: row; }

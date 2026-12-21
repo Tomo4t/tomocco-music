@@ -248,8 +248,8 @@ export function CollectionView({ id, kind }) {
   const c = data;
   const context = { type: id === 'VLLM' ? 'liked' : c.kind, id, title: c.title, playlistId: c.playlistId, owned: c.owned, route: { name: c.kind, id } };
   const tracks = filter ? c.tracks.filter((t) => (t.title + ' ' + (t.artists || []).map((a) => a.name).join(' ') + ' ' + (t.album?.name || '')).toLowerCase().includes(filter.toLowerCase())) : c.tracks;
-  const isSaved = saved ?? (c.likeStatus === 'LIKE' || library.get().playlists.some((p) => p.id === id) || library.get().albums.some((p) => p.id === id));
-  const canSave = !c.owned && id !== 'VLLM' && c.playlistId;
+  const isSaved = saved ?? (c.likeStatus === 'LIKE' || library.get().playlists.some((p) => p.id === id) || library.get().others.some((o) => o.playlists.some((p) => p.id === id)) || library.get().albums.some((p) => p.id === id));
+  const canSave = !c.owned && !id.startsWith('VLLM') && c.playlistId;
   const totalSec = c.tracks.reduce((a, t) => a + (t.durationSec || 0), 0);
   const titleSize = c.title.length > 40 ? 'sm' : c.title.length > 20 ? 'md' : 'lg';
 
@@ -268,7 +268,7 @@ export function CollectionView({ id, kind }) {
   return (
     <div className="view collection">
       <div className="hero" style={{ '--hero': color }}>
-        {id === 'VLLM' ? (
+        {id.startsWith('VLLM') ? (
           <div className="liked-art hero-art">
             <Icon.HeartFill size={80} />
           </div>
