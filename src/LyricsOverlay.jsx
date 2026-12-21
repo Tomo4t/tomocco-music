@@ -1,11 +1,14 @@
 // Floating desktop lyrics. Click-through while locked; unlock to move / resize it.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { getAutoOffset } from './lib/lyricsync.js';
 import { buildTimeline, entryAt, getNowShowing, getOffset, makeClock, nextChange, onNowShowing, onOffsets, setNowShowing, setOffset } from './lib/lyricsync.js';
 import * as Icon from './components/Icons.jsx';
 import { bridge } from './lib/api.js';
 import { useSlidePill } from './lib/slide.js';
 import { ColorPicker } from './components/ColorPicker.jsx';
-import { useAudioReactive, useFakeGroove } from './lib/audiofx.js';
+import { useAudioReactive, useFakeGroove, onFeatures } from './lib/audiofx.js';
+import { useAutoOffset } from './lib/autocal.js';
+import { SungLine } from './components/SungLine.jsx';
 import { useAutoSync, plainToLines } from './lib/autosync.js';
 import { getLyrics } from './lib/lyrics.js';
 
@@ -90,7 +93,29 @@ export default function LyricsOverlay() {
   const tl = useMemo(() => (demo ? buildTimeline(DEMO_LINES, DEMO_LEN) : realTl), [demo, realTl]);
   const demoStart = useRef(Date.now());
   const running = demo || clock.current.running;
-  const now = () => (demo ? ((Date.now() - demoStart.current) / 1000) % DEMO_LEN : clock.current.now() + off);
+  const autoOff = useAutoOffset(trackId, realTl, off, !!lyr?.synced);
+  useEffect(() => setEpoch((x) => x + 1), [autoOff]);
+  const now = () => (demo ? ((Date.now() - demoStart.current) / 1000) % DEMO_LEN : clock.current.now() + off + autoOff);
+  // big moments: a ring of light goes out from the lyrics
+  useEffect(
+    () =>
+      onFeatures((f) => {
+        if (!f.lift || prefs.glow === false || prefs.motion === 'off') return;
+        const root = rootRef.current;
+        if (!root) return;
+        const r = document.createElement('i');
+        r.className = 'lyo-ring';
+        root.appendChild(r);
+        r.animate(
+          [
+            { opacity: 0.9, transform: 'scale(0.6)' },
+            { opacity: 0, transform: 'scale(1.6)' },
+          ],
+          { duration: 1100, easing: 'cubic-bezier(0.2,0.7,0.3,1)' }
+        ).onfinish = () => r.remove();
+      }),
+    [prefs.glow, prefs.motion]
+  );
 
   // Re-render only when the entry changes: sleep until the next line / break is due.
   useEffect(() => {
@@ -111,14 +136,14 @@ export default function LyricsOverlay() {
     };
     tick();
     return () => clearTimeout(timer);
-  }, [tl, running, epoch, off, s?.time, s?.at, demo]);
+  }, [tl, running, epoch, off, autoOff, s?.time, s?.at, demo]);
 
   const color = colorOf(prefs.color);
   const hl = prefs.hl && prefs.hl !== 'same' ? colorOf(prefs.hl) : color;
   const fs = prefs.fontSize;
   const entry = tl[idx] || null;
   // when this entry started showing, in song time (fixes animation delays for its whole life)
-  const mountNow = useMemo(() => now(), [idx, epoch, demo, off]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mountNow = useMemo(() => now(), [idx, epoch, demo, off, autoOff]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lineAt = (from, dir) => {
     for (let i = from; i >= 0 && i < tl.length; i += dir) if (tl[i].kind === 'line') return { e: tl[i], i };
@@ -195,22 +220,8 @@ export default function LyricsOverlay() {
       );
     }
     return (
-      <div key={l.key} className="lyo-line now">
-        {e.words.map((w, k) => {
-          const nt = k + 1 < e.words.length ? e.words[k + 1].t : e.sungEnd || w.t + 0.6;
-          const wd = Math.max(0.12, Math.min(4, nt - w.t));
-          const held = wd > 0.85 && w.text.length <= 12;
-          return (
-            <Fragment key={k}>
-              <span
-                className={'lw' + (held ? ' held' : '')}
-                style={{ '--d': (w.t - mountNow).toFixed(3) + 's', '--wd': wd.toFixed(3) + 's', '--stretch': (held ? Math.min(0.06, (wd - 0.6) * 0.022) : 0).toFixed(3) + 'em' }}
-              >
-                {w.text}
-              </span>{' '}
-            </Fragment>
-          );
-        })}
+      <div key={l.key} className={'lyo-line now' + (e.chorus ? ' chorus' : '')}>
+        <SungLine entry={e} nowFn={now} chorus={!!e.chorus} sparkle={prefs.glow !== false && prefs.motion !== 'off'} />
       </div>
     );
   };
@@ -269,6 +280,7 @@ export default function LyricsOverlay() {
     !running ? 'paused' : '',
     demo ? 'demo' : '',
     auto && !lyr?.synced ? 'autosync' : '',
+    entry?.kind === 'line' && entry.chorus ? 'in-chorus' : '',
   ].join(' ');
 
   return (
@@ -442,8 +454,35 @@ function SyncTab() {
           </button>
         </div>
       </Field>
+      <AutoTuned id={nowS.id} />
       <span className="lyo-note">Lyrics late? Press +. Early? Press −. Saved for this song.</span>
     </>
+  );
+}
+
+function AutoTuned({ id }) {
+  const [a, setA] = useState(getAutoOffset(id));
+  useEffect(() => {
+    const iv = setInterval(() => setA(getAutoOffset(id)), 1500);
+    return () => clearInterval(iv);
+  }, [id]);
+  if (!a) return <span className="lyo-note">Listening to the singer keeps the timing locked.</span>;
+  return (
+    <span className="lyo-note auto">
+      Auto-tuned to the singer: {a > 0 ? '+' : ''}
+      {a.toFixed(2)}s
+      <button
+        className="ghost"
+        onClick={() => {
+          try {
+            localStorage.removeItem('tm.autoOff.' + id);
+          } catch {}
+          setA(0);
+        }}
+      >
+        Reset
+      </button>
+    </span>
   );
 }
 

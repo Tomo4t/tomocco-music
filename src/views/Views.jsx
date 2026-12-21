@@ -14,6 +14,8 @@ import { getLyrics } from '../lib/lyrics.js';
 import { buildTimeline, entryAt, getOffset, nextChange, onOffsets, setOffset } from '../lib/lyricsync.js';
 import { useAudioReactive } from '../lib/audiofx.js';
 import { useAutoSync, plainToLines } from '../lib/autosync.js';
+import { useAutoOffset } from '../lib/autocal.js';
+import { SungLine } from '../components/SungLine.jsx';
 import { importer, parseSpotifyFile, newJob, runJob, applyJob, stopJob, clearJob, setItem } from '../lib/importer.js';
 
 function useColor(url, seed) {
@@ -605,15 +607,19 @@ export function LyricsView() {
     return onOffsets(() => setOff(getOffset(track?.videoId)));
   }, [track?.videoId]);
   const running = playing && status.state !== 3;
-  const now = () => (status.time || 0) + (running ? (Date.now() - (status.at || Date.now())) / 1000 : 0) + off;
+  const autoRef = useRef(0);
+  const now = () => (status.time || 0) + (running ? (Date.now() - (status.at || Date.now())) / 1000 : 0) + off + autoRef.current;
   useAudioReactive(box, 'app', true);
   const auto = useAutoSync(track?.videoId, data?.plain, !data?.synced && !!data?.plain);
   const tl = useMemo(
     () => (data?.synced ? buildTimeline(data.synced, status.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, status.duration || 0, { open: true }) : []),
     [data, status.duration > 0, auto?.lines]
   );
+  const autoOff = useAutoOffset(track?.videoId, tl, off, !!data?.synced);
+  autoRef.current = autoOff;
   const [idx, setIdx] = useState(-1);
   const [epoch, setEpoch] = useState(0);
+  useEffect(() => setEpoch((x) => x + 1), [autoOff]);
   useEffect(() => {
     if (!tl.length) return setIdx(-1);
     let timer;
@@ -626,7 +632,7 @@ export function LyricsView() {
     };
     tick();
     return () => clearTimeout(timer);
-  }, [tl, running, status.time, status.at, off]);
+  }, [tl, running, status.time, status.at, off, autoOff]);
   const lastT = useRef(0);
   useEffect(() => {
     if (Math.abs((status.time || 0) - lastT.current) > 1.5) setEpoch((e) => e + 1);
@@ -657,21 +663,8 @@ export function LyricsView() {
                 ) : null;
               const isNow = i === idx;
               return (
-                <div key={i + (isNow ? '-' + epoch : '')} className={'ly-line' + (isNow ? ' now' : i < idx ? ' past' : '')} onClick={() => seek(Math.max(0, e.t - off))}>
-                  {isNow
-                    ? e.words.map((w, k) => {
-                        const nt = k + 1 < e.words.length ? e.words[k + 1].t : e.sungEnd || w.t + 0.6;
-                        const wd = Math.max(0.12, Math.min(4, nt - w.t));
-                        const held = wd > 0.85 && w.text.length <= 12;
-                        return (
-                          <Fragment key={k}>
-                            <span className={'lw' + (held ? ' held' : '')} style={{ '--d': (w.t - mountNow).toFixed(3) + 's', '--wd': wd.toFixed(3) + 's', '--stretch': (held ? Math.min(0.06, (wd - 0.6) * 0.022) : 0).toFixed(3) + 'em' }}>
-                              {w.text}
-                            </span>{' '}
-                          </Fragment>
-                        );
-                      })
-                    : e.text}
+                <div key={i + (isNow ? '-' + epoch : '')} className={'ly-line' + (isNow ? ' now' : i < idx ? ' past' : '') + (e.chorus ? ' chorus' : '')} onClick={() => seek(Math.max(0, e.t - off - autoOff))}>
+                  {isNow ? <SungLine entry={e} nowFn={now} chorus={!!e.chorus} /> : e.text}
                 </div>
               );
             })}

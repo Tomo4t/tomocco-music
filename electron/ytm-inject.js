@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 5) return 'already';
+  if (window.__tm && window.__tm.version === 6) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -238,7 +238,8 @@
     }, 500);
   }
   // ---------- listening: energy, beat and voice activity for the lyrics (~25 times a second) ----------
-  const af = { on: false, an: null, timer: null, freq: null, time: null, peak: { e: 1e-6, lo: 1e-9, vo: 1e-9, hi: 1e-9 }, prevLo: 0, fluxAvg: 0, lastBeat: 0, voS: 0, eS: 0 };
+  const af = { on: false, an: null, timer: null, freq: null, time: null, peak: { e: 1e-6, lo: 1e-9, vo: 1e-9, hi: 1e-9 }, prevLo: 0, fluxAvg: 0, lastBeat: 0, voS: 0, eS: 0,
+    prevVo: 0, vfAvg: 0, lastOn: 0, steady: 0, beats: [], bpm: 0, eShort: 0, eLong: 0, lastLift: 0 };
   function afStart() {
     if (!eqBuild()) return 'unavailable';
     if (!af.an) {
@@ -297,7 +298,36 @@
     const voRaw = Math.min(1, (vo / P.vo) * Math.min(1, ratio * 1.6));
     af.voS = af.voS * 0.6 + voRaw * 0.4;
     af.eS = af.eS * 0.7 + e * 0.3;
-    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, t: +v.currentTime.toFixed(2), at: Date.now() });
+    // syllables: a sudden rise in the voice band = a new sung syllable / word
+    const vflux = Math.max(0, voRaw - af.prevVo);
+    af.prevVo = voRaw;
+    af.vfAvg = af.vfAvg * 0.9 + vflux * 0.1;
+    let o = 0;
+    if (vflux > af.vfAvg * 2.4 + 0.05 && voRaw > 0.22 && now - af.lastOn > 110) {
+      o = 1;
+      af.lastOn = now;
+    }
+    // held note: the voice stays strong and steady (no new syllable)
+    af.steady = voRaw > 0.32 && vflux < 0.06 ? af.steady + 1 : 0;
+    const sus = af.steady >= 4 ? 1 : 0; // ~160 ms of steady voice
+    // tempo: median gap between recent beats
+    if (b) {
+      af.beats.push(now);
+      while (af.beats.length && now - af.beats[0] > 8000) af.beats.shift();
+      if (af.beats.length >= 6) {
+        const gaps = af.beats.slice(1).map((x, i) => x - af.beats[i]).filter((g) => g > 250 && g < 1500).sort((a, c) => a - c);
+        if (gaps.length >= 4) af.bpm = Math.round(60000 / gaps[gaps.length >> 1]);
+      }
+    }
+    // big moments: energy jumps well above the recent level (a drop, the chorus hitting)
+    af.eShort = af.eShort * 0.8 + e * 0.2;
+    af.eLong = af.eLong * 0.985 + e * 0.015;
+    let lift = 0;
+    if (af.eShort > 0.62 && af.eShort > af.eLong * 1.55 && now - af.lastLift > 6000) {
+      lift = 1;
+      af.lastLift = now;
+    }
+    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, o, s: sus, bpm: af.bpm, lift, t: +v.currentTime.toFixed(2), at: Date.now() });
   }
 
   function eqApply(cfg) {
@@ -376,7 +406,7 @@
   };
 
   window.__tm = {
-    version: 5,
+    version: 6,
     api,
     cmd: (name, ...args) => {
       const f = cmd[name];

@@ -34,6 +34,11 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export function buildTimeline(lines, duration = 0, { open = false } = {}) {
   const out = [];
   if (!lines?.length) return out;
+  // chorus: lines that come back (same words, ignoring punctuation) are the hook
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+  const counts = new Map();
+  for (const l of lines) if (l.text) counts.set(norm(l.text), (counts.get(norm(l.text)) || 0) + 1);
+  const isChorus = (txt) => norm(txt).length >= 8 && (counts.get(norm(txt)) || 0) >= 2;
   const first = lines.find((l) => l.text);
   if (first && first.t > 3) out.push({ kind: 'gap', t: 0, end: first.t, intro: true });
   for (let i = 0; i < lines.length; i++) {
@@ -62,7 +67,7 @@ export function buildTimeline(lines, duration = 0, { open = false } = {}) {
         return w;
       });
     }
-    out.push({ kind: 'line', t: l.t, end: nextT, sungEnd, text: l.text, words, real: !!l.words });
+    out.push({ kind: 'line', t: l.t, end: nextT, sungEnd, text: l.text, words, real: !!l.words, chorus: isChorus(l.text) });
     // a long silence after a line -> show the break
     if (next && nextT - sungEnd > 7) out.push({ kind: 'gap', t: sungEnd + 1.6, end: nextT });
   }
@@ -162,4 +167,58 @@ export function onNowShowing(cb) {
   const f = (e) => e.key === NOW_KEY && cb(getNowShowing());
   window.addEventListener('storage', f);
   return () => window.removeEventListener('storage', f);
+}
+
+// ---------- auto-calibrate: keep line-synced lyrics locked to the singer ----------
+// When the voice starts a phrase after a pause, compare that moment with the nearest line's start.
+// Once a few measurements agree, apply the correction for this song (on top of any manual nudge).
+const AUTO_KEY = (id) => 'tm.autoOff.' + id;
+export function getAutoOffset(id) {
+  try {
+    return (id && JSON.parse(localStorage.getItem(AUTO_KEY(id)) || 'null')?.off) || 0;
+  } catch {
+    return 0;
+  }
+}
+export function makeCalibrator(id, getTimeline, getManual, onChange) {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(AUTO_KEY(id)) || 'null');
+  } catch {}
+  let samples = saved?.samples || [];
+  let off = saved?.off || 0;
+  let quiet = 0;
+  let lastT = -1;
+  const median = (a) => {
+    const b = a.slice().sort((x, y) => x - y);
+    return b[b.length >> 1];
+  };
+  return function feed(f) {
+    const dt = lastT < 0 ? 0 : Math.max(0, Math.min(0.2, f.t - lastT));
+    const jumped = lastT >= 0 && Math.abs(f.t - lastT) > 1.5;
+    lastT = f.t;
+    if (jumped) return (quiet = 0);
+    if (f.v < 0.2) return (quiet += dt);
+    if (quiet >= 0.45 && f.v > 0.42) {
+      const tl = getTimeline();
+      let best = null;
+      for (const e of tl) if (e.kind === 'line' && Math.abs(e.t - f.t) < 2.5 && (!best || Math.abs(e.t - f.t) < Math.abs(best.t - f.t))) best = e;
+      if (best) {
+        samples = [...samples, best.t - f.t - getManual()].slice(-8);
+        if (samples.length >= 3) {
+          const m = median(samples);
+          const spread = median(samples.map((x) => Math.abs(x - m)));
+          const next = spread < 0.3 && Math.abs(m) >= 0.12 ? Math.round(m * 20) / 20 : spread < 0.3 ? 0 : off;
+          if (next !== off) {
+            off = next;
+            onChange(off);
+          }
+        }
+        try {
+          localStorage.setItem(AUTO_KEY(id), JSON.stringify({ off, samples }));
+        } catch {}
+      }
+    }
+    quiet = 0;
+  };
 }

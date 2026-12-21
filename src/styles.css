@@ -1217,3 +1217,40 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .ly-listening { font-size: 14px; font-weight: 700; opacity: 0.8; margin-bottom: 14px; display: inline-flex; align-items: center; gap: 8px; }
 .ly-listening::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: pulse 1.4s ease-in-out infinite; }
 .ly-synced .ly-line.future { opacity: 0.45; cursor: default; }
+
+/* ===================== sung line v2: follows the voice ===================== */
+@property --q { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+.sw { display: inline-block; position: relative; white-space: nowrap; transition: filter 0.3s var(--ease); }
+.sw .ch {
+  display: inline-block; color: transparent; text-shadow: none;
+  background: linear-gradient(90deg, var(--hl) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 40%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), transparent) var(--q) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  --q: 0%;
+}
+.sw.done .ch { --q: 114%; }
+/* each letter fills in turn across the word's sung time; the bright edge leads the fill */
+.sw.cur .ch { animation: chFill calc(var(--wd) / var(--n)) linear calc(var(--wd) / var(--n) * var(--i)) both; }
+@keyframes chFill { from { --q: 0%; } to { --q: 114%; } }
+/* the word lifts as it starts */
+.sw.cur { animation: swPop 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) both; filter: drop-shadow(0 0 calc(3px + var(--hold, 0) * 14px) color-mix(in srgb, var(--hl) calc(35% + var(--hold, 0) * 40%), transparent)); }
+@keyframes swPop { 0% { transform: translateY(0.07em) scale(0.98); } 45% { transform: translateY(-0.04em) scale(1.025); } 100% { transform: none; } }
+/* held note: the main vowel stretches out (and the rest of the word makes room), then springs back */
+.sw .ch.sv { transform-origin: left center; transition: transform 0.55s cubic-bezier(0.3, 1.6, 0.45, 1), margin 0.55s cubic-bezier(0.3, 1.6, 0.45, 1); }
+.sw.cur .ch.sv { transform: scaleX(calc(1 + var(--hold, 0) * 0.6)) scaleY(calc(1 - var(--hold, 0) * 0.05)); margin-right: calc(var(--hold, 0) * 0.34em); transition: transform 0.14s linear, margin 0.14s linear; }
+.sw.cur { letter-spacing: calc(var(--hold, 0) * 0.02em); }
+/* sparks */
+.sw .spark { position: absolute; top: 40%; width: 0.13em; height: 0.13em; border-radius: 50%; background: color-mix(in srgb, var(--hl) 50%, #fff); box-shadow: 0 0 6px 1px color-mix(in srgb, var(--hl) 70%, transparent); pointer-events: none; opacity: 0; animation: sparkUp 0.95s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; }
+@keyframes sparkUp { 0% { opacity: 0; transform: translate(0, 0) scale(0.6); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); } }
+/* karaoke off: plain words */
+.lyo.nok .sw .ch { color: var(--lc); background: none; animation: none; }
+.lyo.motion-off .sw.cur, .lyo.motion-off .sw .ch.sv { animation: none; transform: none; margin: 0; }
+.lyo.motion-off .sw .spark { display: none; }
+/* chorus: brighter, a touch of accent in the glow */
+.lyo.in-chorus.glow::before { opacity: calc(var(--en, 0) * (0.45 + var(--mood, 0.35) * 0.6)); background: radial-gradient(closest-side, color-mix(in srgb, color-mix(in srgb, var(--hl) 60%, var(--accent)) 70%, transparent), transparent); }
+.lyo-line.now.chorus { scale: calc(1.02 + var(--beat, 0) * 0.022); }
+/* big moment (drop / chorus hits): a ring of light goes out */
+.lyo-ring { position: absolute; left: 50%; top: 50%; width: 60%; height: 120%; border-radius: 50%; translate: -50% -50%; pointer-events: none; z-index: 0; border: 2px solid color-mix(in srgb, var(--hl) 60%, transparent); box-shadow: 0 0 30px color-mix(in srgb, var(--hl) 40%, transparent); opacity: 0; }
+/* in-app lyrics */
+.ly-synced .ly-line.now .sw { --lc: #fff; --hl: #fff; --dim: 0.38; }
+.ly-synced .ly-line.now.chorus::before { opacity: calc(var(--en, 0) * 0.95); }
+.lyo-note.auto { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); }

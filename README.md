@@ -83,6 +83,10 @@ Synced lyrics floating over every app, living with the mini player (pinned or fo
 While lyrics are showing, the app listens to the song (a silent tap in the player, nothing you hear changes) for its energy, beat and when the voice is singing:
 - each word fills with colour across the time it's sung; long held notes fill slowly and stretch a touch
 - a soft glow behind the lyrics swells with the music and kicks on the beat; the sung line breathes with it
+- **follows the singer word by word**: the next word lights when the voice starts a new syllable (never more than ~0.35 s early or ~0.55 s late)
+- **held notes stretch**: while a note is held, the word's main vowel stretches out ("lo-o-ove") and glows, then springs back
+- **always in sync**: for timed lyrics, each phrase start is compared with the singer and the song's timing is auto-tuned (Edit → Sync shows it)
+- **knows the song**: repeated lines are treated as the chorus (brighter glow, sparks on the beat), and big moments (a drop, the chorus hitting) send out a ring of light
 - songs that only have plain lyrics get **auto-synced by listening**: each line is timed as it's sung and remembered for next time (nudge it in Edit → Sync if needed)
 
 ## Equalizer
