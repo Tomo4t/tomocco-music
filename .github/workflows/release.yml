@@ -1,0 +1,42 @@
+name: Publish auto-update
+# Push to main with a new "version" in package.json -> GitHub builds the update file
+# (tomocco-update-<version>.asar + .sha256) and publishes it as a release. The app picks it up by itself.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.v.outputs.version }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "yes=0" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.exists.outputs.yes == '0'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.exists.outputs.yes == '0'
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - if: steps.exists.outputs.yes == '0'
+        run: node scripts/release.mjs
+        env:
+          NO_UPLOAD: '1'
+      - if: steps.exists.outputs.yes == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          git log -1 --pretty=%B > notes.txt
+          gh release create "v$V" "release/tomocco-update-$V.asar" "release/tomocco-update-$V.asar.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tomocco Music $V" --notes-file notes.txt
