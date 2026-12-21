@@ -14,7 +14,8 @@ import { getLyrics } from '../lib/lyrics.js';
 import { buildTimeline, entryAt, getOffset, nextChange, onOffsets, setOffset } from '../lib/lyricsync.js';
 import { useAudioReactive } from '../lib/audiofx.js';
 import { useAutoSync, plainToLines } from '../lib/autosync.js';
-import { useRetimed } from '../lib/autocal.js';
+import { local, addFolder, removeFolder, rescan } from '../lib/local.js';
+import { useRetimed, useLearnedWords } from '../lib/autocal.js';
 import { SungLine } from '../components/SungLine.jsx';
 import { importer, parseSpotifyFile, newJob, runJob, applyJob, stopJob, clearJob, setItem } from '../lib/importer.js';
 
@@ -612,10 +613,11 @@ export function LyricsView() {
   useAudioReactive(box, 'app', true);
   const auto = useAutoSync(track?.videoId, data?.plain, !data?.synced && !!data?.plain);
   const retimed = useRetimed(track?.videoId, data?.synced || null, /timed/.test(data?.source || ''));
-  const tl = useMemo(
+  const baseTl = useMemo(
     () => (data?.synced ? buildTimeline(retimed.lines || data.synced, status.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, status.duration || 0, { open: true }) : []),
     [data, status.duration > 0, auto?.lines, retimed.lines]
   );
+  const tl = useLearnedWords(track?.videoId, baseTl, off);
   const autoOff = 0; // re-timing lives in the lines (useRetimed)
   autoRef.current = autoOff;
   const [idx, setIdx] = useState(-1);
@@ -723,6 +725,58 @@ function LyDots({ start, end, mountNow }) {
 }
 
 // ---------------- Import from Spotify ----------------
+/** Your own music files. Works with no internet. */
+export function LocalView() {
+  const s = useStore(local, (x) => x);
+  const [q, setQ] = useState('');
+  const context = { type: 'local', id: 'local', title: 'On this computer', route: { name: 'local' } };
+  const ctx = useIsPlayingContext('local');
+  const tracks = q ? s.tracks.filter((t) => `${t.title} ${t.artists[0]?.name || ''} ${t.album?.name || ''}`.toLowerCase().includes(q.toLowerCase())) : s.tracks;
+  return (
+    <div className="view local">
+      <div className="local-head">
+        <h1>On this computer</h1>
+        <p className="muted">Music files you own (MP3, M4A, FLAC, WAV, OGG). They play without internet and are never uploaded.</p>
+        <div className="local-folders">
+          {s.folders.map((f) => (
+            <span className="chip" key={f} title={f}>
+              {f.split(/[\\/]/).filter(Boolean).pop()}
+              <button title="Stop using this folder (your files stay where they are)" onClick={() => removeFolder(f)}>
+                <Icon.Close size={12} />
+              </button>
+            </span>
+          ))}
+          <button className={'pill-btn small' + (s.folders.length ? ' ghost' : '')} onClick={addFolder}>
+            {s.folders.length ? 'Add folder' : 'Choose a music folder'}
+          </button>
+          {s.folders.length > 0 && (
+            <button className="pill-btn ghost small" disabled={!!s.busy} onClick={rescan}>
+              {s.busy ? (s.busy.total ? `Reading ${s.busy.done} of ${s.busy.total}…` : 'Looking…') : 'Look for new files'}
+            </button>
+          )}
+        </div>
+      </div>
+      {s.tracks.length > 0 && (
+        <div className="actionbar">
+          <PlayButton size={56} playing={ctx.active && ctx.playing} onClick={() => (ctx.active ? togglePlay() : playContext(tracks, 0, context, { shuffle: false }))} />
+          <button className="icon-btn big" title="Shuffle play" onClick={() => playContext(tracks, 0, context, { shuffle: true, randomStart: true })}>
+            <Icon.Shuffle size={28} />
+          </button>
+          <div className="spacer" />
+          <div className="lib-find inline">
+            <Icon.Search size={14} />
+            <input value={q} placeholder="Search your files" onChange={(e) => setQ(e.target.value)} />
+          </div>
+        </div>
+      )}
+      <div className="view-inner">
+        {tracks.length > 0 && <TrackList tracks={tracks.slice(0, 1500)} context={context} />}
+        {!tracks.length && s.loaded && s.folders.length > 0 && !s.busy && <div className="empty">{q ? 'No matches' : 'No music files found in this folder.'}</div>}
+      </div>
+    </div>
+  );
+}
+
 export function ImportView() {
   const st = useStore(importer, (s) => ({ job: s.job, running: s.running }));
   const [file, setFile] = useState(null);

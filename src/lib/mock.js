@@ -323,6 +323,15 @@ export const mockBridge = {
     window.__mockPop = f;
     return () => {};
   },
+  async localList() {
+    return window.__mockLocal || { tracks: [], folders: [] };
+  },
+  async localScan() {
+    return window.__mockLocal || { tracks: [], folders: [] };
+  },
+  async localAdd() {
+    return null;
+  },
   onMiniList(f) {
     window.__mockList = f;
     return () => {};

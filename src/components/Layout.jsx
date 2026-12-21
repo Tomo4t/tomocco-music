@@ -4,6 +4,7 @@ import { ColorPicker } from './ColorPicker.jsx';
 import { EqualizerModal } from './EqualizerModal.jsx';
 import { Thumb, ArtistLinks, itemMenu, trackMenu, addSuggestionOrPick } from './common.jsx';
 import { useStore, loadJSON, saveJSON } from '../lib/store.js';
+import { local } from '../lib/local.js';
 import { nav, go, back, forward, route, openItem } from '../lib/nav.js';
 import { library } from '../lib/library.js';
 import { ui, openMenu, closeMenu, setPanel, toggleSidebar, openModal, closeModal, toast, setSettings } from '../lib/ui.js';
@@ -187,6 +188,7 @@ function UpdatePill() {
 // ---------------- sidebar (Your Library) ----------------
 export function Sidebar() {
   const lib = useStore(library, (s) => ({ playlists: s.playlists, albums: s.albums, artists: s.artists, loaded: s.loaded, likedCount: s.likedCount, others: s.others, account: s.account }));
+  const files = useStore(local, (s) => s.tracks.length);
   const collapsed = useStore(ui, (s) => s.sidebarCollapsed);
   const r = useStore(nav, (s) => s.stack[s.index]);
   const playingCtx = useStore(player, (s) => ({ id: s.context?.id, playing: s.playing }));
@@ -276,6 +278,17 @@ export function Sidebar() {
         </>
       )}
       <div className="lib-list">
+        <div className={'lib-item' + (r.name === 'local' ? ' open' : '') + (playingCtx.id === 'local' ? ' playing' : '')} onClick={() => go({ name: 'local' })} title="On this computer">
+          <div className="liked-art local-art">
+            <Icon.Note size={20} />
+          </div>
+          {!collapsed && (
+            <div className="lib-text">
+              <div className="t">On this computer</div>
+              <div className="s">{files ? `${files} songs • works offline` : 'Your own music files'}</div>
+            </div>
+          )}
+        </div>
         {!lib.loaded &&
           Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="lib-item skeleton">

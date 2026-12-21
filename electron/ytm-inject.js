@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 9) return 'already';
+  if (window.__tm && window.__tm.version === 10) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -334,11 +334,21 @@
       af.freq = new Float32Array(af.an.frequencyBinCount);
       af.time = new Float32Array(af.an.fftSize);
     }
+    if (!fine.an) {
+      fine.an = eq.ctx.createAnalyser();
+      fine.an.fftSize = 1024;
+      fine.an.smoothingTimeConstant = 0;
+      eq.pre.connect(fine.an);
+      fine.f = new Float32Array(fine.an.frequencyBinCount);
+    }
+    clearInterval(fine.timer);
+    fine.timer = setInterval(fineTick, 20);
     clearInterval(af.timer);
     af.timer = setInterval(afTick, 40);
     return 'ok';
   }
   function afStop() {
+    clearInterval(fine.timer);
     clearInterval(af.timer);
     af.timer = null;
   }
@@ -347,6 +357,36 @@
     let sum = 0;
     for (let i = Math.max(1, Math.floor(lo / hz)); i <= Math.min(af.freq.length - 1, Math.ceil(hi / hz)); i++) sum += Math.pow(10, af.freq[i] / 10);
     return sum;
+  }
+  // Fine listening for word timing (50 times a second): how strongly a new sound starts in the voice
+  // range, and how hissy it is (s, sh, t). Only these two numbers leave the page, never the audio.
+  const fine = { an: null, f: null, timer: null, hist: [], out: [] };
+  function fineTick() {
+    const v = eq.el;
+    if (!v || v.paused || !fine.an) return void (fine.hist = []);
+    fine.an.getFloatFrequencyData(fine.f);
+    const hz = eq.ctx.sampleRate / fine.an.fftSize;
+    const sum = (lo, hi) => {
+      let s = 0;
+      for (let i = Math.floor(lo / hz); i <= hi / hz && i < fine.f.length; i++) s += Math.pow(10, fine.f[i] / 10);
+      return s;
+    };
+    const B = 22;
+    const e = new Float32Array(B);
+    for (let b = 0; b < B; b++) {
+      const a = Math.floor((220 * Math.pow(5000 / 220, b / B)) / hz);
+      const z = Math.max(a + 1, Math.floor((220 * Math.pow(5000 / 220, (b + 1) / B)) / hz));
+      let s = 0;
+      for (let i = a; i < z; i++) s += Math.pow(10, fine.f[i] / 10);
+      e[b] = Math.log10(s / (z - a) + 1e-8);
+    }
+    fine.hist.push(e);
+    if (fine.hist.length > 3) fine.hist.shift();
+    if (fine.hist.length < 3) return;
+    let up = 0;
+    for (let b = 0; b < B; b++) up += Math.max(0, Math.min(1.5, e[b] - fine.hist[0][b]));
+    const hiss = Math.log10(sum(4500, 9500) + 1e-9) - Math.log10(sum(250, 3500) + 1e-9);
+    fine.out.push([+v.currentTime.toFixed(3), +(up / B).toFixed(4), +hiss.toFixed(2)]);
   }
   function afTick() {
     const v = eq.el;
@@ -413,7 +453,7 @@
     }
     // how long until what we just analysed comes out of the speakers (Bluetooth headphones can be 0.2 s+)
     const lat = Math.max(0, Math.min(0.5, (eq.ctx.baseLatency || 0) + (eq.ctx.outputLatency || 0)));
-    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, o, s: sus, bpm: af.bpm, lift, lat: +lat.toFixed(3), t: +v.currentTime.toFixed(2), at: Date.now() });
+    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, o, s: sus, bpm: af.bpm, lift, q: fine.out.splice(0), lat: +lat.toFixed(3), t: +v.currentTime.toFixed(3), at: Date.now() });
   }
 
   function eqApply(cfg) {
@@ -500,7 +540,7 @@
   };
 
   window.__tm = {
-    version: 9,
+    version: 10,
     accounts,
     api,
     timedLyrics,

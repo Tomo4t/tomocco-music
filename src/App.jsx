@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { TopBar, Sidebar, PlayerBar, RightPanel, ContextMenu, Toasts, Modal } from './components/Layout.jsx';
-import { HomeView, CollectionView, ArtistView, SearchView, BrowseView, LyricsView, ExploreView, ImportView } from './views/Views.jsx';
+import { HomeView, CollectionView, ArtistView, SearchView, BrowseView, LyricsView, ExploreView, ImportView, LocalView } from './views/Views.jsx';
 import { resumeIfNeeded } from './lib/importer.js';
 import { ownedPlaylists } from './lib/library.js';
 import { openModal } from './lib/ui.js';
@@ -11,6 +11,8 @@ import { ui } from './lib/ui.js';
 import { bridge, isMock } from './lib/api.js';
 import * as P from './lib/player.js';
 import { player, initPlayer } from './lib/player.js';
+import * as api from './lib/api.js';
+import { loadLocal } from './lib/local.js';
 import { library, refreshLibrary, refreshOthers, resetForNewMain } from './lib/library.js';
 
 initPlayer();
@@ -39,6 +41,9 @@ function Router() {
     case 'explore':
       view = <ExploreView />;
       break;
+    case 'local':
+      view = <LocalView />;
+      break;
     case 'import':
       view = <ImportView />;
       break;
@@ -52,7 +57,7 @@ function Router() {
   );
 }
 
-function SignIn({ state }) {
+function SignIn({ state, onFiles }) {
   return (
     <div className="signin">
       <div className="signin-card">
@@ -63,6 +68,9 @@ function SignIn({ state }) {
         <p>Sign in with the Google account that has your YouTube Music (Premium) to get your library, mixes and ad-free playback.</p>
         <button className="pill-btn big" onClick={() => bridge.login()}>
           Sign in with Google
+        </button>
+        <button className="pill-btn ghost" onClick={onFiles}>
+          Just play my own files
         </button>
         {state?.url && !state.url.startsWith('https://music.youtube.com') && (
           <p className="muted small">
@@ -127,6 +135,30 @@ function useShortcuts() {
 }
 
 /** Keep the mini player in sync and obey its buttons. */
+// the playlist being looked at in the pop-out list (not necessarily the one playing)
+let miniOpened = null;
+async function openForMini(id) {
+  miniOpened = null;
+  const send = (c, more) =>
+    bridge.sendMiniList?.({ kind: 'browse', id, title: c?.title, more, error: !c, tracks: (c?.tracks || []).map((t, i) => ({ i, title: t.title, artists: (t.artists || []).map((a) => a.name).join(', '), thumb: t.thumb, dur: t.durationSec || 0 })) });
+  try {
+    const first = await api.getCollection(id);
+    const opened = { ...first, id, tracks: [...first.tracks] };
+    miniOpened = opened;
+    send(opened, !!first.continuation);
+    let token = first.continuation;
+    while (token && miniOpened === opened && opened.tracks.length < 3000) {
+      const m = await api.getCollectionMore(token);
+      if (!m.tracks.length) break;
+      opened.tracks = opened.tracks.concat(m.tracks);
+      token = m.continuation;
+    }
+    if (miniOpened === opened && first.continuation) send(opened, false);
+  } catch {
+    send(miniOpened, false);
+  }
+}
+
 function useMiniBridge() {
   const settings = useStore(ui, (s) => s.settings);
   useEffect(() => {
@@ -215,6 +247,21 @@ function useMiniBridge() {
           queue: s.userQueue.slice(0, 50).map((t) => ({ uid: t._uid, title: t.title, artists: (t.artists || []).map((a) => a.name).join(', '), thumb: t.thumb, dur: t.durationSec || 0 })),
           tracks: s.contextTracks.slice(0, 3000).map((t, i) => ({ i, title: t.title, artists: (t.artists || []).map((a) => a.name).join(', '), thumb: t.thumb, dur: t.durationSec || 0, smart: !!t.smart })),
         });
+      } else if (cmd === 'playlists') {
+        // every playlist you have, one group per account
+        const l = library.get();
+        const row = (p) => ({ id: p.id, title: p.id.startsWith('VLLM') ? 'Liked Music' : p.title, sub: p.subtitle || '', thumb: p.thumb, liked: p.id.startsWith('VLLM') });
+        bridge.sendMiniList?.({
+          kind: 'lists',
+          now: player.get().context?.id || null,
+          groups: [{ name: l.account?.name || 'My playlists', items: l.playlists.map(row) }, ...l.others.map((o) => ({ name: o.name, items: o.playlists.map(row) }))].filter((g) => g.items.length),
+        });
+      } else if (cmd === 'open-playlist') {
+        openForMini(String(arg));
+      } else if (cmd === 'play-playlist') {
+        const c = miniOpened;
+        if (!c || c.id !== arg?.id || !c.tracks.length) return;
+        P.playContext(c.tracks, Number(arg.i) || 0, { type: c.id === 'VLLM' ? 'liked' : c.kind, id: c.id, title: c.title, playlistId: c.playlistId, owned: c.owned, route: { name: 'playlist', id: c.id } }, arg.shuffle ? { shuffle: true, randomStart: true } : arg.i == null ? { shuffle: false } : {});
       } else if (cmd === 'playIndex') {
         const s = player.get();
         const i = Number(arg);
@@ -287,6 +334,20 @@ export default function App() {
     setTimeout(resumeIfNeeded, 4000);
   }, [auth.loggedIn]);
 
+  useEffect(() => void loadLocal(), []);
+  // no internet: open anyway, on your own files; reconnect by itself when it's back
+  const offline = !!auth.offline;
+  useEffect(() => {
+    if (!offline) return;
+    library.set({ loaded: true });
+    go({ name: 'local' });
+    if (auth.choice) return; // signed out on purpose: nothing to reconnect
+    const retry = () => bridge.reloadPlayer();
+    window.addEventListener('online', retry);
+    const iv = setInterval(() => navigator.onLine && retry(), 30000);
+    return () => (window.removeEventListener('online', retry), clearInterval(iv));
+  }, [offline]);
+
   if (auth.loggedIn === null)
     return (
       <div className="boot">
@@ -296,12 +357,13 @@ export default function App() {
         <p className="muted">Connecting to YouTube Music…</p>
       </div>
     );
-  if (!auth.loggedIn) return <SignIn state={auth} />;
+  if (!auth.loggedIn && !offline) return <SignIn state={auth} onFiles={() => setAuth({ loggedIn: false, offline: true, choice: true })} />;
 
   return (
     <div className={'app' + (panel ? ' with-panel' : '') + (collapsed ? ' sidebar-collapsed' : '')}>
       <TopBar />
       <Sidebar />
+      {offline && <div className="offline-pill">{auth.choice ? <button onClick={() => setAuth({ loggedIn: false })}>Sign in to YouTube Music</button> : 'No internet · playing from this computer'}</div>}
       <Router />
       <RightPanel />
       <PlayerBar />

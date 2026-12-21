@@ -1,5 +1,5 @@
 // The line being sung, word by word, following the singer's voice.
-// - Words move on when the voice starts a new syllable (never far from their expected time).
+// - Words light up at their time: learned by listening (lib/align.js), or estimated from syllables the first time.
 // - While a note is held, the word's main vowel stretches ("lo-o-ove") and glows, then springs back.
 // - Each letter fills in turn across the word's sung time; a bright edge leads the fill.
 // - On the chorus, little sparks drift up from the sung word on the beat.
@@ -33,7 +33,6 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true, echo = 
   const wiRef = useRef(wi);
   wiRef.current = wi;
   const curEl = useRef(null);
-  const live = useRef(0);
   const sparks = useRef(0);
   const holdRef = useRef(0);
   const lastTrail = useRef(0);
@@ -94,8 +93,7 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true, echo = 
     [entry]
   );
 
-  // fallback clock (no audio info): move on at each word's expected time;
-  // with audio, this is only the safety net (a little after the expected time)
+  // move on at each word's time (learned from the song when we've heard it, see lib/align.js)
   useEffect(() => {
     let timer;
     const tick = () => {
@@ -103,9 +101,13 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true, echo = 
       const i = wiRef.current;
       const next = words[i + 1];
       if (!next) return;
-      const grace = performance.now() - live.current < 600 ? 0.55 : 0;
-      if (t >= next.t + grace) setWi(i + 1);
-      timer = setTimeout(tick, Math.max(30, (next.t + grace - t) * 1000 + 10));
+      if (t >= next.t) {
+        holdRef.current = 0;
+        let k = i + 1;
+        while (words[k + 1] && t >= words[k + 1].t) k++; // after a stall, land on the right word at once
+        return setWi(k);
+      }
+      timer = setTimeout(tick, Math.min(250, Math.max(4, (next.t - t) * 1000)));
     };
     tick();
     return () => clearTimeout(timer);
@@ -116,25 +118,8 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true, echo = 
     () =>
       onFeatures((f) => {
         if (!('o' in f)) return; // only real listening data (not the editor's example groove)
-        live.current = performance.now();
         const t = nowFn();
         const i = wiRef.current;
-        const next = words[i + 1];
-        if (i < 0 && words[0] && t >= words[0].t - 0.12) return setWi(0);
-        if (next) {
-          const curDur = i >= 0 ? info[i].dur : 0.4;
-          const nextDur = info[i + 1].dur;
-          // windows scale with the song's pace: quick words get tight windows, slow ones more room
-          const earlyWin = Math.min(0.35, Math.max(0.12, curDur * 0.6));
-          const grace = Math.min(0.6, Math.max(0.25, 0.18 + nextDur * 0.35));
-          const early = f.o && t >= next.t - earlyWin; // the singer started the next syllable
-          const lateCap = t >= next.t + grace; // never fall behind
-          const released = t >= next.t && !f.s && f.v < 0.3; // note let go on time
-          if (early || lateCap || released) {
-            holdRef.current = 0;
-            setWi(i + 1);
-          }
-        }
         // held note -> stretch + glow on the current word
         const el = curEl.current;
         if (el && i >= 0) {

@@ -62,6 +62,9 @@ Profile picture → **Accounts…** → *Add account*. Each signed-in account ge
 
 **Data saver** (Settings, on by default) asks for the smallest picture when a song is a music video, since the picture is never shown.
 
+## On this computer (works offline)
+Sidebar → **On this computer** → *Choose a music folder*. Plays your own MP3, M4A, FLAC, WAV and OGG files with covers, queue, pop-out player and lyrics (lyrics are kept once found, so they work offline too). Files are read in place and never uploaded. With no internet the app opens straight to them and reconnects by itself. YouTube Music songs aren't saved for offline use. The equalizer and the listening effects only work on YouTube Music songs. Tags are read with [music-metadata](https://github.com/Borewit/music-metadata) (MIT), bundled in `electron/vendor`.
+
 ## Import from Spotify
 
 Avatar menu → **Import from Spotify**, or the **+** next to Your Library:
@@ -92,10 +95,11 @@ Synced lyrics floating over every app, living with the mini player (pinned or fo
 While lyrics are showing, the app listens to the song (a silent tap in the player, nothing you hear changes) for its energy, beat and when the voice is singing:
 - each word fills with colour across the time it's sung; long held notes fill slowly and stretch a touch
 - a soft glow behind the lyrics swells with the music and kicks on the beat; the sung line breathes with it
-- **follows the singer word by word**: the next word lights when the voice starts a new syllable (never more than ~0.35 s early or ~0.55 s late)
+- **learns every word's timing**: while a line is sung, the app notes when new sounds start in the voice range and how hissy they are (s, sh, t). Once the line is over it finds the set of word starts that fits best (dynamic programming over syllables, `src/lib/align.js`), remembers it for next time, averages it over listens and reuses it when a chorus comes back. Only word times are saved (about 1.6 KB a song), never audio. On synthetic songs with known word times the typical error dropped from 146 ms to 80 ms after one listen; real recordings will differ
 - **held notes stretch**: while a note is held, the vowel streams out into a glowing echo trail ("lo-o-o-ove"), the word ripples and warms toward the accent, and sparks trail off it; it springs back when the note ends. The stretch only uses the row's spare room, so it never re-wraps the line and never changes the size-to-fit
 - **badly timed lyric files are fixed by listening**: every line the singer starts after a pause gets its real start time, lines in between follow their neighbours (handles files that drift), and the Sync tab says when a file was fixed
 - **backdrops**: soft shadow (default), faded box (soft feathered edges), box, glass (real frosted glass on Mac / Windows 11), fade bar, outline or none, in dark, light, accent or **any colour you pick**, with adjustable corner roundness
+- **whole screen (experimental)** (Edit → Layout): the lyrics use the entire screen and glide to a calm spot, away from your pointer, the mini player, and areas with lots of detail or movement. It checks a tiny grey copy of the screen every 1.5 s, on your computer only
 - **adaptive mode** (Edit → Colour → *Match what's behind*): every 1.5 s the app looks at the screen just around the lyrics (never under them) and switches between light and dark text, tints the backdrop to match the app behind and makes it stronger over busy backgrounds; colours fade over about a second. Needs macOS Screen Recording permission (the editor has a button to the right settings page); macOS shows its screen-recording indicator while it's on
 - **always readable**: adaptive mode checks the contrast (at least 5:1, even over the brightest or darkest spot behind the words) and strengthens the backdrop or shifts the text colour until it holds. Waiting words stay solid; lower *Colour → Text* below 90% if you want the lyrics to fade into the background
 - glows and shadows fade out past the lyrics box instead of being cut at its edge

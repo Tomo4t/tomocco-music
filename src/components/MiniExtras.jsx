@@ -125,11 +125,13 @@ function VolumePanel({ vol }) {
 export function MiniPop() {
   const [s, setS] = useState(null);
   const [data, setData] = useState(null);
+  const [lists, setLists] = useState(null);
+  const [browse, setBrowse] = useState(null);
   const [st, setSt] = useState({ kind: null, side: 'above' });
   const [shown, setShown] = useState(null); // stays while it fades out
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    const offs = [bridge.onPlayerState(setS), bridge.onMiniList?.(setData), bridge.onMiniPop?.(setSt)];
+    const offs = [bridge.onPlayerState(setS), bridge.onMiniList?.((d) => (d.kind === 'lists' ? setLists(d) : d.kind === 'browse' ? setBrowse(d) : setData(d))), bridge.onMiniPop?.(setSt)];
     const esc = (e) => e.key === 'Escape' && c('pop-close');
     window.addEventListener('keydown', esc);
     return () => (offs.forEach((f) => f?.()), window.removeEventListener('keydown', esc));
@@ -152,7 +154,7 @@ export function MiniPop() {
   return (
     <div className={`m-pop from-${st.side} is-${shown || 'none'}` + (open ? ' open' : '')} inert={!open}>
       {shown === 'vol' && <VolumePanel vol={s?.volume} />}
-      {shown === 'list' && <PlaylistPanel data={data} songKey={songKey} onClose={() => c('pop-close')} />}
+      {shown === 'list' && <PlaylistPanel data={data} lists={lists} browse={browse} songKey={songKey} onClose={() => c('pop-close')} />}
     </div>
   );
 }
@@ -172,8 +174,18 @@ export function InlineVolume({ vol }) {
 }
 
 /** Every song in the playlist you're playing from (plus your queue). Click one to play it. */
-function PlaylistPanel({ data, onClose, songKey }) {
+function PlaylistPanel({ data: playing, lists, browse, onClose, songKey }) {
   const [q, setQ] = useState('');
+  // 'now': what's playing · 'lists': pick another playlist · an id: looking inside one
+  const [view, setView] = useState('now');
+  const open = (v) => {
+    setQ('');
+    setView(v);
+    if (v === 'lists') c('playlists');
+    else if (v !== 'now') c('open-playlist', v);
+  };
+  const inside = view !== 'now' && view !== 'lists';
+  const data = inside ? (browse?.id === view ? { queue: [], current: -1, ...browse } : null) : playing;
   const listRef = useRef(null);
   const [scroll, setScroll] = useState(0);
   const [height, setHeight] = useState(300);
@@ -184,13 +196,14 @@ function PlaylistPanel({ data, onClose, songKey }) {
     };
   }, []);
   useEffect(() => void c('list'), [songKey]);
+  useEffect(() => setScroll(0), [view]);
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setHeight(el.clientHeight));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [!!data]);
+  }, [!!data, view]);
   const rows = useMemo(() => {
     if (!data) return [];
     const ql = q.trim().toLowerCase();
@@ -205,41 +218,93 @@ function PlaylistPanel({ data, onClose, songKey }) {
     for (const t of data.tracks) if (match(t)) out.push({ ...t, kind: 'ctx' });
     return out;
   }, [data, q]);
+  const play = (r) => (inside ? (c('play-playlist', { id: view, i: r.i }), open('now')) : r.kind === 'queue' ? c('jump', r.uid) : c('playIndex', r.i));
   // jump to the playing song when the list first opens
   const jumped = useRef(false);
   useLayoutEffect(() => {
-    if (!data || jumped.current || !listRef.current) return;
+    if (inside || !data || jumped.current || !listRef.current) return;
     const idx = rows.findIndex((r) => r.kind === 'ctx' && r.i === data.current);
     if (idx > 2) listRef.current.scrollTop = (idx - 2) * ROW;
     jumped.current = true;
   }, [rows]);
+  const found = (lists?.groups || []).map((g) => ({ ...g, items: g.items.filter((p) => !q.trim() || p.title.toLowerCase().includes(q.trim().toLowerCase())) })).filter((g) => g.items.length);
   // only the rows on screen are drawn (playlists can have thousands of songs)
   const first = Math.max(0, Math.floor(scroll / ROW) - 6);
   const last = Math.min(rows.length, Math.ceil((scroll + height) / ROW) + 6);
   return (
     <div className="m-list" role="dialog" aria-label="Songs in this playlist">
       <div className="m-list-head">
-        <div className="m-list-title">
-          <b>{data?.title || 'Loading…'}</b>
-          {data && <span>{data.tracks.length} songs</span>}
-        </div>
+        {view === 'now' ? (
+          <button className="m-list-title pick" title="Switch to another playlist" onClick={() => open('lists')}>
+            <b>
+              <span>{data?.title || 'Loading…'}</span> <Icon.Fwd size={13} />
+            </b>
+            {data && <em>{data.tracks.length} songs · tap to switch playlist</em>}
+          </button>
+        ) : (
+          <>
+            <button className="mb" title="Back" onClick={() => open(inside ? 'lists' : 'now')}>
+              <Icon.Back size={15} />
+            </button>
+            <div className="m-list-title">
+              <b>
+                <span>{inside ? data?.title || 'Loading…' : 'Your playlists'}</span>
+              </b>
+              {inside && data && <em>{data.error ? "Couldn't open it" : `${data.tracks.length}${data.more ? '+' : ''} songs`}</em>}
+            </div>
+            {inside && data?.tracks.length > 0 && (
+              <>
+                <button className="mb" title="Shuffle play" onClick={() => (c('play-playlist', { id: view, shuffle: true }), open('now'))}>
+                  <Icon.Shuffle size={15} />
+                </button>
+                <button className="m-play sm" title="Play this playlist" onClick={() => (c('play-playlist', { id: view }), open('now'))}>
+                  <Icon.Play size={13} />
+                </button>
+              </>
+            )}
+          </>
+        )}
         <button className="mb" title="Close" onClick={onClose}>
           <Icon.Close size={13} />
         </button>
       </div>
       <div className="m-list-search">
         <Icon.Search size={13} />
-        <input placeholder="Find in this playlist" value={q} onChange={(e) => {
+        <input placeholder={view === 'lists' ? 'Find a playlist' : 'Find in this playlist'} value={q} onChange={(e) => {
             setQ(e.target.value);
             if (listRef.current) listRef.current.scrollTop = 0;
           }}
           onKeyDown={(e) => {
             const r = e.key === 'Enter' && q.trim() && rows.find((x) => !x.head);
-            if (r) r.kind === 'queue' ? c('jump', r.uid) : c('playIndex', r.i);
+            if (view === 'lists') {
+              const p = e.key === 'Enter' && q.trim() && found[0]?.items[0];
+              if (p) open(p.id);
+            } else if (r) play(r);
           }}
           spellCheck={false} />
       </div>
-      <div className="m-list-body" ref={listRef} onScroll={(e) => setScroll(e.currentTarget.scrollTop)}>
+      {view === 'lists' && (
+        <div className="m-list-body pls" key="pls">
+          {!lists && <div className="m-list-empty">Loading…</div>}
+          {found.map((g, gi) => (
+            <div key={gi}>
+              {lists.groups.length > 1 && <div className="m-pl-group">{g.name}</div>}
+              {g.items.map((p) => (
+                <button key={p.id} className={'m-list-row flow' + (lists.now === p.id ? ' now' : '')} onClick={() => open(p.id)} title={p.title}>
+                  <span className={'m-list-art' + (p.liked ? ' liked' : '')}>{p.liked ? <Icon.HeartFill size={15} /> : p.thumb ? <img src={sizedThumb(p.thumb, 60)} alt="" loading="lazy" draggable={false} /> : null}</span>
+                  <span className="m-list-text">
+                    <span className="t">{p.title}</span>
+                    <span className="s">{lists.now === p.id ? 'Playing now' : p.sub}</span>
+                  </span>
+                  <Icon.Fwd size={13} />
+                </button>
+              ))}
+            </div>
+          ))}
+          {lists && !found.length && <div className="m-list-empty">No playlists match</div>}
+        </div>
+      )}
+      <div className="m-list-body" key={view} style={view === 'lists' ? { display: 'none' } : undefined} ref={listRef} onScroll={(e) => setScroll(e.currentTarget.scrollTop)}>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
           {rows.slice(first, last).map((r, k) => {
             const i = first + k;
@@ -252,7 +317,7 @@ function PlaylistPanel({ data, onClose, songKey }) {
               );
             const playing = r.kind === 'ctx' && r.i === data.current;
             return (
-              <button key={r.kind + (r.uid || r.i)} className={'m-list-row' + (playing ? ' now' : '')} style={style} onClick={() => (r.kind === 'queue' ? c('jump', r.uid) : c('playIndex', r.i))} title={r.title + ' · ' + r.artists}>
+              <button key={r.kind + (r.uid || r.i)} className={'m-list-row' + (playing ? ' now' : '')} style={style} onClick={() => play(r)} title={r.title + ' · ' + r.artists}>
                 <span className="m-list-art">{r.thumb ? <img src={sizedThumb(r.thumb, 60)} alt="" loading="lazy" draggable={false} /> : null}</span>
                 <span className="m-list-text">
                   <span className="t">
@@ -267,7 +332,7 @@ function PlaylistPanel({ data, onClose, songKey }) {
             );
           })}
         </div>
-        {data && !rows.length && <div className="m-list-empty">{q ? 'No songs match' : 'Nothing here yet'}</div>}
+        {data && !data.error && !rows.length && <div className="m-list-empty">{q ? 'No songs match' : 'Nothing here yet'}</div>}
       </div>
     </div>
   );

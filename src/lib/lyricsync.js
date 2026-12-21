@@ -143,8 +143,18 @@ export function makeClock() {
       const at = st.at || Date.now();
       const running = !!st.playing && !st.buffering;
       const before = this.now();
-      base = { t: st.time || 0, at, running };
+      const was = base.running;
+      const t = st.time || 0;
+      const drift = was && running ? t - (base.t + (at - base.at) / 1000) : 9;
+      // small differences are just measuring noise: ease into them so words don't wobble
+      base = { t: Math.abs(drift) < 0.08 ? t - drift * 0.75 : t, at, running };
       return Math.abs(this.now() - before); // jump size (seek detection)
+    },
+    /** Many tiny corrections from the listening data (25 a second), so the clock stays within a few ms. */
+    tune(t, at) {
+      if (!base.running || !at) return;
+      const e = t - (base.t + (at - base.at) / 1000);
+      if (Math.abs(e) < 0.25) base.t += e * 0.08;
     },
     now() {
       return base.t + (base.running ? (Date.now() - base.at) / 1000 - outLat : 0);

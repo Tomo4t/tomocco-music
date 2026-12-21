@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self' https://lrclib.net; font-src 'self' data:; media-src 'none'; object-src 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src tmlocal: 'self' https: data: blob:; connect-src 'self' https://lrclib.net; font-src 'self' data:; media-src tmlocal:; object-src 'none'";
 
 export default defineConfig({
   base: './',

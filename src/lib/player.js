@@ -6,6 +6,25 @@ import * as api from './api.js';
 import { sizedThumb } from './parse.js';
 import { toast } from './ui.js';
 import { library } from './library.js';
+import { isLocal, localCmd, onLocalEvent } from './localplayer.js';
+
+// commands go to whichever player has the song: the hidden YouTube Music page, or your own files
+let engine = 'ytm';
+async function out(name, ...a) {
+  if (name === 'load' || name === 'cue') {
+    const want = isLocal(a[0]) ? 'local' : 'ytm';
+    if (want !== engine) {
+      (engine === 'local' ? localCmd('stop') : bridge.cmd('stop')).catch(() => {});
+      engine = want;
+      if (want === 'local') {
+        const s = player.get();
+        await localCmd('volume', s.volume);
+        await localCmd('mute', s.muted);
+      } else bridge.cmd('volume', player.get().volume).catch(() => {});
+    }
+  }
+  return engine === 'local' ? localCmd(name, ...a) : bridge.cmd(name, ...a);
+}
 
 const prefs = { volume: 70, muted: false, shuffle: false, smart: false, smartLevel: 3, repeat: 'off', autoplay: true, ...loadJSON('tm.player.prefs', {}) };
 
@@ -85,13 +104,14 @@ async function loadCurrent({ autoplay = true, startAt = 0 } = {}) {
   if (!t) return;
   player.set({ loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, time: startAt, at: Date.now(), duration: t.durationSec || 0 } });
   try {
-    await bridge.cmd(autoplay ? 'load' : 'cue', t.videoId, metaFor(t), startAt);
+    await out(autoplay ? 'load' : 'cue', t.videoId, metaFor(t), startAt);
     player.set({ playing: autoplay });
   } catch (e) {
     toast("Couldn't play that: " + (e?.message || e));
   }
   player.set({ loading: false });
   persistSession();
+  if (isLocal(t.videoId)) return;
   // like status + nicer metadata from YouTube Music
   api
     .getTrackInfo(t.videoId)
@@ -245,6 +265,7 @@ export async function addToCurrentPlaylist(track) {
 export async function addToPlaylistId(playlistId, title, track) {
   const t = track || player.get().current;
   if (!t) return;
+  if (isLocal(t.videoId)) return toast("Files on this computer can't go into YouTube Music playlists");
   try {
     await api.addToPlaylist(playlistId, [t.videoId]);
     if (player.get().context?.playlistId && ('VL' + player.get().context.playlistId === playlistId || player.get().context.playlistId === playlistId)) markAdded(t);
@@ -340,7 +361,7 @@ async function autoplayMore() {
   try {
     const s = player.get();
     const seed = s.current || s.contextTracks[s.contextTracks.length - 1];
-    if (!seed) return false;
+    if (!seed || isLocal(seed.videoId)) return false;
     const radio = (await api.getRadio(seed.videoId, 30)).filter((t) => t.videoId !== seed.videoId);
     if (!radio.length) return false;
     const cur = player.get();
@@ -386,7 +407,7 @@ export async function next(auto = false) {
   }
   // end of everything
   player.set({ playing: false });
-  bridge.cmd('pause').catch(() => {});
+  out('pause').catch(() => {});
 }
 
 export function prev() {
@@ -407,11 +428,11 @@ export function play() {
   if (s.status.state === 5 || s.status.state === -1 || s.status.state === 0 || !s.status.videoId || s.status.videoId !== s.current.videoId) {
     return loadCurrent({ startAt: s.status.state === 0 ? 0 : s.status.time || 0 });
   }
-  bridge.cmd('play').catch(() => {});
+  out('play').catch(() => {});
 }
 export function pause() {
   player.set({ playing: false });
-  bridge.cmd('pause').catch(() => {});
+  out('pause').catch(() => {});
 }
 // ---------- sleep timer: fade out, pause, put the volume back ----------
 let sleepT = null;
@@ -426,7 +447,7 @@ export function setSleep(v, fadeMs = 8000) {
   if (sleepFade) {
     clearInterval(sleepFade);
     sleepFade = null;
-    bridge.cmd('volume', player.get().volume).catch(() => {});
+    out('volume', player.get().volume).catch(() => {});
   }
   sleepAtEnd = v === 'song';
   if (!(Number(v) > 0)) return;
@@ -436,11 +457,11 @@ export function setSleep(v, fadeMs = 8000) {
     sleepFade = setInterval(() => {
       const k = (Date.now() - t0) / fadeMs;
       const vol = player.get().volume; // the real setting never changes, only what the player is told
-      if (k < 1 && player.get().playing) return bridge.cmd('volume', Math.round(vol * (1 - k))).catch(() => {});
+      if (k < 1 && player.get().playing) return out('volume', Math.round(vol * (1 - k))).catch(() => {});
       clearInterval(sleepFade);
       sleepFade = null;
       pause();
-      setTimeout(() => bridge.cmd('volume', player.get().volume).catch(() => {}), 400);
+      setTimeout(() => out('volume', player.get().volume).catch(() => {}), 400);
       endSleep();
     }, 200);
   }, Number(v) * 60000);
@@ -451,18 +472,18 @@ export function togglePlay() {
 export function seek(t) {
   const s = player.get();
   player.set({ status: { ...s.status, time: t, at: Date.now() } });
-  bridge.cmd('seek', t).catch(() => {});
+  out('seek', t).catch(() => {});
 }
 export function setVolume(v) {
   v = Math.max(0, Math.min(100, Math.round(v)));
   player.set({ volume: v, muted: v === 0 });
-  bridge.cmd('volume', v).catch(() => {});
+  out('volume', v).catch(() => {});
   persistPrefs();
 }
 export function toggleMute() {
   const m = !player.get().muted;
   player.set({ muted: m });
-  bridge.cmd('mute', m).catch(() => {});
+  out('mute', m).catch(() => {});
   if (!m && player.get().volume === 0) setVolume(50);
   persistPrefs();
 }
@@ -543,6 +564,7 @@ export function upcoming(limit = 50) {
 export async function toggleLike(track) {
   const t = track || player.get().current;
   if (!t) return;
+  if (isLocal(t.videoId)) return toast("That's a file on this computer, so it can't be liked on YouTube Music");
   const liked = library.get().liked.has(t.videoId) || (player.get().current?.videoId === t.videoId && player.get().likeStatus === 'LIKE');
   const want = liked ? 'INDIFFERENT' : 'LIKE';
   library.get().setLiked(t.videoId, !liked);
@@ -560,7 +582,9 @@ export async function toggleLike(track) {
 // ---------------- events from the hidden player ----------------
 let errorSkips = 0;
 export function initPlayer() {
-  bridge.onYtmEvent(({ type, data }) => {
+  onLocalEvent((e) => engine === 'local' && onPlayerEvent(e));
+  bridge.onYtmEvent((e) => (engine === 'ytm' || e.type === 'eq') && onPlayerEvent(e));
+  function onPlayerEvent({ type, data }) {
     if (type === 'status') {
       const s = player.get();
       if (!data?.ready) return;
@@ -594,10 +618,10 @@ export function initPlayer() {
     } else if (type === 'ready') {
       const s = player.get();
       import('./eq.js').then((m) => m.restoreEq());
-      bridge.cmd('volume', s.volume).catch(() => {});
-      if (s.muted) bridge.cmd('mute', true).catch(() => {});
+      out('volume', s.volume).catch(() => {});
+      if (s.muted) out('mute', true).catch(() => {});
     }
-  });
+  }
 
   // restore last session (paused, like Spotify)
   const sess = loadJSON('tm.player.session', null);

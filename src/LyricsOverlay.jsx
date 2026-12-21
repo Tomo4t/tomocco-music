@@ -7,7 +7,7 @@ import { bridge } from './lib/api.js';
 import { useSlidePill } from './lib/slide.js';
 import { ColorPicker } from './components/ColorPicker.jsx';
 import { useAudioReactive, useFakeGroove, onFeatures } from './lib/audiofx.js';
-import { useRetimed } from './lib/autocal.js';
+import { useRetimed, useLearnedWords, readWords } from './lib/autocal.js';
 import { SungLine } from './components/SungLine.jsx';
 import { useAutoSync, plainToLines } from './lib/autosync.js';
 import { getLyrics } from './lib/lyrics.js';
@@ -86,10 +86,12 @@ export default function LyricsOverlay() {
   useAudioReactive(rootRef, 'lyrics', prefs.glow !== false || prefs.karaoke !== false);
   const auto = useAutoSync(trackId, lyr?.plain, !lyr?.synced && !!lyr?.plain);
   const retimed = useRetimed(trackId, lyr?.synced || null, /timed/.test(lyr?.source || ''));
-  const realTl = useMemo(
+  const baseTl = useMemo(
     () => (lyr?.synced ? buildTimeline(retimed.lines || lyr.synced, s?.duration || 0) : auto?.lines?.length ? buildTimeline(auto.lines, s?.duration || 0, { open: true }) : []),
     [lyr, s?.duration > 0, auto?.lines, retimed.lines]
   );
+  const realTl = useLearnedWords(trackId, baseTl, off);
+  useEffect(() => onFeatures((f) => f.q && clock.current.tune(f.t, f.at)), []);
   const demo = editing && !realTl.length;
   useFakeGroove(demo);
   const tl = useMemo(() => (demo ? buildTimeline(DEMO_LINES, DEMO_LEN) : realTl), [demo, realTl]);
@@ -342,7 +344,7 @@ export default function LyricsOverlay() {
   }, [shownKey, fs, prefs.lines, prefs.weight, prefs.font, prefs.lineGap, prefs.tracking, prefs.textCase]);
 
   const box = prefs.box && prefs.box.w > 0 ? prefs.box : null;
-  const bgStyle = prefs.bgStyle || 'shadow';
+  const bgStyle = box?.roam && prefs.bgStyle === 'glass' ? 'faded' : prefs.bgStyle || 'shadow';
   const accentHex = /^#[0-9a-f]{6}$/i.test(s?.accent || '') ? s.accent : '#D9553F';
   const rgbOf = (c) => hex(/^#/.test(c) ? c : accentHex); // 'var(--accent)' -> the real colour
   // backdrop colour: dark / light / accent / any colour you pick
@@ -384,6 +386,8 @@ export default function LyricsOverlay() {
     prefs.pulse === false ? 'no-pulse' : '',
     ad && !adaptDark ? 'on-light' : '',
     box ? 'bleed' : '',
+    box?.roam === true ? 'roam' : '',
+    prefs.away ? 'away' : '',
   ].join(' ');
 
   return (
@@ -573,9 +577,22 @@ function SyncTab() {
         </div>
       </Field>
       <AutoTuned id={nowS.id} />
+      <LearnedNote id={nowS.id} />
       <span className="lyo-note">Lyrics late? Press +. Early? Press −. Saved for this song.</span>
     </>
   );
+}
+
+/** How much of this song's word timing has been learned by listening. */
+function LearnedNote({ id }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const read = () => setN(Object.keys(readWords(id)?.lines || {}).length);
+    read();
+    const iv = setInterval(read, 2000);
+    return () => clearInterval(iv);
+  }, [id]);
+  return <span className="lyo-note">{n ? `Word timing learned for ${n} lines` : 'Word timing gets learned while the song plays'}</span>;
 }
 
 function AutoTuned({ id }) {
@@ -745,6 +762,10 @@ export function EditBar({ prefs, onLocal }) {
               <Seg value={p.align} onPick={(k) => set({ align: k })} label="Align" options={[['left', 'Left'], ['center', 'Center'], ['right', 'Right']]} />
             </Field>
             <Range label="Spacing" value={p.lineGap} min={0} max={24} onChange={(v) => set({ lineGap: v })} fmt={(v) => v + 'px'} />
+            <Toggle on={!!p.roam} onClick={() => set({ roam: !p.roam })} title="The lyrics use the whole screen and glide to a calm spot, away from your pointer and what you're working on. Starts when you press Done.">
+              Whole screen (experimental)
+            </Toggle>
+            {p.roam && <span className="lyo-note">Starts when you press Done. Finding calm spots needs Screen Recording access; without it, it only avoids your pointer.</span>}
             <button className="ghost" onClick={() => set({ reset: true })} title="Move it back to the bottom of the screen">
               Default spot
             </button>

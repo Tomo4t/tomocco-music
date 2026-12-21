@@ -70,7 +70,15 @@ export function alignTo(lrc, ytm) {
 export async function getLyrics(track) {
   if (!track?.videoId) return null;
   if (cache.has(track.videoId)) return cache.get(track.videoId);
+  const isFile = track.videoId.startsWith('local:');
   const p = (async () => {
+    // your own files: remember their lyrics, so they work without internet too
+    if (isFile) {
+      try {
+        const kept = JSON.parse(localStorage.getItem('tm.lyr.' + track.videoId) || 'null');
+        if (kept) return kept;
+      } catch {}
+    }
     // ask both at once (faster), then pick the best timing
     const [t, l] = await Promise.all([api.getTimedLyricsYTM(track.videoId).catch(() => null), lrclib(track).catch(() => null)]);
     const ytm = t?.lines?.some((x) => x.text) ? t.lines : null;
@@ -87,12 +95,17 @@ export async function getLyrics(track) {
     if (lrc) return { synced: lrc, plain: l.plainLyrics || null, source: 'LRCLIB' };
     let y = null;
     try {
-      y = await api.getLyricsYTM(track.videoId);
+      if (!isFile) y = await api.getLyricsYTM(track.videoId);
     } catch {}
     if (y?.text) return { synced: null, plain: y.text, source: y.source || 'YouTube Music' };
     if (l?.plainLyrics) return { synced: null, plain: l.plainLyrics, source: 'LRCLIB' };
     return { synced: null, plain: null, source: null };
   })();
   cache.set(track.videoId, p);
+  if (isFile)
+    p.then((l) => {
+      if (l?.synced || l?.plain) localStorage.setItem('tm.lyr.' + track.videoId, JSON.stringify(l));
+      else cache.delete(track.videoId); // maybe there was no internet: try again next time
+    }).catch(() => {});
   return p;
 }

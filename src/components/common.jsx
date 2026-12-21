@@ -104,6 +104,11 @@ export function itemMenu(item) {
 }
 
 export function trackMenu(track, opts = {}) {
+  if (track.local)
+    return [
+      { label: 'Add to queue', icon: <Icon.Queue />, onClick: () => addToQueue(track) },
+      { label: 'Play next', icon: <Icon.Next />, onClick: () => playNext(track) },
+    ];
   const liked = library.get().liked.has(track.videoId);
   const owned = ownedPlaylists();
   return [
@@ -404,9 +409,9 @@ export function TrackList({ tracks, context, showAlbum = true, showArtwork = tru
               </span>
             )}
             <span className="c-dur">
-              <button className={'icon-btn heart' + (isLiked ? ' on' : '')} onClick={(e) => (e.stopPropagation(), toggleLike(t))} title={isLiked ? 'Remove from Liked Music' : 'Save to Liked Music'}>
+              {!t.local && <button className={'icon-btn heart' + (isLiked ? ' on' : '')} onClick={(e) => (e.stopPropagation(), toggleLike(t))} title={isLiked ? 'Remove from Liked Music' : 'Save to Liked Music'}>
                 {isLiked ? <Icon.HeartFill /> : <Icon.Heart />}
-              </button>
+              </button>}
               <span className="d">{t.duration || (t.durationSec ? secToDuration(t.durationSec) : '')}</span>
               <button className="icon-btn more" onClick={(e) => (e.stopPropagation(), openMenu(e, trackMenu(t, { removeFrom: onRemove ? () => onRemove(t) : null })))}>
                 <Icon.More />

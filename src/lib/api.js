@@ -92,6 +92,7 @@ export async function getMoods() {
 
 /** Watch-next: queue for a playlist / radio for a song, plus lyrics + like info. */
 export async function getNext({ videoId, playlistId, radio = false, params } = {}) {
+  if (String(videoId || '').startsWith('local:')) throw new Error('a file on this computer');
   const body = { isAudioOnly: true, enablePersistentPlaylistPanel: true };
   if (videoId) body.videoId = videoId;
   if (playlistId) body.playlistId = playlistId;
