@@ -69,7 +69,7 @@ Avatar menu → **Import from Spotify**, or the **+** next to Your Library:
 Move the pointer to the mini player's bottom edge to bring up its options bar (it stays while you're over the mini player).
 
 
-Open it with the mini-player button (top right or in the player bar) or **Ctrl/⌘ + Shift + M**. Resize it by dragging its edges and the layout adapts: a slim bar, a big-artwork card, or (tall) card + Up next with Smart Shuffle suggestions. Right-click → *Size* has presets.
+Open it with the mini-player button (top right or in the player bar) or **Ctrl/⌘ + Shift + M**. Resize it by dragging its edges and the layout adapts: a slim bar or wide strip over the song's cover, a full-cover square, or (tall) card + Up next with Smart Shuffle suggestions; adding to a playlist is one click at every size. Right-click → *Size* has presets.
 
 **⌃⌥M (Ctrl+Alt+M)** works from any app and brings the mini player to the Space and screen you're on.
 

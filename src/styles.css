@@ -1491,3 +1491,41 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .m-list-row { transition: background 0.25s var(--ease); }
 .m-list-row .t { transition: color 0.25s var(--ease); }
 @media (prefers-reduced-motion: reduce) { .m-pop, .m-pop.open { transform: none; } }
+
+/* ===================== mini: the cover fills the background (v1.3) ===================== */
+.m-cover { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; view-transition-name: m-art; }
+.m-cover .m-art { width: 100%; height: 100%; border-radius: 0; }
+.m-cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(14, 14, 17, 0.62), rgba(14, 14, 17, 0.74)); }
+.mini.wide .m-cover::after { background: linear-gradient(180deg, rgba(14, 14, 17, 0.28), rgba(14, 14, 17, 0.66) 45%, rgba(14, 14, 17, 0.84)); }
+.mini.bar, .mini.wide { --sub: rgba(255, 255, 255, 0.82); }
+.mini.bar .m-main-text, .mini.wide .m-main-text, .mini.wide .m-lyric { text-shadow: 0 1px 5px rgba(0, 0, 0, 0.6); }
+.mini.bar .m-prog-track, .mini.wide .m-prog-track { background: rgba(255, 255, 255, 0.24); }
+.mini.bar .mb:hover:not(:disabled), .mini.wide .mb:hover:not(:disabled), .mini.bar .mb.on, .mini.wide .mb.on { background: rgba(255, 255, 255, 0.18); }
+.mini.bar .m-edge.bottom, .mini.wide .m-edge.bottom { background: rgba(20, 20, 23, 0.6); }
+.m-wide { display: flex; align-items: flex-end; padding: 0 4px 2px; box-sizing: border-box; }
+.m-wide-main { flex: 1; }
+.mini.bar .m-content { padding: 8px 12px; }
+.m-ctl { flex: none; }
+.mini.tiny .m-bar-row .m-side { gap: 0; }
+.mini.tiny .m-content { padding: 8px 10px; }
+
+/* smallest size while the options bar is up: every button in one row */
+@container (max-height: 64px) and (max-width: 345px) {
+  .mini.tiny .m-bar-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-content: center; column-gap: 0; row-gap: 2px; }
+  .mini.tiny .m-bar-main .m-bar-top { display: flex; grid-column: 2; grid-row: 1; align-self: center; }
+  .mini.tiny .m-bar-main .m-main-text { display: none; }
+  .mini.tiny .m-bar-main .m-bar-row { grid-column: 1; grid-row: 1; }
+  .mini.tiny .m-bar-main .m-prog { grid-column: 1 / -1; grid-row: 2; }
+  .mini.tiny .m-bar-main .mb { width: 23px; height: 23px; }
+  .mini.tiny .m-bar-main .m-play { width: 28px; height: 28px; }
+  .mini.tiny .m-ctl { gap: 0; }
+  .mini.tiny .m-mode { display: inline-grid !important; }
+  .mini.tiny .m-bar-top .m-side { margin: 0; gap: 0; }
+  .mini.tiny .m-smart-add { padding: 0; width: 23px; justify-content: center; }
+  .mini.tiny .m-smart-add span { display: none; }
+}
+@container (max-height: 118px) { .m-wide-times, .m-wide-top .m-text .s { display: none; } .m-wide-main { gap: 4px; } }
+.mini.art { --sub: rgba(255, 255, 255, 0.8); }
+.mini.art .m-glass { background: rgba(18, 18, 21, 0.7); }
+.mini.art .m-prog-track { background: rgba(255, 255, 255, 0.24); }
+@media (max-width: 270px) { .mini.art .m-glass .mb { width: 25px; height: 25px; } .mini.art .m-ctl { gap: 0; } }

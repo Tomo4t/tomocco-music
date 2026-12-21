@@ -1,8 +1,7 @@
 // Floating mini player. Resizable: the layout follows the window's size AND shape
-//   bar   – slim strip (art + controls)                    short windows
-//   wide  – art left, titles / lyric line / controls right  landscape
-//   card  – artwork on top, controls below                  medium
-//   art   – cover fills the window, glass panel at the bottom  big & square
+//   bar   – slim strip over the cover                      short windows
+//   wide  – titles / lyric line / controls over the cover   landscape
+//   art   – cover fills the window, glass panel at the bottom  everything squarish
 //   tall  – card + "Up next" list                            portrait
 // Bigger layouts get an ambient glow from the cover and the line being sung right now.
 // It has no playback logic: it shows state sent by the main window and sends commands back.
@@ -145,10 +144,8 @@ export default function Mini() {
       ? 'wide'
       : h >= 440 && w >= 260 && aspect < 0.8
       ? 'tall'
-      : w >= 300 && h >= 300 && aspect >= 0.8 && aspect < 1.6
+      : h >= 200
       ? 'art'
-      : h >= 250 && w >= 200
-      ? 'card'
       : 'bar';
   // Switch layouts with a view transition: art, title, controls and progress glide to their new spots.
   const [layout, setLayout] = useState(target);
@@ -162,8 +159,7 @@ export default function Mini() {
     } catch {}
     vtRef.current = document.startViewTransition(() => flushSync(() => setLayout(target)));
   }, [target, layout]);
-  const midBar = layout === 'bar' && h >= 150;
-  const tiny = layout === 'bar' && w < 350 && h < 150;
+  const tiny = layout === 'bar' && w < 360;
   const showTime = layout === 'bar' && w >= 430;
 
   useEffect(() => {
@@ -195,9 +191,9 @@ export default function Mini() {
   const c = (cmd, arg) => bridge.miniCmd(cmd, arg);
   const track = s?.track;
   const pct = s?.duration ? Math.min(100, (t / s.duration) * 100) : 0;
-  const art = track?.thumb ? sizedThumb(track.thumb, layout === 'bar' ? 240 : 720) : null;
+  const art = track?.thumb ? sizedThumb(track.thumb, 720) : null;
   const big = layout !== 'bar';
-  const lyricLine = big && !lyrOn ? <MiniLyric s={s} /> : null;
+  const lyricLine = big && !lyrOn && (layout !== 'art' || h >= 300) ? <MiniLyric s={s} /> : null;
   const artists = s?.ad ? 'Ad' : (track?.artists || []).map((a) => a.name).join(', ');
 
   const segRef = useRef(null);
@@ -250,7 +246,7 @@ export default function Mini() {
   const addBtn = (big) =>
     s?.smart ? (
       <button className={'m-smart-add' + (big ? ' big' : '')} title="Smart Shuffle suggestion — add it to this playlist" onClick={() => (s.contextPlaylist ? c('addTo', s.contextPlaylist.id) : c('add-menu'))} disabled={!track}>
-        <Icon.Sparkle size={12} /> Add
+        <Icon.Sparkle size={12} /> <span>Add</span>
       </button>
     ) : (
       <button className="mb" title="Add to playlist / Liked Music" onClick={() => c('add-menu')} disabled={!track}>
@@ -258,13 +254,17 @@ export default function Mini() {
       </button>
     );
 
+  const smartBtn = (
+    <button className={'mb m-smartbtn' + (s?.smartOn ? ' accent' : '')} title={s?.smartOn ? 'Smart Shuffle is on' : s?.canSmart ? 'Smart Shuffle: mix in new songs that fit this playlist' : 'Smart Shuffle works in playlists'} onClick={() => c('smart')} disabled={!s?.canSmart && !s?.smartOn}>
+      <Icon.Sparkle size={16} />
+    </button>
+  );
+
   const controls = (
     <div className="m-ctl">
-      {!tiny && (
-        <button className={'mb m-mode' + (s?.smartOn ? ' accent' : s?.shuffle ? ' accent' : '')} title={s?.smartOn ? 'Smart Shuffle' : 'Shuffle'} onClick={() => c('shuffle')}>
-          {s?.smartOn ? <Icon.SmartShuffle size={15} /> : <Icon.Shuffle size={15} />}
-        </button>
-      )}
+      <button className={'mb m-mode' + (s?.shuffle ? ' accent' : '')} title={s?.shuffle ? 'Shuffle is on' : 'Shuffle'} onClick={() => c('shuffle', 'plain')}>
+        <Icon.Shuffle size={15} />
+      </button>
       <button className="mb" title="Previous" onClick={() => c('prev')} disabled={!track}>
         <Icon.Prev size={16} />
       </button>
@@ -274,12 +274,10 @@ export default function Mini() {
       <button className="mb" title="Next" onClick={() => c('next')} disabled={!track}>
         <Icon.Next size={16} />
       </button>
-      {!tiny && (
         <button className={'mb m-mode' + (s?.repeat && s.repeat !== 'off' ? ' accent' : '')} title="Repeat" onClick={() => c('repeat')}>
           <Icon.Repeat size={15} />
           {s?.repeat === 'one' && <span className="one">1</span>}
         </button>
-      )}
     </div>
   );
 
@@ -342,12 +340,12 @@ export default function Mini() {
 
   if (layout === 'wide')
     return (
-      <Shell edge={locked ? null : edge} bar={winBtns} className={'wide' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
+      <Shell edge={locked ? null : edge} bar={winBtns} className={'wide' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} cover={art}>
         <div className="m-wide">
-          <Art url={art} className="m-tile m-wide-art" />
           <div className="m-wide-main">
             <div className="m-wide-top">
               {titles}
+              {!locked && smartBtn}
               {!locked && addBtn(true)}
             </div>
             {lyricLine}
@@ -355,7 +353,7 @@ export default function Mini() {
               <div className="m-wide-ctl">
                 {controls}
                 <span className="m-side">
-                  {w >= 560 ? <InlineVolume vol={s?.volume} /> : volBtn}
+                  <InlineVolume vol={s?.volume} />
                   {listBtn}
                 </span>
               </div>
@@ -377,6 +375,7 @@ export default function Mini() {
           <div className="m-glass">
             <div className="m-wide-top">
               {titles}
+              {!locked && smartBtn}
               {!locked && addBtn(true)}
             </div>
             {lyricLine}
@@ -390,15 +389,15 @@ export default function Mini() {
 
   if (layout === 'bar')
     return (
-      <Shell edge={locked ? null : edge} bar={winBtns} className={'bar' + (tiny ? ' tiny' : '') + (midBar ? ' mid' : '') + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={midBar ? art : null}>
-        <Art url={art} className="m-tile m-bar-art" />
+      <Shell edge={locked ? null : edge} bar={winBtns} className={'bar' + (tiny ? ' tiny' : '') + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} cover={art}>
         <div className="m-bar-main">
           <div className="m-bar-top">
             {titles}
-            {!locked && !tiny && (
+            {!locked && (
               <span className="m-side">
-                {volBtn}
-                {listBtn}
+                {smartBtn}
+                {tiny ? addBtn(false) : volBtn}
+                {!tiny && listBtn}
               </span>
             )}
           </div>
@@ -472,10 +471,15 @@ export default function Mini() {
 }
 
 /** Window shell: content in the middle, options bar slides in at the top or bottom edge. */
-function Shell({ edge, bar, className, onMenu, children, ambient }) {
+function Shell({ edge, bar, className, onMenu, children, ambient, cover }) {
   return (
     <div className={'mini ' + className + (edge ? ' edge-' + edge : '')} onContextMenu={(e) => (e.preventDefault(), onMenu())}>
       <Ambient url={ambient} />
+      {cover !== undefined && (
+        <div className="m-cover" aria-hidden>
+          <Art url={cover} />
+        </div>
+      )}
       <div className="m-content" key={className.split(' ')[0]}>
         {children}
       </div>

@@ -466,10 +466,10 @@ export function toggleMute() {
   if (!m && player.get().volume === 0) setVolume(50);
   persistPrefs();
 }
-export function toggleShuffle() {
+export function toggleShuffle({ cycle = true } = {}) {
   const s0 = player.get();
   // Spotify cycle: off -> shuffle -> Smart Shuffle -> off
-  if (s0.shuffle && !s0.smart && canSmart(s0.context)) return enableSmart();
+  if (cycle && s0.shuffle && !s0.smart && canSmart(s0.context)) return enableSmart();
   const s = player.get();
   const on = !(s.shuffle || s.smart);
   if (!s.contextTracks.length) {

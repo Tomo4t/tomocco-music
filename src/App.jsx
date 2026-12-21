@@ -176,7 +176,7 @@ function useMiniBridge() {
       if (cmd === 'toggle') P.togglePlay();
       else if (cmd === 'next') P.next();
       else if (cmd === 'prev') P.prev();
-      else if (cmd === 'shuffle') P.toggleShuffle();
+      else if (cmd === 'shuffle') P.toggleShuffle({ cycle: arg !== 'plain' });
       else if (cmd === 'repeat') P.cycleRepeat();
       else if (cmd === 'like') P.toggleLike();
       else if (cmd === 'seek') P.seek(Number(arg) || 0);
