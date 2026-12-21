@@ -1,0 +1,335 @@
+// macOS-only window flags the Electron API can't set precisely.
+// Talks to the Objective-C runtime through koffi (FFI) to set the mini player's
+// NSWindow collectionBehavior + level:
+//   follow : stays in the same spot on every Space AND on top of other apps' full-screen spaces,
+//            and stays put while you swipe between Spaces (Stationary)
+//   pin    : lives only on the Space / full-screen app it was pinned on
+// A guard file makes sure a crash here can never stop the app from starting again.
+const path = require('path');
+const fs = require('fs');
+const { app } = require('electron');
+
+const B = {
+  CanJoinAllSpaces: 1 << 0,
+  MoveToActiveSpace: 1 << 1,
+  Managed: 1 << 2,
+  Stationary: 1 << 4,
+  IgnoresCycle: 1 << 6,
+  FullScreenAuxiliary: 1 << 8,
+  CanJoinAllApplications: 1 << 18, // macOS 13+: also show on other apps' full-screen spaces
+};
+const LEVEL_TOP = 1000; // NSScreenSaverWindowLevel: above everything
+
+let api = null;
+let disabled = false;
+let lastError = null;
+let lastBehavior = null;
+const guardFile = () => path.join(app.getPath('userData'), 'macwin-guard.json');
+
+function readGuard() {
+  try {
+    return JSON.parse(fs.readFileSync(guardFile(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+function writeGuard(g) {
+  const prev = readGuard();
+  if (prev.noSticky && g.noSticky === undefined) g = { ...g, noSticky: true };
+  try {
+    fs.writeFileSync(guardFile(), JSON.stringify(g));
+  } catch {}
+}
+
+function load() {
+  if (api || disabled || process.platform !== 'darwin') return api;
+  const g = readGuard();
+  if (g.inProgress && g.sticky) {
+    // crashed while making windows fixed-while-swiping: keep everything else, drop just that
+    writeGuard({ noSticky: true });
+  } else if (g.inProgress) {
+    // last time we crashed in here -> never try again (falls back to Electron's own API)
+    writeGuard({ disabled: true, reason: 'crashed during native call' });
+    disabled = true;
+    return null;
+  }
+  if (!g.inProgress && g.disabled) {
+    lastError = g.reason || 'disabled after a crash';
+    disabled = true;
+    return null;
+  }
+  try {
+    const koffi = require('koffi');
+    const objc = koffi.load('/usr/lib/libobjc.A.dylib');
+    const sel = objc.func('uint64 sel_registerName(const char *name)');
+    const send0 = objc.func('objc_msgSend', 'uint64', ['uint64', 'uint64']);
+    const send1 = objc.func('objc_msgSend', 'uint64', ['uint64', 'uint64', 'uint64']);
+    const sendL = objc.func('objc_msgSend', 'uint64', ['uint64', 'uint64', 'int64']);
+    // Electron's ElectronNSPanel overrides setCollectionBehavior: and always ORs in
+    // CanJoinAllSpaces|FullScreenAuxiliary (so "pin to one Space" could never stick).
+    // Call NSWindow's own implementation instead via objc_msgSendSuper.
+    const ObjcSuper = koffi.struct('tm_objc_super', { receiver: 'uint64', super_class: 'uint64' });
+    const sendSuper1 = objc.func('objc_msgSendSuper', 'uint64', [koffi.pointer(ObjcSuper), 'uint64', 'uint64']);
+    const getClass = objc.func('uint64 objc_getClass(const char *name)');
+    const NSWindowClass = getClass('NSWindow');
+    const S = {};
+    for (const n of ['window', 'setCollectionBehavior:', 'collectionBehavior', 'setLevel:', 'setHidesOnDeactivate:', 'setCanHide:', 'orderFrontRegardless'])
+      S[n] = sel(n);
+    for (const n of ['windowNumber']) S[n] = sel(n);
+    // --- SkyLight (private) for "fixed while swiping": a space that sits above all Spaces ---
+    let sky = null;
+    try {
+      const sl = koffi.load('/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight');
+      const cf = koffi.load('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation');
+      sky = {
+        cid: sl.func('int SLSMainConnectionID()'),
+        spaceCreate: sl.func('uint64 SLSSpaceCreate(int cid, int one, int zero)'),
+        setLevel: sl.func('int SLSSpaceSetAbsoluteLevel(int cid, uint64 sid, int level)'),
+        show: sl.func('SLSShowSpaces', 'int', ['int', 'uint64']),
+        activeSpace: sl.func('uint64 SLSGetActiveSpace(int cid)'),
+        moveWindows: sl.func('SLSSpaceAddWindowsAndRemoveFromSpaces', 'int', ['int', 'uint64', 'uint64', 'int']),
+        numCreate: cf.func('CFNumberCreate', 'uint64', ['uint64', 'int', 'uint64']),
+        numCreateBuf: cf.func('CFNumberCreate', 'uint64', ['uint64', 'int', 'void *']),
+        arrCreate: cf.func('CFArrayCreate', 'uint64', ['uint64', 'void *', 'int64', 'uint64']),
+        release: cf.func('void CFRelease(uint64 ref)'),
+      };
+      // optional extras (each may be missing on some macOS versions)
+      const opt = (fn) => {
+        try {
+          return fn();
+        } catch {
+          return null;
+        }
+      };
+      sky.menuBarDisplay = opt(() => sl.func('uint64 SLSCopyActiveMenuBarDisplayIdentifier(int cid)'));
+      sky.displaySpace = opt(() => sl.func('uint64 SLSManagedDisplayGetCurrentSpace(int cid, uint64 uuid)'));
+      sky.hide = opt(() => sl.func('SLSHideSpaces', 'int', ['int', 'uint64']));
+      sky.removeFrom = opt(() => sl.func('SLSRemoveWindowsFromSpaces', 'int', ['int', 'uint64', 'uint64']));
+      sky.addTo = opt(() => sl.func('SLSAddWindowsToSpaces', 'int', ['int', 'uint64', 'uint64']));
+      sky.destroy = opt(() => sl.func('int SLSSpaceDestroy(int cid, uint64 sid)'));
+    } catch (e) {
+      sky = null;
+    }
+    const setBehavior = (w, bits) => sendSuper1({ receiver: w, super_class: NSWindowClass }, S['setCollectionBehavior:'], BigInt(bits));
+    api = { send0, send1, sendL, S, setBehavior, sky };
+  } catch (e) {
+    console.error('macwin: native helper unavailable', e);
+    lastError = String(e && e.message ? e.message : e).slice(0, 160);
+    disabled = true;
+    api = null;
+  }
+  return api;
+}
+
+function nsWindow(win) {
+  const a = load();
+  if (!a) return null;
+  const buf = win.getNativeWindowHandle(); // NSView*
+  const view = buf.readBigUInt64LE(0);
+  if (!view) return null;
+  const w = a.send0(view, a.S['window']);
+  return w ? BigInt(w) : null;
+}
+
+function guarded(fn) {
+  writeGuard({ inProgress: true });
+  try {
+    const r = fn();
+    writeGuard({ ok: true });
+    return r;
+  } catch (e) {
+    lastError = String(e && e.message ? e.message : e).slice(0, 160);
+    writeGuard({ ok: false, error: lastError });
+    return false;
+  }
+}
+
+/** mode: 'follow' | 'pin'. Returns true if the native path was used. */
+function applyMode(win, mode, onTop = true) {
+  if (process.platform !== 'darwin' || !win || win.isDestroyed()) return false;
+  const a = load();
+  if (!a) return false;
+  return guarded(() => {
+    const w = nsWindow(win);
+    if (!w) return false;
+    a.sendL(w, a.S['setLevel:'], BigInt(onTop ? LEVEL_TOP : 0));
+    a.send1(w, a.S['setHidesOnDeactivate:'], 0n);
+    a.send1(w, a.S['setCanHide:'], 0n);
+    const all = B.CanJoinAllSpaces | B.Stationary | B.IgnoresCycle | B.FullScreenAuxiliary | B.CanJoinAllApplications;
+    a.setBehavior(w, all);
+    lastBehavior = Number(a.send0(w, a.S['collectionBehavior']));
+    a.send0(w, a.S['orderFrontRegardless']);
+    if (mode === 'pin') {
+      // it's now on the Space you're looking at; stop following -> it stays on this Space
+      setTimeout(() => {
+        if (win.isDestroyed()) return;
+        guarded(() => {
+          const w2 = nsWindow(win);
+          if (!w2) return;
+          a.setBehavior(w2, B.FullScreenAuxiliary | B.IgnoresCycle | B.Managed);
+          lastBehavior = Number(a.send0(w2, a.S['collectionBehavior']));
+          a.sendL(w2, a.S['setLevel:'], BigInt(onTop ? LEVEL_TOP : 0));
+        });
+      }, 200);
+    }
+    return true;
+  });
+}
+
+/** Keep it above everything (some macOS events reset the level). */
+function keepOnTop(win) {
+  if (process.platform !== 'darwin' || !win || win.isDestroyed()) return;
+  const a = load();
+  if (!a) return;
+  guarded(() => {
+    const w = nsWindow(win);
+    if (w) a.sendL(w, a.S['setLevel:'], BigInt(LEVEL_TOP));
+  });
+}
+
+// ---------- fixed-while-swiping ("sticky") ----------
+let stickySpace = null;
+function cfArrayOfNumbers(sky, values, type) {
+  // type: 3 = kCFNumberSInt32Type, 4 = kCFNumberSInt64Type
+  const nums = values.map((v) => {
+    const b = Buffer.alloc(8);
+    if (type === 3) b.writeInt32LE(Number(v));
+    else b.writeBigInt64LE(BigInt(v));
+    return sky.numCreateBuf(0, type, b);
+  });
+  const arr = Buffer.alloc(8 * nums.length);
+  nums.forEach((n, i) => arr.writeBigUInt64LE(BigInt(n), i * 8));
+  const ref = sky.arrCreate(0, arr, nums.length, 0); // no callbacks: we release the numbers ourselves later
+  return { ref, nums };
+}
+
+/** The real Space the user is looking at (never our floating layer). */
+function userSpace(sky, cid) {
+  try {
+    if (sky.menuBarDisplay && sky.displaySpace) {
+      const uuid = sky.menuBarDisplay(cid);
+      if (uuid) {
+        const sid = sky.displaySpace(cid, uuid);
+        sky.release(uuid);
+        if (sid && (!stickySpace || BigInt(sid) !== BigInt(stickySpace))) return sid;
+      }
+    }
+  } catch {}
+  const act = sky.activeSpace(cid);
+  if (act && (!stickySpace || BigInt(act) !== BigInt(stickySpace))) return act;
+  return 0;
+}
+
+/** Take the floating layer away once nothing uses it. */
+function releaseSticky() {
+  if (process.platform !== 'darwin' || !stickySpace) return;
+  const a = load();
+  if (!a || !a.sky) return;
+  const sky = a.sky;
+  if (readGuard().noSticky) return;
+  writeGuard({ inProgress: true, sticky: true });
+  try {
+    const cid = sky.cid();
+    if (sky.hide) {
+      const sp = cfArrayOfNumbers(sky, [stickySpace], 4);
+      sky.hide(cid, sp.ref);
+    }
+    if (sky.destroy) sky.destroy(cid, stickySpace);
+    writeGuard({ ok: true });
+  } catch (e) {
+    lastError = 'sticky release: ' + String(e && e.message ? e.message : e).slice(0, 120);
+  }
+  stickySpace = null;
+}
+
+/** Put windows in a Space that floats above every Space, so they don't move while you swipe. */
+function setSticky(wins, on, toSpace) {
+  if (process.platform !== 'darwin') return false;
+  const a = load();
+  if (!a || !a.sky) return false;
+  if (readGuard().noSticky) return false;
+  const sky = a.sky;
+  writeGuard({ inProgress: true, sticky: true });
+  try {
+    const cid = sky.cid();
+    const ids = wins
+      .filter((w) => w && !w.isDestroyed())
+      .map((w) => {
+        const nsw = nsWindow(w);
+        return nsw ? Number(a.send0(nsw, a.S['windowNumber'])) : 0;
+      })
+      .filter(Boolean);
+    if (!ids.length) {
+      writeGuard({ ok: true });
+      return false;
+    }
+    let target;
+    if (on) {
+      if (!stickySpace) {
+        stickySpace = sky.spaceCreate(cid, 1, 0);
+        sky.setLevel(cid, stickySpace, 100);
+        const sp = cfArrayOfNumbers(sky, [stickySpace], 4);
+        sky.show(cid, sp.ref);
+      }
+      target = stickySpace;
+    } else {
+      target = toSpace || userSpace(sky, cid);
+      if (!target) {
+        writeGuard({ ok: true });
+        return false;
+      }
+    }
+    const wl = cfArrayOfNumbers(sky, ids, 3);
+    if (!on && stickySpace && sky.removeFrom) {
+      // explicitly leave the floating layer, or a "ghost" keeps riding along while you swipe
+      const sp = cfArrayOfNumbers(sky, [stickySpace], 4);
+      sky.removeFrom(cid, wl.ref, sp.ref);
+    }
+    sky.moveWindows(cid, target, wl.ref, 7);
+    if (on && sky.addTo) {
+      const sp = cfArrayOfNumbers(sky, [target], 4);
+      sky.addTo(cid, wl.ref, sp.ref);
+    }
+    // bring them to the front so the change shows right away
+    for (const w of wins) {
+      if (!w || w.isDestroyed()) continue;
+      const nsw = nsWindow(w);
+      if (nsw) a.send0(nsw, a.S['orderFrontRegardless']);
+    }
+    writeGuard({ ok: true });
+    return Number(target) || true;
+  } catch (e) {
+    lastError = 'sticky: ' + String(e && e.message ? e.message : e).slice(0, 140);
+    writeGuard({ ok: false, error: lastError });
+    return false;
+  }
+}
+
+function activeSpace() {
+  if (process.platform !== 'darwin') return 0;
+  const a = load();
+  if (!a || !a.sky) return 0;
+  try {
+    return userSpace(a.sky, a.sky.cid());
+  } catch {
+    return 0;
+  }
+}
+
+function status() {
+  const available = process.platform === 'darwin' ? !!load() : false;
+  return { available, disabled, error: lastError, behavior: lastBehavior, sticky: !!stickySpace, stickyBlocked: !!readGuard().noSticky };
+}
+
+/** Allow the native path again after it was turned off (menu item). */
+function reset() {
+  try {
+    fs.writeFileSync(guardFile(), '{}');
+  } catch {}
+  disabled = false;
+  lastError = null;
+}
+
+module.exports = {
+  activeSpace,
+  releaseSticky, applyMode, keepOnTop, status, reset, setSticky };

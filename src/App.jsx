@@ -1,0 +1,275 @@
+import { useEffect, useState } from 'react';
+import { TopBar, Sidebar, PlayerBar, RightPanel, ContextMenu, Toasts, Modal } from './components/Layout.jsx';
+import { HomeView, CollectionView, ArtistView, SearchView, BrowseView, LyricsView, ExploreView, ImportView } from './views/Views.jsx';
+import { resumeIfNeeded } from './lib/importer.js';
+import { ownedPlaylists } from './lib/library.js';
+import { openModal } from './lib/ui.js';
+import * as Icon from './components/Icons.jsx';
+import { useStore } from './lib/store.js';
+import { nav, back, forward, go } from './lib/nav.js';
+import { ui } from './lib/ui.js';
+import { bridge, isMock } from './lib/api.js';
+import * as P from './lib/player.js';
+import { player, initPlayer } from './lib/player.js';
+import { library, refreshLibrary } from './lib/library.js';
+
+initPlayer();
+
+function Router() {
+  const r = useStore(nav, (s) => s.stack[s.index]);
+  const key = JSON.stringify(r);
+  let view;
+  switch (r.name) {
+    case 'playlist':
+    case 'album':
+      view = <CollectionView id={r.id} kind={r.name} />;
+      break;
+    case 'artist':
+      view = <ArtistView id={r.id} />;
+      break;
+    case 'search':
+      view = <SearchView q={r.q} filter={r.filter} />;
+      break;
+    case 'browse':
+      view = <BrowseView id={r.id} params={r.params} title={r.title} />;
+      break;
+    case 'lyrics':
+      view = <LyricsView />;
+      break;
+    case 'explore':
+      view = <ExploreView />;
+      break;
+    case 'import':
+      view = <ImportView />;
+      break;
+    default:
+      view = <HomeView />;
+  }
+  return (
+    <main className="mainview panel" key={key} id="mainview">
+      {view}
+    </main>
+  );
+}
+
+function SignIn({ state }) {
+  return (
+    <div className="signin">
+      <div className="signin-card">
+        <div className="logo-mark">
+          <Icon.Play size={34} />
+        </div>
+        <h1>Welcome to Tomocco Music</h1>
+        <p>Sign in with the Google account that has your YouTube Music (Premium) to get your library, mixes and ad-free playback.</p>
+        <button className="pill-btn big" onClick={() => bridge.login()}>
+          Sign in with Google
+        </button>
+        {state?.url && !state.url.startsWith('https://music.youtube.com') && (
+          <p className="muted small">
+            YouTube showed a page we didn't expect. <a onClick={() => bridge.showPlayerWindow()}>Open it</a> to accept it, then{' '}
+            <a onClick={() => bridge.reloadPlayer()}>reload</a>.
+          </p>
+        )}
+        {state?.error && <p className="muted small">Player error: {state.error}</p>}
+      </div>
+    </div>
+  );
+}
+
+function useShortcuts() {
+  useEffect(() => {
+    const onKey = (e) => {
+      const typing = /input|textarea|select/i.test(e.target.tagName) || e.target.isContentEditable;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && (e.key === 'k' || e.key === 'l')) {
+        e.preventDefault();
+        window.dispatchEvent(new Event('tm:focus-search'));
+        return;
+      }
+      if (typing) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        P.togglePlay();
+      } else if (mod && e.key === 'ArrowRight') {
+        e.preventDefault();
+        P.next();
+      } else if (mod && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        P.prev();
+      } else if (mod && e.key === 'ArrowUp') {
+        e.preventDefault();
+        P.setVolume(player.get().volume + 10);
+      } else if (mod && e.key === 'ArrowDown') {
+        e.preventDefault();
+        P.setVolume(player.get().volume - 10);
+      } else if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        P.toggleShuffle();
+      } else if (mod && e.key.toLowerCase() === 'r' && !e.shiftKey) {
+        e.preventDefault();
+        P.cycleRepeat();
+      } else if (e.altKey && e.key === 'ArrowLeft') back();
+      else if (e.altKey && e.key === 'ArrowRight') forward();
+      else if (e.shiftKey && e.key === 'ArrowRight') P.seek((player.get().status.time || 0) + 5);
+      else if (e.shiftKey && e.key === 'ArrowLeft') P.seek(Math.max(0, (player.get().status.time || 0) - 5));
+    };
+    const onMouse = (e) => {
+      if (e.button === 3) back();
+      if (e.button === 4) forward();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mouseup', onMouse);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mouseup', onMouse);
+    };
+  }, []);
+}
+
+/** Keep the mini player in sync and obey its buttons. */
+function useMiniBridge() {
+  const settings = useStore(ui, (s) => s.settings);
+  useEffect(() => {
+    const send = () => {
+      const s = player.get();
+      const ctx = s.context;
+      const upNext = [...s.userQueue.slice(0, 6), ...s.order.slice(s.pos + 1, s.pos + 8).map((i) => s.contextTracks[i])]
+        .filter(Boolean)
+        .slice(0, 6)
+        .map((t) => ({ title: t.title, artists: t.artists, thumb: t.thumb, videoId: t.videoId, smart: !!t.smart, uid: t._uid }));
+      bridge.sendPlayerState({
+        track: s.current ? { title: s.current.title, artists: s.current.artists, thumb: s.current.thumb, videoId: s.current.videoId, smart: !!s.current.smart } : null,
+        smart: !!s.current?.smart,
+        smartOn: s.smart,
+        canSmart: P.canSmart(ctx),
+        contextTitle: ctx?.title || null,
+        contextPlaylist: ctx?.owned && ctx.playlistId ? { id: ctx.playlistId, title: ctx.title } : ctx?.type === 'liked' ? { id: 'LM', title: 'Liked Music' } : null,
+        playlists: ownedPlaylists().map((p) => ({ id: p.id, title: p.title })),
+        upNext,
+        playing: s.playing,
+        time: s.status.time || 0,
+        at: s.status.at || Date.now(),
+        buffering: s.status.state === 3,
+        duration: s.status.duration || s.current?.durationSec || 0,
+        shuffle: s.shuffle,
+        repeat: s.repeat,
+        ad: !!s.status.ad,
+        liked: !!s.current && (library.get().liked.has(s.current.videoId) || s.likeStatus === 'LIKE'),
+        accent: ui.get().settings.accent,
+        volume: s.muted ? 0 : s.volume,
+      });
+    };
+    let last = 0;
+    let timer = null;
+    const throttled = () => {
+      const now = Date.now();
+      clearTimeout(timer);
+      if (now - last > 200) {
+        last = now;
+        send();
+      } else timer = setTimeout(send, 200);
+    };
+    const u1 = player.subscribe(throttled);
+    const u2 = library.subscribe(throttled);
+    send();
+    const off = bridge.onMiniCmd(({ cmd, arg }) => {
+      if (cmd === 'toggle') P.togglePlay();
+      else if (cmd === 'next') P.next();
+      else if (cmd === 'prev') P.prev();
+      else if (cmd === 'shuffle') P.toggleShuffle();
+      else if (cmd === 'repeat') P.cycleRepeat();
+      else if (cmd === 'like') P.toggleLike();
+      else if (cmd === 'seek') P.seek(Number(arg) || 0);
+      else if (cmd === 'volume') P.setVolume(Number(arg) || 0);
+      else if (cmd === 'addTo') {
+        const cur = player.get().current;
+        const ctx = player.get().context;
+        if (!cur) return;
+        if (arg === 'LM') P.addToCurrentPlaylist(cur);
+        else if (ctx?.playlistId && (arg === ctx.playlistId || arg === 'VL' + ctx.playlistId)) P.addToCurrentPlaylist(cur);
+        else {
+          const p = ownedPlaylists().find((x) => x.id === arg);
+          P.addToPlaylistId(arg, p?.title, cur);
+        }
+      } else if (cmd === 'newPlaylist') {
+        const cur = player.get().current;
+        openModal({ type: 'newPlaylist', videoIds: cur ? [cur.videoId] : [] });
+      } else if (cmd === 'jump') {
+        const s = player.get();
+        const qi = s.userQueue.findIndex((t) => t._uid === arg);
+        if (qi >= 0) P.jumpToQueue(arg);
+        else {
+          const ci = s.contextTracks.findIndex((t) => t._uid === arg);
+          const pos = s.order.indexOf(ci);
+          if (pos >= 0) P.jumpToContext(pos);
+        }
+      } else if (cmd === 'smart') (player.get().smart ? P.disableSmart() : P.enableSmart());
+    });
+    const off2 = bridge.onMiniPrefs((p) => ui.set({ miniPrefs: p, miniOpen: !!p.open }));
+    const off3 = bridge.onUpdate ? bridge.onUpdate((u) => ui.set({ update: u })) : () => {};
+    const off4 = bridge.onLyricsPrefs ? bridge.onLyricsPrefs((p) => ui.set({ lyricsPrefs: p })) : () => {};
+    bridge.lyricsPrefs?.().then((p) => p && ui.set({ lyricsPrefs: p }));
+    bridge.miniPrefs().then((p) => p && ui.set({ miniPrefs: { ...(ui.get().miniPrefs || {}), ...p }, miniOpen: !!p.open }));
+    return () => {
+      u1();
+      u2();
+      off();
+      off2();
+      off3();
+      off4();
+    };
+  }, [settings.accent]);
+}
+
+// test hooks (browser preview only; the real app has window.tm)
+if (isMock) window.__t = { go, P, player, ui, library, openModal };
+
+export default function App() {
+  const [auth, setAuth] = useState({ loggedIn: isMock ? true : null });
+  const settings = useStore(ui, (s) => s.settings);
+  const panel = useStore(ui, (s) => s.panel);
+  const collapsed = useStore(ui, (s) => s.sidebarCollapsed);
+  useShortcuts();
+  useMiniBridge();
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--accent', settings.accent || '#1ed760');
+  }, [settings.accent]);
+
+  useEffect(() => {
+    const off = bridge.onAuth((a) => setAuth(a));
+    bridge.authState().then((a) => a && a.loggedIn !== null && setAuth(a));
+    return off;
+  }, []);
+
+  useEffect(() => {
+    if (!auth.loggedIn) return;
+    bridge.cmd('setLanguage', ui.get().settings.lang ?? 'en').catch(() => {});
+    refreshLibrary();
+    setTimeout(resumeIfNeeded, 4000);
+  }, [auth.loggedIn]);
+
+  if (auth.loggedIn === null)
+    return (
+      <div className="boot">
+        <div className="logo-mark pulse">
+          <Icon.Play size={34} />
+        </div>
+        <p className="muted">Connecting to YouTube Music…</p>
+      </div>
+    );
+  if (!auth.loggedIn) return <SignIn state={auth} />;
+
+  return (
+    <div className={'app' + (panel ? ' with-panel' : '') + (collapsed ? ' sidebar-collapsed' : '')}>
+      <TopBar />
+      <Sidebar />
+      <Router />
+      <RightPanel />
+      <PlayerBar />
+      <ContextMenu />
+      <Toasts />
+      <Modal />
+    </div>
+  );
+}

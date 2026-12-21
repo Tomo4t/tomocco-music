@@ -1,0 +1,189 @@
+// High-level YouTube Music API used by the UI. Talks to the hidden YTM page through window.tm.
+import * as P from './parse.js';
+import { mockBridge } from './mock.js';
+
+export const bridge = typeof window !== 'undefined' && window.tm ? window.tm : mockBridge;
+export const isMock = bridge === mockBridge;
+
+const cache = new Map();
+async function call(endpoint, body = {}, { ttl = 0 } = {}) {
+  const key = ttl ? endpoint + JSON.stringify(body) : null;
+  if (key) {
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.t < ttl) return hit.v;
+  }
+  const v = await bridge.api(endpoint, body);
+  if (key) cache.set(key, { t: Date.now(), v });
+  return v;
+}
+export function clearCache() {
+  cache.clear();
+}
+
+const MIN = 60 * 1000;
+
+export async function getHome() {
+  return P.parseHome(await call('browse', { browseId: 'FEmusic_home' }, { ttl: 5 * MIN }));
+}
+export async function getHomeMore(token) {
+  const t = encodeURIComponent(token);
+  return P.parseHomeContinuation(await call(`browse?ctoken=${t}&continuation=${t}&type=next`, {}));
+}
+
+export async function getCollection(browseId) {
+  const id = browseId.startsWith('MPRE') || browseId.startsWith('VL') ? browseId : 'VL' + browseId;
+  return P.parseCollection(await call('browse', { browseId: id }, { ttl: 30 * 1000 }), id);
+}
+export async function getCollectionMore(token) {
+  return P.parseTracksContinuation(await call('browse', { continuation: token }));
+}
+/** Loads every track of a playlist/album (follows continuations). */
+export async function getAllTracks(browseId, max = 5000) {
+  const c = await getCollection(browseId);
+  let tracks = [...c.tracks];
+  let token = c.continuation;
+  while (token && tracks.length < max) {
+    const more = await getCollectionMore(token);
+    if (!more.tracks.length) break;
+    tracks = tracks.concat(more.tracks);
+    token = more.continuation;
+  }
+  return { ...c, tracks };
+}
+
+export async function getArtist(id) {
+  return P.parseArtist(await call('browse', { browseId: P.normalizeId(id) }, { ttl: 5 * MIN }), id);
+}
+
+export async function getBrowse(browseId, params) {
+  return P.parseBrowsePage(await call('browse', params ? { browseId, params } : { browseId }, { ttl: 5 * MIN }));
+}
+
+export async function search(query, params) {
+  return P.parseSearch(await call('search', params ? { query, params } : { query }, { ttl: 2 * MIN }));
+}
+export async function suggestions(input) {
+  return P.parseSuggestions(await call('music/get_search_suggestions', { input }));
+}
+
+export async function getMoods() {
+  return P.parseMoods(await call('browse', { browseId: 'FEmusic_moods_and_genres' }, { ttl: 60 * MIN }));
+}
+
+/** Watch-next: queue for a playlist / radio for a song, plus lyrics + like info. */
+export async function getNext({ videoId, playlistId, radio = false, params } = {}) {
+  const body = { isAudioOnly: true, enablePersistentPlaylistPanel: true };
+  if (videoId) body.videoId = videoId;
+  if (playlistId) body.playlistId = playlistId;
+  if (radio) {
+    body.playlistId = playlistId || 'RDAMVM' + videoId;
+    body.params = 'wAEB';
+  }
+  if (params) body.params = params;
+  return P.parseNext(await call('next', body));
+}
+export async function getNextMore(playlistId, token) {
+  return P.parseNextContinuation(await call('next', { playlistId, continuation: token, isAudioOnly: true, enablePersistentPlaylistPanel: true }));
+}
+/** Radio for a song (videoId) or for a whole playlist ({ playlistId }). */
+export async function getRadio(seed, want = 50) {
+  const videoId = typeof seed === 'string' ? seed : null;
+  const rpl = videoId ? 'RDAMVM' + videoId : 'RDAMPL' + seed.playlistId;
+  const first = videoId ? await getNext({ videoId, radio: true }) : await getNext({ playlistId: rpl, params: 'wAEB' });
+  let tracks = first.tracks;
+  let token = first.continuation;
+  while (token && tracks.length < want) {
+    const more = await getNextMore(first.playlistId || rpl, token);
+    if (!more.tracks.length) break;
+    tracks = tracks.concat(more.tracks);
+    token = more.continuation;
+  }
+  return tracks;
+}
+export async function getPlaylistQueue(playlistId) {
+  const n = await getNext({ playlistId });
+  let tracks = n.tracks;
+  let token = n.continuation;
+  let guard = 0;
+  while (token && tracks.length < 500 && guard++ < 10) {
+    const more = await getNextMore(playlistId, token);
+    if (!more.tracks.length) break;
+    tracks = tracks.concat(more.tracks);
+    token = more.continuation;
+  }
+  return { tracks, title: n.title };
+}
+
+export async function getLyricsYTM(videoId) {
+  const n = await getNext({ videoId });
+  if (!n.lyricsId) return null;
+  return P.parseLyrics(await call('browse', { browseId: n.lyricsId }, { ttl: 60 * MIN }));
+}
+
+export async function getTrackInfo(videoId) {
+  const n = await getNext({ videoId });
+  return { likeStatus: n.likeStatus, lyricsId: n.lyricsId, track: n.tracks.find((t) => t.videoId === videoId) || n.tracks[0] || null };
+}
+
+// ----- library -----
+export async function getLibraryPlaylists() {
+  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_liked_playlists' })).items.filter((i) => i.kind === 'playlist');
+}
+export async function getLibraryAlbums() {
+  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_liked_albums' })).items.filter((i) => i.kind === 'album');
+}
+export async function getLibraryArtists() {
+  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_library_corpus_track_artists' })).items.filter((i) => i.kind === 'artist');
+}
+export async function getAccount() {
+  return P.parseAccount(await call('account/account_menu', {}));
+}
+
+// ----- actions -----
+export async function rate(videoId, status) {
+  const ep = status === 'LIKE' ? 'like/like' : status === 'DISLIKE' ? 'like/dislike' : 'like/removelike';
+  return call(ep, { target: { videoId } });
+}
+export async function savePlaylist(playlistId, save) {
+  return call(save ? 'like/like' : 'like/removelike', { target: { playlistId } });
+}
+export async function addToPlaylist(playlistId, videoIds) {
+  const id = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
+  return call('browse/edit_playlist', {
+    playlistId: id,
+    actions: videoIds.map((v) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v, dedupeOption: 'DEDUPE_OPTION_SKIP' })),
+  });
+}
+export async function removeFromPlaylist(playlistId, items) {
+  const id = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
+  return call('browse/edit_playlist', {
+    playlistId: id,
+    actions: items.map((t) => ({ action: 'ACTION_REMOVE_VIDEO', removedVideoId: t.videoId, setVideoId: t.setVideoId })),
+  });
+}
+export async function createPlaylist(title, description = '', videoIds = []) {
+  const r = await call('playlist/create', { title, description, privacyStatus: 'PRIVATE', videoIds });
+  return r?.playlistId;
+}
+export async function subscribe(channelId, on) {
+  return call(on ? 'subscription/subscribe' : 'subscription/unsubscribe', { channelIds: [channelId] });
+}
+
+// ----- discovery -----
+export async function getHomeFiltered(params) {
+  return P.parseHome(await call('browse', params ? { browseId: 'FEmusic_home', params } : { browseId: 'FEmusic_home' }, { ttl: 5 * MIN }));
+}
+export async function getExplore() {
+  return P.parseBrowsePage(await call('browse', { browseId: 'FEmusic_explore' }, { ttl: 10 * MIN }));
+}
+export async function getHistory() {
+  return P.parseBrowsePage(await call('browse', { browseId: 'FEmusic_history' }, { ttl: 60 * 1000 }));
+}
+export async function getRelated(videoId) {
+  const n = await getNext({ videoId });
+  if (!n.relatedId) return { shelves: [] };
+  return P.parseBrowsePage(await call('browse', { browseId: n.relatedId }, { ttl: 30 * MIN }));
+}
+export function songsFilterParams(searchResult) {
+  return searchResult?.chips?.find((c) => /^songs$/i.test(c.label))?.params || null;
+}

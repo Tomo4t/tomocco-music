@@ -1,0 +1,49 @@
+// Preload for our own UI windows (main + mini player).
+const { contextBridge, ipcRenderer } = require('electron');
+
+const on = (channel) => (fn) => {
+  const h = (_e, data) => fn(data);
+  ipcRenderer.on(channel, h);
+  return () => ipcRenderer.removeListener(channel, h);
+};
+
+contextBridge.exposeInMainWorld('tm', {
+  api: (endpoint, body) => ipcRenderer.invoke('ytm:api', endpoint, body),
+  cmd: (name, ...args) => ipcRenderer.invoke('ytm:cmd', name, ...args),
+  authState: () => ipcRenderer.invoke('ytm:auth-state'),
+  login: () => ipcRenderer.invoke('auth:login'),
+  logout: () => ipcRenderer.invoke('auth:logout'),
+  reloadPlayer: () => ipcRenderer.invoke('ytm:reload'),
+  discordGet: () => ipcRenderer.invoke('discord:get'),
+  discordSet: (p) => ipcRenderer.invoke('discord:set', p),
+  onDiscordStatus: on('discord:status'),
+  showPlayerWindow: () => ipcRenderer.invoke('ytm:show-debug'),
+  info: () => ipcRenderer.invoke('app:info'),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  onYtmEvent: on('ytm:event'),
+  onAuth: on('ytm:auth'),
+  // mini player
+  sendPlayerState: (s) => ipcRenderer.send('player:state', s),
+  onPlayerState: on('player:state'),
+  miniCmd: (cmd, arg) => ipcRenderer.send('mini:cmd', cmd, arg),
+  onMiniCmd: on('mini:cmd'),
+  toggleMini: (force) => ipcRenderer.invoke('mini:toggle', force),
+  setMini: (p) => ipcRenderer.invoke('mini:set', p),
+  miniPrefs: () => ipcRenderer.invoke('mini:prefs'),
+  onMiniPrefs: on('mini:prefs'),
+  onMiniHover: on('mini:hover'),
+  miniLockHover: () => {},
+  badgeUnlock: () => ipcRenderer.send('badge:unlock'),
+  // desktop lyrics
+  toggleLyrics: (force) => ipcRenderer.invoke('lyrics:toggle', force),
+  setLyrics: (p) => ipcRenderer.invoke('lyrics:set', p),
+  lyricsPrefs: () => ipcRenderer.invoke('lyrics:prefs'),
+  onLyricsPrefs: on('lyrics:prefs'),
+  lyricsCmd: (cmd) => ipcRenderer.send('lyrics:cmd', cmd),
+  lyricsBadgeClick: () => ipcRenderer.send('lbadge:click'),
+  lyricsEditSize: (w, h) => ipcRenderer.send('lyrics:editsize', w, h),
+  // updates
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  restartToUpdate: () => ipcRenderer.invoke('update:restart'),
+  onUpdate: on('update:state'),
+});

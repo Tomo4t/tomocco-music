@@ -1,0 +1,455 @@
+// Floating mini player. Resizable: the layout follows the window's size AND shape
+//   bar   – slim strip (art + controls)                    short windows
+//   wide  – art left, titles / lyric line / controls right  landscape
+//   card  – artwork on top, controls below                  medium
+//   art   – cover fills the window, glass panel at the bottom  big & square
+//   tall  – card + "Up next" list                            portrait
+// Bigger layouts get an ambient glow from the cover and the line being sung right now.
+// It has no playback logic: it shows state sent by the main window and sends commands back.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import * as Icon from './components/Icons.jsx';
+import { useSlidePill } from './lib/slide.js';
+import { bridge } from './lib/api.js';
+import { sizedThumb, secToDuration } from './lib/parse.js';
+import { getLyrics } from './lib/lyrics.js';
+import { buildTimeline, entryAt, getOffset, nextChange, onOffsets } from './lib/lyricsync.js';
+
+/** Soft blurred cover behind the bigger layouts. */
+function Ambient({ url }) {
+  if (!url) return null;
+  return (
+    <div className="m-ambient" aria-hidden>
+      <img key={url} src={url} alt="" draggable={false} />
+    </div>
+  );
+}
+
+/** The lyric line being sung right now (only when the desktop lyrics are off). */
+function MiniLyric({ s }) {
+  const track = s?.track;
+  const [tl, setTl] = useState([]);
+  const [idx, setIdx] = useState(-1);
+  const [off, setOff] = useState(0);
+  useEffect(() => {
+    setTl([]);
+    if (!track?.videoId) return;
+    let live = true;
+    setOff(getOffset(track.videoId));
+    getLyrics({ ...track, durationSec: Math.round(s?.duration || 0) })
+      .then((l) => live && setTl(buildTimeline(l?.synced, s?.duration || 0)))
+      .catch(() => {});
+    const offO = onOffsets(() => setOff(getOffset(track.videoId)));
+    return () => {
+      live = false;
+      offO();
+    };
+  }, [track?.videoId]);
+  const running = !!s?.playing && !s?.buffering;
+  useEffect(() => {
+    if (!tl.length) return setIdx(-1);
+    let timer;
+    const now = () => (s?.time || 0) + (running ? (Date.now() - (s?.at || Date.now())) / 1000 : 0) + off;
+    const tick = () => {
+      const t = now();
+      const i = entryAt(tl, t);
+      setIdx(i);
+      const at = running ? nextChange(tl, i) : null;
+      if (at != null) timer = setTimeout(tick, Math.max(16, (at - t) * 1000 + 6));
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [tl, running, s?.time, s?.at, off]);
+  const e = tl[idx];
+  if (!tl.length) return null;
+  const text = !e || e.kind === 'gap' ? '• • •' : e.kind === 'end' ? '♪' : e.text;
+  return (
+    <div className="m-lyric" key={idx}>
+      {text}
+    </div>
+  );
+}
+
+function useWinSize() {
+  const [s, set] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => {
+    let raf;
+    const f = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => set({ w: window.innerWidth, h: window.innerHeight }));
+    };
+    window.addEventListener('resize', f);
+    return () => window.removeEventListener('resize', f);
+  }, []);
+  return s;
+}
+
+/** Cross-fading artwork: the new cover fades in over the old one (no flash). */
+function Art({ url, className = '' }) {
+  const [layers, setLayers] = useState(url ? [{ url, id: 0, shown: true }] : []);
+  const n = useRef(1);
+  useEffect(() => {
+    if (!url) return;
+    setLayers((ls) => (ls[ls.length - 1]?.url === url ? ls : [...ls.slice(-1), { url, id: n.current++, shown: false }]));
+  }, [url]);
+  const loaded = (id) => {
+    setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, shown: true } : l)));
+    setTimeout(() => setLayers((ls) => (ls.length > 1 ? ls.slice(-1) : ls)), 450);
+  };
+  return (
+    <div className={'m-art ' + className}>
+      {!layers.length && <Icon.Note size={28} />}
+      {layers.map((l) => (
+        <img key={l.id} src={l.url} alt="" draggable={false} className={l.shown ? 'in' : ''} onLoad={() => loaded(l.id)} />
+      ))}
+    </div>
+  );
+}
+
+export default function Mini() {
+  const [s, setS] = useState(null);
+  const [prefs, setPrefs] = useState({ pin: 'all', onTop: true, isMac: navigator.userAgent.includes('Mac') });
+  const [t, setT] = useState(0);
+  const [lyrOn, setLyrOn] = useState(false);
+  const [lyrEditing, setLyrEditing] = useState(false);
+  useEffect(() => {
+    const take = (p) => p && (setLyrOn(!!p.open), setLyrEditing(!!p.open && p.locked === false));
+    const off = bridge.onLyricsPrefs?.(take) || (() => {});
+    bridge.lyricsPrefs?.().then(take);
+    return off;
+  }, []);
+  const base = useRef({ t: 0, at: 0 });
+  const { w, h } = useWinSize();
+  // the options bar slides up at the bottom while the pointer is over the window
+  // (the app watches the pointer for us, so it works over the cover art and when unfocused)
+  const [edge, setEdge] = useState(null);
+  useEffect(() => {
+    const off = bridge.onMiniHover?.((on) => setEdge(on ? 'bottom' : null)) || (() => {});
+    // fallback for the plain-browser preview
+    const enter = () => !bridge.onMiniHover && setEdge('bottom');
+    const leave = () => !bridge.onMiniHover && setEdge(null);
+    document.documentElement.addEventListener('mouseenter', enter);
+    document.documentElement.addEventListener('mouseleave', leave);
+    return () => {
+      off();
+      document.documentElement.removeEventListener('mouseenter', enter);
+      document.documentElement.removeEventListener('mouseleave', leave);
+    };
+  }, []);
+  const aspect = w / Math.max(1, h);
+  const target =
+    h < 150
+      ? 'bar'
+      : w >= 380 && (aspect >= 1.6 || (h < 300 && aspect >= 1.3))
+      ? 'wide'
+      : h >= 440 && w >= 260 && aspect < 0.8
+      ? 'tall'
+      : w >= 300 && h >= 300 && aspect >= 0.8 && aspect < 1.6
+      ? 'art'
+      : h >= 250 && w >= 200
+      ? 'card'
+      : 'bar';
+  // Switch layouts with a view transition: art, title, controls and progress glide to their new spots.
+  const [layout, setLayout] = useState(target);
+  const vtRef = useRef(null);
+  useLayoutEffect(() => {
+    if (target === layout) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!document.startViewTransition || reduce) return setLayout(target);
+    try {
+      vtRef.current?.skipTransition();
+    } catch {}
+    vtRef.current = document.startViewTransition(() => flushSync(() => setLayout(target)));
+  }, [target, layout]);
+  const midBar = layout === 'bar' && h >= 150;
+  const tiny = layout === 'bar' && w < 330 && h < 150;
+  const showTime = layout === 'bar' && w >= 430;
+
+  useEffect(() => {
+    const off1 = bridge.onPlayerState((st) => {
+      setS(st);
+      base.current = { t: st.time || 0, at: st.at || Date.now() };
+      setT(st.time || 0);
+    });
+    const off2 = bridge.onMiniPrefs((p) => setPrefs((x) => ({ ...x, ...p })));
+    bridge.miniPrefs().then((p) => p && setPrefs((x) => ({ ...x, ...p })));
+    return () => {
+      off1();
+      off2();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!s?.playing) return;
+    const tick = () => setT(Math.min(s.duration || 1e9, base.current.t + (Date.now() - base.current.at) / 1000));
+    tick();
+    const iv = setInterval(tick, 250); // the bar glides between updates (CSS), so 4/s is plenty
+    return () => clearInterval(iv);
+  }, [s?.playing, s?.duration]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--accent', s?.accent || '#D9553F');
+  }, [s?.accent]);
+
+  const c = (cmd, arg) => bridge.miniCmd(cmd, arg);
+  const track = s?.track;
+  const pct = s?.duration ? Math.min(100, (t / s.duration) * 100) : 0;
+  const art = track?.thumb ? sizedThumb(track.thumb, layout === 'bar' ? 240 : 720) : null;
+  const big = layout !== 'bar';
+  const lyricLine = big && !lyrOn ? <MiniLyric s={s} /> : null;
+  const artists = s?.ad ? 'Ad' : (track?.artists || []).map((a) => a.name).join(', ');
+
+  const segRef = useRef(null);
+  useSlidePill(segRef, prefs.pin + (edge ? '1' : '0'));
+  const winBtns = (
+    <div className="m-win">
+      {prefs.isMac && (
+        <div className="m-seg slide" role="group" aria-label="Where the mini player lives" ref={segRef}>
+          <button className={prefs.pin === 'here' ? 'on' : ''} title="Pin to this Space / full-screen app (⌃⌥M brings it to another one)" onClick={() => bridge.setMini({ pin: 'here' })}>
+            <Icon.Pin size={12} /> <span>Pin</span>
+          </button>
+          <button className={prefs.pin === 'all' ? 'on' : ''} title={"Follow me: same spot on every Space and full-screen app" + (prefs.native === false ? " (basic mode)" : "")} onClick={() => bridge.setMini({ pin: 'all' })}>
+            <Icon.PinAll size={12} /> <span>Follow</span>
+          </button>
+        </div>
+      )}
+      <div className={'lyr-group lg-sm' + (lyrOn ? ' open' : '')} role="group" aria-label="Desktop lyrics">
+        <button className={'lg-main' + (lyrOn ? ' on' : '')} title={lyrOn ? 'Hide desktop lyrics' : 'Show lyrics on your screen'} onClick={() => c('lyrics')}>
+          <Icon.LyricsScreen size={14} />
+        </button>
+        <button className={'lg-edit' + (lyrEditing ? ' on' : '')} tabIndex={lyrOn ? 0 : -1} title={lyrEditing ? 'Done editing lyrics' : 'Edit how the lyrics look and where they sit'} onClick={() => bridge.setLyrics({ locked: lyrEditing })}>
+          {lyrEditing ? 'Done' : 'Edit'}
+        </button>
+      </div>
+      <button className="mb" title="Lock: see-through and click-through (⌃⌥L)" onClick={() => bridge.setMini({ locked: true })}>
+        <Icon.Lock size={13} />
+      </button>
+      <button className="mb" title="More options" onClick={() => c('menu')}>
+        <Icon.More size={14} />
+      </button>
+      <button className="mb" title="Open Tomocco Music" onClick={() => c('open-main')}>
+        <Icon.Expand size={13} />
+      </button>
+      <button className="mb" title="Close mini player (desktop lyrics close with it) · ⌃⌥M brings it back" onClick={() => c('close')}>
+        <Icon.Close size={13} />
+      </button>
+    </div>
+  );
+
+  const addBtn = (big) =>
+    s?.smart ? (
+      <button className={'m-smart-add' + (big ? ' big' : '')} title="Smart Shuffle suggestion — add it to this playlist" onClick={() => (s.contextPlaylist ? c('addTo', s.contextPlaylist.id) : c('add-menu'))} disabled={!track}>
+        <Icon.Sparkle size={12} /> Add
+      </button>
+    ) : (
+      <button className="mb" title="Add to playlist / Liked Music" onClick={() => c('add-menu')} disabled={!track}>
+        <Icon.PlusCircle size={17} />
+      </button>
+    );
+
+  const controls = (
+    <div className="m-ctl">
+      {!tiny && (
+        <button className={'mb' + (s?.smartOn ? ' accent' : s?.shuffle ? ' accent' : '')} title={s?.smartOn ? 'Smart Shuffle' : 'Shuffle'} onClick={() => c('shuffle')}>
+          {s?.smartOn ? <Icon.SmartShuffle size={15} /> : <Icon.Shuffle size={15} />}
+        </button>
+      )}
+      <button className="mb" title="Previous" onClick={() => c('prev')} disabled={!track}>
+        <Icon.Prev size={16} />
+      </button>
+      <button className="m-play" title={s?.playing ? 'Pause' : 'Play'} onClick={() => c('toggle')} disabled={!track}>
+        {s?.playing ? <Icon.Pause size={16} /> : <Icon.Play size={16} />}
+      </button>
+      <button className="mb" title="Next" onClick={() => c('next')} disabled={!track}>
+        <Icon.Next size={16} />
+      </button>
+      {!tiny && (
+        <button className={'mb' + (s?.repeat && s.repeat !== 'off' ? ' accent' : '')} title="Repeat" onClick={() => c('repeat')}>
+          <Icon.Repeat size={15} />
+          {s?.repeat === 'one' && <span className="one">1</span>}
+        </button>
+      )}
+    </div>
+  );
+
+  const progress = (
+    <div
+      className="m-prog"
+      onClick={(e) => {
+        if (!s?.duration) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        c('seek', ((e.clientX - r.left) / r.width) * s.duration);
+      }}
+    >
+      <div className="m-prog-track">
+        <div className="m-prog-fill" style={{ transform: `scaleX(${pct / 100})` }} />
+      </div>
+    </div>
+  );
+
+  const locked = !!prefs.locked;
+  const lockBadge = null;
+  const titles = (
+    <div className="m-text m-main-text">
+      <div className="t">
+        {s?.smart && <Icon.Sparkle size={11} className="smart-mark" />}
+        {track?.title || 'Nothing playing'}
+      </div>
+      <div className="s">{track ? artists : 'Pick something in Tomocco Music'}</div>
+    </div>
+  );
+
+  const times = (
+    <>
+      <span className="m-time">{secToDuration(t)}</span>
+      <span className="m-time right">{secToDuration(s?.duration || 0)}</span>
+    </>
+  );
+
+  if (layout === 'wide')
+    return (
+      <Shell edge={locked ? null : edge} bar={winBtns} className={'wide' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
+        <div className="m-wide">
+          <Art url={art} className="m-tile m-wide-art" />
+          <div className="m-wide-main">
+            <div className="m-wide-top">
+              {titles}
+              {!locked && addBtn(true)}
+            </div>
+            {lyricLine}
+            {!locked && <div className="m-wide-ctl">{controls}</div>}
+            <div className="m-wide-prog">
+              {progress}
+              <div className="m-wide-times">{times}</div>
+            </div>
+          </div>
+        </div>
+      </Shell>
+    );
+
+  if (layout === 'art')
+    return (
+      <Shell edge={locked ? null : edge} bar={winBtns} className={'art' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')}>
+        <div className="m-artlay">
+          <Art url={art} className="m-artlay-art" />
+          <div className="m-glass">
+            <div className="m-wide-top">
+              {titles}
+              {!locked && addBtn(true)}
+            </div>
+            {lyricLine}
+            {progress}
+            {!locked && (
+              <div className="m-card-row">
+                <span className="m-time">{secToDuration(t)}</span>
+                {controls}
+                <span className="m-time right">{secToDuration(s?.duration || 0)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </Shell>
+    );
+
+  if (layout === 'bar')
+    return (
+      <Shell edge={locked ? null : edge} bar={winBtns} className={'bar' + (tiny ? ' tiny' : '') + (midBar ? ' mid' : '') + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={midBar ? art : null}>
+        <Art url={art} className="m-tile m-bar-art" />
+        <div className="m-bar-main">
+          <div className="m-bar-top">
+            {titles}
+            {lockBadge}
+          </div>
+          {!locked && (
+            <div className="m-bar-row">
+              {!tiny && addBtn(false)}
+              {controls}
+              {showTime && (
+                <span className="m-time">
+                  {secToDuration(t)} / {secToDuration(s?.duration || 0)}
+                </span>
+              )}
+            </div>
+          )}
+          {progress}
+        </div>
+      </Shell>
+    );
+
+  return (
+    <Shell edge={locked ? null : edge} bar={winBtns} className={layout + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
+      <div className="m-card">
+        <div className="m-card-artwrap">
+          <Art url={art} className="m-tile m-card-art" />
+          {lockBadge}
+        </div>
+        <div className="m-card-info">
+          <div className="m-card-titles">
+            {titles}
+            {!locked && addBtn(true)}
+          </div>
+          {lyricLine}
+          {progress}
+          {!locked && (
+            <div className="m-card-row">
+              <span className="m-time">{secToDuration(t)}</span>
+              {controls}
+              <span className="m-time right">{secToDuration(s?.duration || 0)}</span>
+            </div>
+          )}
+        </div>
+      </div>
+      {layout === 'tall' && !locked && (
+        <div className="m-next">
+          <div className="m-next-head">
+            <span>Up next{s?.contextTitle ? ` · ${s.contextTitle}` : ''}</span>
+            {s?.canSmart && (
+              <button className={'m-chip' + (s?.smartOn ? ' on' : '')} onClick={() => c('smart')} title="Mix in new songs that fit this playlist">
+                <Icon.Sparkle size={11} /> Smart Shuffle
+              </button>
+            )}
+          </div>
+          <div className="m-next-list">
+            {(s?.upNext || []).map((n) => (
+              <div key={n.uid ?? n.videoId} className={'m-next-row' + (n.smart ? ' smart' : '')} onClick={() => c('jump', n.uid)}>
+                {n.thumb ? <img src={sizedThumb(n.thumb, 96)} alt="" draggable={false} /> : <span className="m-next-ph" />}
+                <div className="m-text">
+                  <div className="t">
+                    {n.smart && <Icon.Sparkle size={10} className="smart-mark" />}
+                    {n.title}
+                  </div>
+                  <div className="s">{(n.artists || []).map((a) => a.name).join(', ')}</div>
+                </div>
+              </div>
+            ))}
+            {!s?.upNext?.length && <div className="m-empty">Nothing queued</div>}
+          </div>
+        </div>
+      )}
+    </Shell>
+  );
+}
+
+/** Window shell: content in the middle, options bar slides in at the top or bottom edge. */
+function Shell({ edge, bar, className, onMenu, children, ambient }) {
+  return (
+    <div className={'mini ' + className + (edge ? ' edge-' + edge : '')} onContextMenu={(e) => (e.preventDefault(), onMenu())}>
+      <Ambient url={ambient} />
+      <div className="m-content" key={className.split(' ')[0]}>
+        {children}
+      </div>
+      <div className="m-edge bottom" aria-hidden={edge !== 'bottom'}>
+        {bar}
+      </div>
+    </div>
+  );
+}
+
+/** The tiny always-clickable unlock button shown while the mini player is locked. */
+export function Badge() {
+  return (
+    <button className="m-badge" title="Unlock the mini player (⌃⌥L)" onClick={() => bridge.badgeUnlock?.()}>
+      <Icon.Lock size={13} />
+    </button>
+  );
+}

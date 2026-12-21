@@ -1,0 +1,322 @@
+// Injected into the hidden music.youtube.com page (main world).
+// It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
+// and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
+(() => {
+  if (window.__tm && window.__tm.version === 4) return 'already';
+
+  const bridge = window.__tmBridge || { emit() {} };
+  const emit = (type, data) => {
+    try {
+      bridge.emit(type, data);
+    } catch {}
+  };
+
+  let hl = 'en';
+
+  async function sha1(s) {
+    const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s));
+    return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  function cfg(k) {
+    try {
+      return window.ytcfg?.get?.(k);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function api(endpoint, body = {}) {
+    const ctx = JSON.parse(JSON.stringify(cfg('INNERTUBE_CONTEXT') || {}));
+    if (ctx.client && hl) ctx.client.hl = hl;
+    const origin = location.origin;
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Origin': origin,
+      'X-Goog-AuthUser': String(cfg('SESSION_INDEX') ?? 0),
+      'X-Youtube-Client-Name': String(cfg('INNERTUBE_CONTEXT_CLIENT_NAME') ?? 67),
+      'X-Youtube-Client-Version': String(cfg('INNERTUBE_CLIENT_VERSION') ?? ''),
+    };
+    const m = document.cookie.match(/(?:^|; )(?:SAPISID|__Secure-3PAPISID)=([^;]+)/);
+    if (m) {
+      const ts = Math.floor(Date.now() / 1000);
+      headers.Authorization = `SAPISIDHASH ${ts}_${await sha1(`${ts} ${m[1]} ${origin}`)}`;
+    }
+    const pageId = cfg('DELEGATED_SESSION_ID');
+    if (pageId) headers['X-Goog-PageId'] = pageId;
+    const url = `/youtubei/v1/${endpoint}${endpoint.includes('?') ? '&' : '?'}prettyPrint=false`;
+    try {
+      const r = await fetch(url, { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ context: ctx, ...body }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch (e) {
+      // fall back to the page's own network layer
+      const app = document.querySelector('ytmusic-app');
+      if (app?.networkManager?.fetch) return app.networkManager.fetch('/' + endpoint, body);
+      throw e;
+    }
+  }
+
+  const player = () => document.querySelector('#movie_player');
+  const video = () => document.querySelector('video');
+
+  let expected = null; // videoId we asked for
+  let meta = null; // our metadata for mediaSession
+  let lastSent = '';
+
+  function isAd() {
+    const p = player();
+    return !!p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+  }
+
+  function snapshot() {
+    const p = player();
+    if (!p || !p.getPlayerState) return { ready: false };
+    const vd = p.getVideoData?.() || {};
+    return {
+      ready: true,
+      videoId: vd.video_id || null,
+      state: p.getPlayerState(),
+      time: p.getCurrentTime?.() || 0,
+      at: Date.now(),
+      duration: p.getDuration?.() || 0,
+      buffered: (() => {
+        const v = video();
+        try {
+          return v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0;
+        } catch {
+          return 0;
+        }
+      })(),
+      volume: p.getVolume?.() ?? 100,
+      muted: !!p.isMuted?.(),
+      ad: isAd(),
+    };
+  }
+
+  function setMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    if (meta && !isAd()) {
+      try {
+        const cur = ms.metadata;
+        if (!cur || cur.title !== meta.title || cur.artist !== meta.artist) {
+          ms.metadata = new MediaMetadata({
+            title: meta.title || '',
+            artist: meta.artist || '',
+            album: meta.album || '',
+            artwork: meta.artwork ? [{ src: meta.artwork, sizes: '544x544', type: 'image/jpeg' }] : [],
+          });
+        }
+      } catch {}
+    }
+    const h = (a, fn) => {
+      try {
+        ms.setActionHandler(a, fn);
+      } catch {}
+    };
+    h('play', () => emit('remote', { action: 'play' }));
+    h('pause', () => emit('remote', { action: 'pause' }));
+    h('nexttrack', () => emit('remote', { action: 'next' }));
+    h('previoustrack', () => emit('remote', { action: 'prev' }));
+    h('seekto', (d) => emit('remote', { action: 'seek', time: d.seekTime }));
+    h('stop', () => emit('remote', { action: 'pause' }));
+  }
+
+  function onState(s) {
+    const snap = snapshot();
+    if (s === 0 && expected && snap.videoId === expected && !snap.ad) {
+      // our track ended: hand control back to the app's queue
+      const id = expected;
+      expected = null;
+      emit('ended', { videoId: id });
+    }
+    // if YouTube Music tries to auto-advance to something we didn't ask for, stop it
+    if (expected === null && snap.videoId && (s === 1 || s === 3) && !snap.ad && !window.__tmAllowForeign) {
+      try {
+        player().pauseVideo();
+      } catch {}
+    }
+    if (s === 1 && expected && snap.videoId && snap.videoId !== expected && !snap.ad) {
+      try {
+        player().loadVideoById(expected);
+      } catch {}
+    }
+    setMediaSession();
+    push(true);
+  }
+
+  function push(force) {
+    const snap = snapshot();
+    const key = JSON.stringify([snap.videoId, snap.state, Math.round(snap.time * 4), snap.volume, snap.muted, snap.ad, Math.round(snap.duration)]);
+    if (!force && key === lastSent) return;
+    lastSent = key;
+    emit('status', snap);
+  }
+
+  let hooked = null;
+  function hook() {
+    const p = player();
+    if (!p || !p.addEventListener || hooked === p) return !!p;
+    hooked = p;
+    p.addEventListener('onStateChange', onState);
+    p.addEventListener('onError', (code) => emit('error', { code, videoId: expected }));
+    emit('ready', { loggedIn: !!cfg('LOGGED_IN') });
+    return true;
+  }
+
+  setInterval(() => {
+    hook();
+    push(false);
+    const v = eq.cfg.on ? video() : null;
+    if (v && v !== eq.el) eqApply(); // the player swapped its <video>: re-attach the EQ
+  }, 250);
+  setInterval(setMediaSession, 2000);
+
+  // ---------- equalizer (Web Audio between the player and your speakers) ----------
+  const EQ_FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const eq = { ctx: null, src: null, el: null, pre: null, bands: [], cfg: { on: false, pre: 0, gains: EQ_FREQS.map(() => 0) }, guard: null };
+  const dbToGain = (db) => Math.pow(10, db / 20);
+  function eqBuild() {
+    const v = video();
+    if (!v) return false;
+    if (eq.el === v && eq.ctx) return true;
+    try {
+      if (!eq.ctx) {
+        eq.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+        eq.pre = eq.ctx.createGain();
+        eq.bands = EQ_FREQS.map((f, i) => {
+          const b = eq.ctx.createBiquadFilter();
+          b.type = i === 0 ? 'lowshelf' : i === EQ_FREQS.length - 1 ? 'highshelf' : 'peaking';
+          b.frequency.value = f;
+          b.Q.value = 1.05;
+          b.gain.value = 0;
+          return b;
+        });
+        eq.limiter = eq.ctx.createDynamicsCompressor(); // stops boosted bands from clipping
+        eq.limiter.threshold.value = -1.5;
+        eq.limiter.knee.value = 0;
+        eq.limiter.ratio.value = 20;
+        eq.limiter.attack.value = 0.002;
+        eq.limiter.release.value = 0.12;
+        eq.analyser = eq.ctx.createAnalyser();
+        eq.analyser.fftSize = 512;
+        let node = eq.pre;
+        for (const b of eq.bands) node = (node.connect(b), b);
+        node.connect(eq.limiter);
+        eq.limiter.connect(eq.analyser);
+        eq.analyser.connect(eq.ctx.destination);
+      }
+      eq.src = eq.ctx.createMediaElementSource(v);
+      eq.src.connect(eq.pre);
+      eq.el = v;
+      v.addEventListener('play', () => eq.ctx.state !== 'running' && eq.ctx.resume());
+      if (!v.paused) eq.ctx.resume();
+      eqWatch();
+      return true;
+    } catch (e) {
+      emit('eq', { ok: false, error: String(e && e.message ? e.message : e) });
+      return false;
+    }
+  }
+  // Safety net: if audio goes through the EQ but comes out silent, tell the app (it reloads without EQ).
+  function eqWatch() {
+    clearInterval(eq.guard);
+    let silentFor = 0;
+    const buf = new Uint8Array(256);
+    eq.guard = setInterval(() => {
+      const v = eq.el;
+      if (!v || v.paused || v.muted || v.volume === 0 || !eq.analyser) return (silentFor = 0);
+      eq.analyser.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+      silentFor = peak <= 1 && v.currentTime > 3 ? silentFor + 1 : 0;
+      if (silentFor >= 8) {
+        clearInterval(eq.guard);
+        emit('eq', { ok: false, error: 'silent' });
+      }
+    }, 500);
+  }
+  function eqApply(cfg) {
+    eq.cfg = { ...eq.cfg, ...(cfg || {}) };
+    if (!eq.cfg.on && !eq.ctx) return 'off'; // never touch audio until the EQ is first switched on
+    if (!eqBuild()) return 'unavailable';
+    const t = eq.ctx.currentTime;
+    const on = !!eq.cfg.on;
+    eq.bands.forEach((b, i) => b.gain.setTargetAtTime(on ? Number(eq.cfg.gains[i]) || 0 : 0, t, 0.06)); // glide, no clicks
+    eq.pre.gain.setTargetAtTime(on ? dbToGain(Number(eq.cfg.pre) || 0) : 1, t, 0.06);
+    return 'ok';
+  }
+
+  const cmd = {
+    eq(cfg) {
+      return eqApply(cfg);
+    },
+    load(videoId, m, startAt = 0) {
+      const p = player();
+      if (!p) throw new Error('player not ready');
+      expected = videoId;
+      meta = m || null;
+      try {
+        p.unMute?.();
+      } catch {}
+      p.loadVideoById({ videoId, startSeconds: startAt || 0 });
+      setMediaSession();
+      return true;
+    },
+    cue(videoId, m, startAt = 0) {
+      const p = player();
+      if (!p) throw new Error('player not ready');
+      expected = videoId;
+      meta = m || null;
+      p.cueVideoById({ videoId, startSeconds: startAt || 0 });
+      setMediaSession();
+      return true;
+    },
+    play() {
+      player()?.playVideo();
+    },
+    pause() {
+      player()?.pauseVideo();
+    },
+    stop() {
+      expected = null;
+      player()?.stopVideo?.();
+    },
+    seek(t) {
+      player()?.seekTo(Math.max(0, t), true);
+    },
+    volume(v) {
+      const p = player();
+      if (!p) return;
+      p.setVolume(Math.max(0, Math.min(100, Math.round(v))));
+      if (v > 0) p.unMute?.();
+    },
+    mute(on) {
+      const p = player();
+      if (!p) return;
+      on ? p.mute() : p.unMute();
+    },
+    setLanguage(lang) {
+      hl = lang || '';
+    },
+    status() {
+      return snapshot();
+    },
+    loggedIn() {
+      return !!cfg('LOGGED_IN');
+    },
+  };
+
+  window.__tm = {
+    version: 4,
+    api,
+    cmd: (name, ...args) => {
+      const f = cmd[name];
+      if (!f) throw new Error('unknown command ' + name);
+      return f(...args);
+    },
+  };
+  hook();
+  return 'ok';
+})();

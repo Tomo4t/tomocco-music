@@ -1,0 +1,1220 @@
+// Tomocco Music — Electron main process.
+// Architecture:
+//   mainWin  : our Spotify-style UI (React, src/)
+//   ytmWin   : hidden music.youtube.com page that does the actual playback with the user's account
+//   miniWin  : floating mini player (always on top, can follow you across macOS Spaces / full-screen apps)
+//   loginWin : visible Google sign-in window (shares the ytm session)
+const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { createUpdater } = require('./updater.cjs');
+const discord = require('./discord.cjs');
+const macwin = require('./macwin.cjs');
+const APP_VERSION = process.env.TM_BUNDLE_VERSION || app.getVersion();
+
+const isMac = process.platform === 'darwin';
+const isWin = process.platform === 'win32';
+const DEV_URL = process.env.VITE_DEV_SERVER_URL;
+const YTM_URL = 'https://music.youtube.com/';
+const PARTITION = 'persist:ytm';
+const LOGIN_URL =
+  'https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&continue=' +
+  encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&next=' + encodeURIComponent(YTM_URL));
+
+app.setName('Tomocco Music');
+let updater = null;
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// Look like regular Chrome so Google sign-in and YouTube Music work normally.
+app.userAgentFallback = app.userAgentFallback
+  .replace(/\sElectron\/\S+/, '')
+  .replace(new RegExp(`\\s${app.getName().replace(/\s/g, '')}\\/\\S+`, 'i'), '')
+  .replace(/\stomocco-music\/\S+/i, '');
+
+let mainWin = null;
+let ytmWin = null;
+let miniWin = null;
+let loginWin = null;
+let ytmReady = null; // { promise, resolve }
+let lastPlayerState = null;
+
+// ---------------- settings ----------------
+const settingsPath = () => path.join(app.getPath('userData'), 'window-settings.json');
+const LYRICS_DEFAULT = { open: false, locked: true, fontSize: 34, textOpacity: 1, bgOpacity: 0.35, color: 'white', lines: 2, align: 'center', weight: 800, shadow: true, bounds: null, follow: true };
+let settings = { discord: { on: false, id: '', showPaused: false }, mini: { pin: 'all', onTop: true, locked: false, opacity: 1, fixed: true, boundsByDisplay: {}, lastDisplay: null, open: false }, lyrics: { ...LYRICS_DEFAULT }, main: null };
+function loadSettings() {
+  try {
+    settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) };
+    settings.mini = { pin: 'all', onTop: true, locked: false, opacity: 1, fixed: true, boundsByDisplay: {}, lastDisplay: null, open: false, ...(settings.mini || {}) };
+    settings.mini.onTop = true; // the mini player always floats above everything
+    settings.discord = { on: false, id: '', showPaused: false, ...(settings.discord || {}) };
+    settings.lyrics = { ...LYRICS_DEFAULT, ...(settings.lyrics || {}) };
+  } catch {}
+}
+let saveTimer = null;
+let quitting = false;
+function saveSettingsNow() {
+  try {
+    fs.writeFileSync(settingsPath(), JSON.stringify(settings, null, 2));
+  } catch {}
+}
+function saveSettings() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.writeFileSync(settingsPath(), JSON.stringify(settings, null, 2));
+    } catch {}
+  }, 300);
+}
+
+// ---------------- hidden YouTube Music player ----------------
+function newReady() {
+  let resolve;
+  const promise = new Promise((r) => (resolve = r));
+  ytmReady = { promise, resolve, done: false };
+}
+
+const injectSource = fs.readFileSync(path.join(__dirname, 'ytm-inject.js'), 'utf8');
+
+function createYtmWindow() {
+  hookLoginHeaders();
+  newReady();
+  ytmWin = new BrowserWindow({
+    show: false,
+    width: 1100,
+    height: 800,
+    title: 'YouTube Music (player)',
+    webPreferences: {
+      partition: PARTITION,
+      preload: path.join(__dirname, 'preload-ytm.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: false,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  });
+  ytmWin.webContents.setAudioMuted(false);
+  ytmWin.webContents.setUserAgent(FIREFOX_UA);
+  ytmWin.webContents.on('did-finish-load', async () => {
+    const url = ytmWin.webContents.getURL();
+    if (!url.startsWith('https://music.youtube.com')) {
+      // consent pages etc. -> show auth state to the UI
+      sendToMain('ytm:auth', { loggedIn: false, url });
+      return;
+    }
+    try {
+      await ytmWin.webContents.executeJavaScript(injectSource, true);
+      const loggedIn = await ytmWin.webContents.executeJavaScript('window.__tm.cmd("loggedIn")', true);
+      ytmReady.done = true;
+      ytmReady.resolve(true);
+      sendToMain('ytm:auth', { loggedIn, url });
+    } catch (e) {
+      sendToMain('ytm:auth', { loggedIn: false, error: String(e) });
+    }
+  });
+  ytmWin.webContents.on('render-process-gone', () => {
+    newReady();
+    setTimeout(() => ytmWin && !ytmWin.isDestroyed() && ytmWin.loadURL(YTM_URL), 1000);
+  });
+  ytmWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  ytmWin.on('closed', () => (ytmWin = null));
+  ytmWin.loadURL(YTM_URL);
+}
+
+async function ytmExec(code) {
+  if (!ytmWin || ytmWin.isDestroyed()) throw new Error('player window missing');
+  await Promise.race([ytmReady.promise, new Promise((_, rej) => setTimeout(() => rej(new Error('YouTube Music did not load')), 30000))]);
+  return ytmWin.webContents.executeJavaScript(code, true);
+}
+
+// Google refuses sign-in from Electron ("This browser or app may not be secure").
+// The sign-in window therefore presents itself as Firefox: Firefox UA, no Chromium client hints.
+const FIREFOX_UA = isMac
+  ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0'
+  : isWin
+    ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0'
+    : 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0';
+let loginHeadersHooked = false;
+/**
+ * One consistent browser identity for the whole YouTube Music session (sign-in AND playback).
+ * Google flags a session that signs in as one browser and is then used by another
+ * ("integrity" checks -> surprise sign-outs / "browser not secure").
+ */
+function hookLoginHeaders() {
+  if (loginHeadersHooked) return;
+  loginHeadersHooked = true;
+  const ses = session.fromPartition(PARTITION);
+  ses.setUserAgent(FIREFOX_UA, 'en-US,en;q=0.9');
+  ses.webRequest.onBeforeSendHeaders((details, cb) => {
+    const h = details.requestHeaders;
+    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
+    h['User-Agent'] = FIREFOX_UA;
+    cb({ requestHeaders: h });
+  });
+}
+
+function openLogin() {
+  if (loginWin && !loginWin.isDestroyed()) {
+    loginWin.focus();
+    return;
+  }
+  hookLoginHeaders();
+  loginWin = new BrowserWindow({
+    width: 480,
+    height: 720,
+    title: 'Sign in to YouTube Music',
+    parent: mainWin || undefined,
+    modal: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#ffffff',
+    webPreferences: {
+      partition: PARTITION,
+      preload: path.join(__dirname, 'preload-login.cjs'),
+      contextIsolation: false, // preload must run in the page world to hide Chromium-only APIs
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  loginWin.webContents.setUserAgent(FIREFOX_UA);
+  const done = (url) => {
+    if (url.startsWith('https://music.youtube.com')) {
+      loginWin?.close();
+      newReady();
+      ytmWin?.loadURL(YTM_URL);
+    }
+  };
+  loginWin.webContents.on('did-navigate', (_e, url) => done(url));
+  loginWin.webContents.on('did-redirect-navigation', (_e, url) => done(url));
+  loginWin.on('closed', () => (loginWin = null));
+  loginWin.loadURL(LOGIN_URL);
+}
+
+async function logout() {
+  const s = session.fromPartition(PARTITION);
+  await s.clearStorageData();
+  newReady();
+  ytmWin?.loadURL(YTM_URL);
+}
+
+// ---------------- main window ----------------
+function rendererURL(hash = '') {
+  if (DEV_URL) return DEV_URL + (hash ? '#' + hash : '');
+  return 'file://' + path.join(__dirname, '..', 'dist', 'index.html').replace(/\\/g, '/') + (hash ? '#' + hash : '');
+}
+
+function createMainWindow() {
+  const b = settings.main || { width: 1280, height: 820 };
+  mainWin = new BrowserWindow({
+    width: b.width || 1280,
+    height: b.height || 820,
+    x: b.x,
+    y: b.y,
+    minWidth: 900,
+    minHeight: 600,
+    backgroundColor: '#18181B',
+    title: 'Tomocco Music',
+    titleBarStyle: 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 22 } } : {}),
+    ...(!isMac ? { titleBarOverlay: { color: '#18181B', symbolColor: '#949498', height: 64 } } : {}),
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-app.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  if (b.maximized) mainWin.maximize();
+  mainWin.once('ready-to-show', () => mainWin.show());
+  mainWin.webContents.once('did-finish-load', () => updater?.markBootOk());
+  lockNavigation(mainWin);
+  const remember = () => {
+    if (!mainWin || mainWin.isDestroyed()) return;
+    settings.main = { ...mainWin.getNormalBounds(), maximized: mainWin.isMaximized() };
+    saveSettings();
+  };
+  mainWin.on('resize', remember);
+  for (const ev of ['show', 'restore', 'focus', 'enter-full-screen', 'leave-full-screen']) mainWin.on(ev, () => setTimeout(raiseFloaters, ev.includes('full') ? 400 : 60));
+  mainWin.on('move', remember);
+  mainWin.on('closed', () => {
+    mainWin = null;
+    if (!isMac) app.quit();
+  });
+  mainWin.on('close', () => {
+    if (isMac) return;
+    miniWin?.destroy();
+  });
+  mainWin.loadURL(rendererURL());
+}
+
+function lockNavigation(win) {
+  win.webContents.on('will-navigate', (e, url) => {
+    if (DEV_URL && url.startsWith(DEV_URL)) return;
+    e.preventDefault();
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+}
+
+function sendToMain(channel, data) {
+  if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(channel, data);
+}
+
+// ---------------- mini player ----------------
+// A floating, resizable NSPanel (macOS) / always-on-top window (Windows).
+// Pin modes on macOS:
+//   'all'  -> same spot on every Space and over full-screen apps
+//   'here' -> lives only on the Space (or full-screen app) it was pinned on
+const MINI_DEFAULT = { width: 380, height: 120 };
+const MINI_MIN = { width: 240, height: 84 };
+const MINI_MAX = { width: 1000, height: 1000 };
+let lastPlaylists = [];
+
+function displayForMini() {
+  const id = settings.mini.lastDisplay;
+  const all = screen.getAllDisplays();
+  return all.find((d) => String(d.id) === String(id)) || screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+}
+
+function savedBoundsFor(display) {
+  const s = settings.mini.boundsByDisplay[String(display.id)];
+  const wa = display.workArea;
+  const width = Math.min(MINI_MAX.width, Math.max(MINI_MIN.width, s?.width || MINI_DEFAULT.width));
+  const height = Math.min(MINI_MAX.height, Math.max(MINI_MIN.height, s?.height || MINI_DEFAULT.height));
+  const b = s && typeof s.x === 'number' ? { x: s.x, y: s.y, width, height } : { x: wa.x + wa.width - width - 24, y: wa.y + wa.height - height - 24, width, height };
+  return clampToDisplay(b, display);
+}
+
+function clampToDisplay(b, display) {
+  const wa = display.workArea;
+  const width = Math.min(b.width, wa.width);
+  const height = Math.min(b.height, wa.height);
+  const x = Math.min(Math.max(b.x, wa.x), wa.x + wa.width - width);
+  const y = Math.min(Math.max(b.y, wa.y), wa.y + wa.height - height);
+  return { x, y, width, height };
+}
+
+function applyMiniPin({ repinHere = false } = {}) {
+  if (!miniWin || miniWin.isDestroyed()) return;
+  const { pin, onTop } = settings.mini;
+  if (isMac && macwin.applyMode(miniWin, pin === 'all' ? 'follow' : 'pin', onTop !== false)) {
+    applyMiniLook();
+    sendMiniPrefs();
+    const repin = repinHere || (pin === 'here' && !pinnedSpace);
+    setTimeout(() => updateSticky({ repin }), pin === 'all' ? 150 : 350);
+    return;
+  }
+  if (isMac) {
+    const opts = { visibleOnFullScreen: true, skipTransformProcessType: true };
+    if (pin === 'all') {
+      miniWin.setVisibleOnAllWorkspaces(true, opts);
+    } else {
+      // Join the Space that's showing right now (also a full-screen app's Space),
+      // then stop following: the window stays put on that Space.
+      if (repinHere || !miniWin.isVisible()) miniWin.setVisibleOnAllWorkspaces(true, opts);
+      setTimeout(() => {
+        if (!miniWin || miniWin.isDestroyed()) return;
+        miniWin.setVisibleOnAllWorkspaces(false, opts);
+      }, 120);
+    }
+    // 'screen-saver' level is what lets it sit above full-screen apps
+    miniWin.setAlwaysOnTop(true, 'screen-saver', 1);
+  } else {
+    miniWin.setAlwaysOnTop(true, 'screen-saver', 1);
+  }
+  applyMiniLook();
+  sendMiniPrefs();
+}
+
+/** See-through + click-through ("locked") mode. */
+let badgeWin = null;
+function applyMiniLook() {
+  if (!miniWin || miniWin.isDestroyed()) return;
+  const op = Math.max(0.15, Math.min(1, Number(settings.mini.opacity) || 1));
+  miniWin.setOpacity(settings.mini.locked ? Math.min(op, 0.9) : op);
+  // locked: every click goes straight through to whatever is underneath.
+  // The unlock button lives in its own tiny always-clickable window (badgeWin).
+  miniWin.setIgnoreMouseEvents(!!settings.mini.locked);
+  syncBadge();
+}
+
+/** Follow mode + "fixed while swiping": move our floating windows into the above-all-Spaces layer. */
+// The lyrics (and their Edit button / toolbar) live wherever the mini player lives.
+const lyrFollow = () => settings.mini.pin !== 'here';
+let pinnedSpace = 0; // the Space the mini player is pinned to (mac)
+const lyrWins = () => [lyricsWin, lyrBadge, lyrEdit].filter((w) => w && !w.isDestroyed());
+
+/** Mini player: only touch its Space when its own mode changes (never on lyrics changes). */
+function updateSticky({ repin = false } = {}) {
+  if (!isMac) return;
+  const wins = [];
+  if (miniWin && !miniWin.isDestroyed()) wins.push(miniWin);
+  if (badgeWin && !badgeWin.isDestroyed()) wins.push(badgeWin);
+  if (settings.mini.pin === 'all') {
+    pinnedSpace = 0;
+    if (wins.length) {
+      macwin.setSticky(wins, settings.mini.fixed !== false);
+      // apply once more a moment later: the first pass can land before macOS settles the new behaviour
+      setTimeout(() => {
+        if (settings.mini.pin !== 'all') return;
+        const again = [miniWin, badgeWin].filter((w) => w && !w.isDestroyed());
+        if (again.length) macwin.setSticky(again, settings.mini.fixed !== false);
+      }, 450);
+    }
+  } else if (repin || !pinnedSpace) {
+    // pin to the Space showing right now
+    const r = wins.length ? macwin.setSticky(wins, false) : 0;
+    pinnedSpace = typeof r === 'number' ? r : macwin.activeSpace() || 0;
+  } else if (badgeWin && !badgeWin.isDestroyed()) {
+    macwin.setSticky([badgeWin], false, pinnedSpace); // keep the unlock button with the pinned mini
+  }
+  syncLyricsSpace();
+  setTimeout(buildMenu, 200);
+}
+
+/** Put the lyrics windows with the mini player: follow along, or pinned to the same Space. */
+function syncLyricsSpace(only) {
+  if (!isMac) return;
+  const wins = only ? [only].filter((w) => w && !w.isDestroyed()) : lyrWins();
+  if (!wins.length) return;
+  for (const w of wins) {
+    const lvl = w === lyricsWin ? 2 : w === lyrBadge ? 3 : 4;
+    if (!macwin.applyMode(w, lyrFollow() ? 'follow' : 'pin', true)) {
+      w.setVisibleOnAllWorkspaces(lyrFollow(), { visibleOnFullScreen: true, skipTransformProcessType: true });
+      w.setAlwaysOnTop(true, 'screen-saver', lvl);
+    }
+  }
+  if (lyrFollow()) macwin.setSticky(wins, settings.mini.fixed !== false);
+  else macwin.setSticky(wins, false, pinnedSpace || undefined);
+}
+
+function placeBadge() {
+  if (!badgeWin || badgeWin.isDestroyed() || !miniWin || miniWin.isDestroyed()) return;
+  const b = miniWin.getBounds();
+  badgeWin.setBounds({ x: b.x + b.width - 34, y: b.y + 6, width: 28, height: 28 });
+}
+
+function syncBadge() {
+  const need = miniWin && !miniWin.isDestroyed() && !!settings.mini.locked;
+  if (!need) {
+    if (badgeWin && !badgeWin.isDestroyed()) badgeWin.destroy();
+    badgeWin = null;
+    return;
+  }
+  if (!badgeWin || badgeWin.isDestroyed()) {
+    badgeWin = new BrowserWindow({
+      width: 28,
+      height: 28,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      show: false,
+      alwaysOnTop: true,
+      backgroundColor: '#00000000',
+      ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
+      webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true },
+    });
+    lockNavigation(badgeWin);
+    badgeWin.loadURL(rendererURL('badge'));
+    badgeWin.once('ready-to-show', () => {
+      if (!badgeWin || badgeWin.isDestroyed()) return;
+      placeBadge();
+      const mode = settings.mini.pin === 'all' ? 'follow' : 'pin';
+      if (!(isMac && macwin.applyMode(badgeWin, mode, true))) {
+        if (isMac) badgeWin.setVisibleOnAllWorkspaces(settings.mini.pin === 'all', { visibleOnFullScreen: true, skipTransformProcessType: true });
+        badgeWin.setAlwaysOnTop(true, 'screen-saver', 1);
+      }
+      badgeWin.showInactive();
+      setTimeout(updateSticky, 300);
+    });
+    badgeWin.on('closed', () => (badgeWin = null));
+  }
+  placeBadge();
+}
+
+function sendMiniPrefs() {
+  const displays = screen.getAllDisplays().map((d, i) => ({ id: String(d.id), label: d.label || `Display ${i + 1}`, primary: d.id === screen.getPrimaryDisplay().id }));
+  const open = !!(miniWin && !miniWin.isDestroyed());
+  const cur = open ? String(screen.getDisplayMatching(miniWin.getBounds()).id) : null;
+  const prefs = { native: isMac ? macwin.status().available : false, pin: settings.mini.pin, onTop: settings.mini.onTop, locked: !!settings.mini.locked, opacity: settings.mini.opacity ?? 1, displays, display: cur, isMac, open };
+  if (open) miniWin.webContents.send('mini:prefs', prefs);
+  sendToMain('mini:prefs', prefs);
+}
+
+function createMiniWindow() {
+  if (miniWin && !miniWin.isDestroyed()) {
+    miniWin.showInactive();
+    return;
+  }
+  const display = displayForMini();
+  const b = savedBoundsFor(display);
+  miniWin = new BrowserWindow({
+    ...b,
+    minWidth: MINI_MIN.width,
+    minHeight: MINI_MIN.height,
+    maxWidth: MINI_MAX.width,
+    maxHeight: MINI_MAX.height,
+    frame: false,
+    resizable: true,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: true,
+    show: false,
+    alwaysOnTop: true,
+    backgroundColor: '#1E1E21',
+    roundedCorners: true,
+    ...(isMac ? { type: 'panel', hiddenInMissionControl: true, acceptFirstMouse: true } : { thickFrame: true }),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-app.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+  lockNavigation(miniWin);
+  miniWin.loadURL(rendererURL('mini'));
+  miniWin.once('ready-to-show', () => {
+    applyMiniPin({ repinHere: true });
+    miniHoverWatch();
+    setTimeout(buildMenu, 500);
+    miniWin.showInactive();
+    if (lastPlayerState) miniWin.webContents.send('player:state', lastPlayerState);
+    sendMiniPrefs();
+    if (settings.lyrics.withMini) {
+      settings.lyrics.withMini = false;
+      setTimeout(() => toggleLyrics(true), 450); // after the mini has settled on this Space
+    }
+  });
+  let saveT = null;
+  const remember = () => {
+    clearTimeout(saveT);
+    saveT = setTimeout(() => {
+      if (!miniWin || miniWin.isDestroyed()) return;
+      const bounds = miniWin.getBounds();
+      const d = screen.getDisplayMatching(bounds);
+      settings.mini.boundsByDisplay[String(d.id)] = bounds;
+      settings.mini.lastDisplay = String(d.id);
+      saveSettings();
+      sendMiniPrefs();
+    }, 250);
+  };
+  miniWin.on('show', () => raiseFloaters());
+  miniWin.on('move', () => (placeBadge(), remember()));
+  miniWin.on('resize', () => (placeBadge(), remember()));
+  miniWin.on('closed', () => {
+    miniWin = null;
+    syncBadge();
+    pinnedSpace = 0; // next time it opens, it lands on the Space you're on
+    if (!quitting) {
+      settings.mini.open = false;
+      if (lyricsWin && !lyricsWin.isDestroyed()) {
+        settings.lyrics.withMini = true;
+        lyricsWin.close();
+      }
+    }
+    saveSettings();
+    sendMiniPrefs();
+  });
+  settings.mini.open = true;
+  saveSettings();
+}
+
+// Hover detection done here (not in the page): macOS doesn't send mouse moves to the page over
+// draggable areas or to unfocused windows, so the options bar would not appear there.
+let miniHoverTimer = null;
+let miniHoverState = false;
+let miniHoverOffAt = 0;
+function miniHoverWatch() {
+  clearInterval(miniHoverTimer);
+  miniHoverTimer = setInterval(() => {
+    if (!miniWin || miniWin.isDestroyed()) return clearInterval(miniHoverTimer);
+    const p = screen.getCursorScreenPoint();
+    const b = miniWin.getBounds();
+    const inside = !settings.mini.locked && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
+    if (inside) miniHoverOffAt = Date.now() + 450;
+    const want = inside || Date.now() < miniHoverOffAt;
+    if (want !== miniHoverState) {
+      miniHoverState = want;
+      miniWin.webContents.send('mini:hover', want);
+    }
+  }, 90);
+}
+
+function toggleMini(force) {
+  const open = miniWin && !miniWin.isDestroyed();
+  const want = typeof force === 'boolean' ? force : !open;
+  if (want && !open) createMiniWindow();
+  else if (!want && open) miniWin.close();
+}
+
+/** Global shortcut: bring the mini player to the Space / screen you're on right now. */
+function summonMini() {
+  if (!miniWin || miniWin.isDestroyed()) return createMiniWindow();
+  if (isMac && settings.mini.pin === 'here') applyMiniPin({ repinHere: true });
+  const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const curDisplay = screen.getDisplayMatching(miniWin.getBounds());
+  if (cursorDisplay.id !== curDisplay.id) moveMiniToDisplay(cursorDisplay.id);
+  miniWin.showInactive();
+  if (settings.mini.pin === 'here') setTimeout(() => syncLyricsSpace(), 500);
+  setTimeout(raiseFloaters, 80);
+}
+
+function moveMiniToDisplay(id) {
+  if (!miniWin) return;
+  const d = screen.getAllDisplays().find((x) => String(x.id) === String(id));
+  if (!d) return;
+  const cur = miniWin.getBounds();
+  const saved = savedBoundsFor(d);
+  miniWin.setBounds({ ...saved, width: cur.width, height: cur.height }, true);
+  settings.mini.lastDisplay = String(d.id);
+  saveSettings();
+  sendMiniPrefs();
+  if (lyricsWin && !lyricsWin.isDestroyed()) setTimeout(() => lyricsWin && !lyricsWin.isDestroyed() && lyricsWin.setBounds(lyricsBoundsHere(), true), 50);
+}
+
+function showMiniMenu() {
+  if (!miniWin) return;
+  const displays = screen.getAllDisplays();
+  const cur = screen.getDisplayMatching(miniWin.getBounds());
+  const tpl = [
+    ...(isMac
+      ? [
+          { label: 'Show on all Spaces & full-screen apps', type: 'radio', checked: settings.mini.pin === 'all', click: () => setMiniPref({ pin: 'all' }) },
+          { label: 'Pin to this Space / app only', type: 'radio', checked: settings.mini.pin === 'here', click: () => setMiniPref({ pin: 'here' }, { repinHere: true }) },
+          { label: 'Tip: ⌃⌥M brings it to the Space you’re on', enabled: false },
+          { type: 'separator' },
+        ]
+      : []),
+    { label: 'Lock (clicks pass through)   ⌃⌥L', type: 'checkbox', checked: !!settings.mini.locked, click: (i) => setMiniPref({ locked: i.checked }) },
+    {
+      label: 'See-through',
+      submenu: [1, 0.85, 0.7, 0.55, 0.4, 0.25].map((v) => ({ label: v === 1 ? 'Solid' : `${Math.round(v * 100)}%`, type: 'radio', checked: Math.abs((settings.mini.opacity ?? 1) - v) < 0.01, click: () => setMiniPref({ opacity: v }) })),
+    },
+    ...(displays.length > 1
+      ? [
+          {
+            label: 'Move to display',
+            submenu: displays.map((d, i) => ({
+              label: (d.label || `Display ${i + 1}`) + (d.id === screen.getPrimaryDisplay().id ? ' (main)' : ''),
+              type: 'radio',
+              checked: d.id === cur.id,
+              click: () => moveMiniToDisplay(d.id),
+            })),
+          },
+        ]
+      : []),
+    {
+      label: 'Size',
+      submenu: [
+        ['Small bar', 340, 96],
+        ['Bar', 420, 120],
+        ['Square', 300, 300],
+        ['Big', 380, 520],
+      ].map(([label, w, h]) => ({ label, click: () => miniWin && miniWin.setBounds(clampToDisplay({ ...miniWin.getBounds(), width: w, height: h }, cur), true) })),
+    },
+    {
+      label: 'Reset position',
+      click: () => {
+        delete settings.mini.boundsByDisplay[String(cur.id)];
+        miniWin.setBounds(savedBoundsFor(cur), true);
+        saveSettings();
+      },
+    },
+    { type: 'separator' },
+    { label: 'Open Tomocco Music', click: () => showMain() },
+    { label: 'Close mini player', click: () => toggleMini(false) },
+  ];
+  Menu.buildFromTemplate(tpl).popup({ window: miniWin });
+}
+
+function showAddMenu(win) {
+  const s = lastPlayerState || {};
+  const items = [];
+  if (s.contextPlaylist && s.smart) items.push({ label: `Add to “${s.contextPlaylist.title}”`, click: () => sendToMain('mini:cmd', { cmd: 'addTo', arg: s.contextPlaylist.id }) });
+  items.push({ label: s.liked ? 'Remove from Liked Music' : 'Save to Liked Music', click: () => sendToMain('mini:cmd', { cmd: 'like' }) });
+  items.push({ type: 'separator' });
+  items.push({ label: 'Add to playlist', enabled: false });
+  for (const p of lastPlaylists.slice(0, 40)) items.push({ label: p.title, click: () => sendToMain('mini:cmd', { cmd: 'addTo', arg: p.id }) });
+  items.push({ type: 'separator' });
+  items.push({ label: 'New playlist…', click: () => (showMain(), sendToMain('mini:cmd', { cmd: 'newPlaylist' })) });
+  Menu.buildFromTemplate(items).popup({ window: win });
+}
+
+function setMiniPref(p, opts) {
+  settings.mini = { ...settings.mini, ...p };
+  saveSettings();
+  applyMiniPin(opts);
+  setTimeout(buildMenu, 400);
+}
+
+/** Keep every floating window (mini, its unlock button, lyrics + their tools) above everything. */
+function raiseFloaters() {
+  const list = [
+    [miniWin, 1],
+    [badgeWin, 2],
+    [lyricsWin, 2],
+    [lyrBadge, 3],
+    [lyrEdit, 4],
+  ];
+  for (const [w, rel] of list) {
+    if (!w || w.isDestroyed() || !w.isVisible()) continue;
+    if (isMac && !macwin.status().disabled && macwin.status().available) macwin.keepOnTop(w);
+    else {
+      if (!w.isAlwaysOnTop()) w.setAlwaysOnTop(true, 'screen-saver', rel);
+      w.moveTop();
+    }
+  }
+}
+let floatTimer = null;
+function startFloatWatch() {
+  clearInterval(floatTimer);
+  floatTimer = setInterval(raiseFloaters, 2000);
+  const soon = () => setTimeout(raiseFloaters, 60);
+  app.on('browser-window-focus', soon);
+  app.on('browser-window-blur', soon);
+  app.on('activate', soon);
+  screen.on('display-added', soon);
+  screen.on('display-removed', soon);
+  screen.on('display-metrics-changed', soon);
+}
+
+function showMain() {
+  if (!mainWin || mainWin.isDestroyed()) createMainWindow();
+  else {
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show();
+    mainWin.focus();
+  }
+}
+
+// ---------------- desktop lyrics overlay ----------------
+let lyricsWin = null;
+
+function lyricsDisplay() {
+  if (miniWin && !miniWin.isDestroyed()) return screen.getDisplayMatching(miniWin.getBounds());
+  return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+}
+/** Saved spot if it's on the same screen as the mini player, else the default spot on that screen. */
+function lyricsBoundsHere() {
+  const d = lyricsDisplay();
+  const b = settings.lyrics.bounds;
+  if (b) {
+    const wa = d.workArea;
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    if (cx >= wa.x && cx <= wa.x + wa.width && cy >= wa.y && cy <= wa.y + wa.height) return b;
+    // same relative spot on this screen
+    const src = screen.getDisplayMatching(b).workArea;
+    const rx = (b.x - src.x) / Math.max(1, src.width);
+    const ry = (b.y - src.y) / Math.max(1, src.height);
+    const width = Math.min(b.width, wa.width - 20);
+    const height = Math.min(b.height, wa.height - 20);
+    return { x: Math.round(wa.x + rx * wa.width), y: Math.round(wa.y + ry * wa.height), width, height };
+  }
+  return lyricsDefaultBounds(d);
+}
+function lyricsDefaultBounds(display) {
+  const d = (display || lyricsDisplay()).workArea;
+  const width = Math.min(1000, Math.round(d.width * 0.62));
+  const height = 170;
+  return { x: d.x + Math.round((d.width - width) / 2), y: d.y + d.height - height - 40, width, height };
+}
+
+let lastLyrState = '';
+let lyrOthersTimer = null;
+function sendLyricsPrefs({ styleOnly = false } = {}) {
+  const prefs = { ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac };
+  if (lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.webContents.send('lyrics:prefs', prefs);
+  if (lyrEdit && !lyrEdit.isDestroyed() && !styleOnly) lyrEdit.webContents.send('lyrics:prefs', prefs); // editor already knows what it just set
+  const state = prefs.open + '|' + !!prefs.locked;
+  const toOthers = () => {
+    if (miniWin && !miniWin.isDestroyed()) miniWin.webContents.send('lyrics:prefs', prefs);
+    sendToMain('lyrics:prefs', prefs);
+  };
+  clearTimeout(lyrOthersTimer);
+  if (state !== lastLyrState) {
+    lastLyrState = state;
+    toOthers(); // on/off and editing changes: right away
+  } else lyrOthersTimer = setTimeout(toOthers, 400); // look changes: once, after you stop dragging
+}
+
+function applyLyricsLook() {
+  if (!lyricsWin || lyricsWin.isDestroyed()) return;
+  const L = settings.lyrics;
+  syncLyricsEditor();
+  lyricsWin.setIgnoreMouseEvents(!!L.locked);
+  lyricsWin.setResizable(!L.locked);
+  lyricsWin.setMovable(!L.locked);
+  if (isMac) setTimeout(() => syncLyricsSpace(lyricsWin), 120);
+  else lyricsWin.setAlwaysOnTop(true, 'screen-saver', 2);
+  sendLyricsPrefs();
+}
+
+function createLyricsWindow() {
+  if (lyricsWin && !lyricsWin.isDestroyed()) return lyricsWin.showInactive();
+  const b = lyricsBoundsHere();
+  settings.lyrics.locked = true;
+  lyricsWin = new BrowserWindow({
+    ...b,
+    minWidth: 260,
+    minHeight: 60,
+    frame: false,
+    transparent: true,
+    resizable: isMac,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    focusable: true,
+    alwaysOnTop: true,
+    backgroundColor: '#00000000',
+    ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
+  });
+  lockNavigation(lyricsWin);
+  lyricsWin.loadURL(rendererURL('lyrics'));
+  lyricsWin.once('ready-to-show', () => {
+    applyLyricsLook();
+    lyricsWin.showInactive();
+    if (lastPlayerState) lyricsWin.webContents.send('player:state', lastPlayerState);
+  });
+  const remember = () => {
+    if (!lyricsWin || lyricsWin.isDestroyed()) return;
+    settings.lyrics.bounds = lyricsWin.getBounds();
+    saveSettings();
+  };
+  lyricsWin.on('moved', () => (remember(), placeLyrBadge(), placeLyricsEditor()));
+  lyricsWin.on('resized', () => (remember(), placeLyrBadge(), placeLyricsEditor()));
+  let placeT = null;
+  const placeSoon = () => {
+    if (placeT) return;
+    placeT = setTimeout(() => ((placeT = null), placeLyricsEditor()), 16);
+  };
+  lyricsWin.on('move', placeSoon);
+  lyricsWin.on('resize', placeSoon);
+  lyricsWin.on('closed', () => {
+    lyricsWin = null;
+    syncLyricsEditor();
+    clearInterval(lyrHoverTimer);
+    hideLyrBadge(true);
+    if (!quitting) settings.lyrics.open = false;
+    saveSettings();
+    sendLyricsPrefs();
+    setTimeout(buildMenu, 100);
+  });
+  settings.lyrics.open = true;
+  saveSettings();
+  setTimeout(buildMenu, 300);
+}
+
+// While the lyrics are locked (click-through), watch the pointer: hovering them shows a
+// small "customize" button in their corner (its own clickable window).
+let lyrBadge = null;
+let lyrHoverTimer = null;
+let lyrHideAt = 0;
+function lyricsHoverWatch() {
+  clearInterval(lyrHoverTimer);
+  lyrHoverTimer = setInterval(() => {
+    const open = lyricsWin && !lyricsWin.isDestroyed();
+    if (!open || !settings.lyrics.locked) return hideLyrBadge(true);
+    const p = screen.getCursorScreenPoint();
+    const b = lyricsWin.getBounds();
+    const inside = p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
+    if (inside) {
+      lyrHideAt = Date.now() + 1400;
+      showLyrBadge();
+    } else if (Date.now() > lyrHideAt) hideLyrBadge();
+  }, 160);
+}
+function placeLyrBadge() {
+  if (!lyrBadge || lyrBadge.isDestroyed() || !lyricsWin || lyricsWin.isDestroyed()) return;
+  const b = lyricsWin.getBounds();
+  lyrBadge.setBounds({ x: b.x + b.width - 84, y: b.y + 6, width: 78, height: 32 });
+}
+function showLyrBadge() {
+  if (lyrBadge && !lyrBadge.isDestroyed()) {
+    placeLyrBadge();
+    if (!lyrBadge.isVisible()) lyrBadge.showInactive();
+    return;
+  }
+  lyrBadge = new BrowserWindow({
+    width: 78,
+    height: 32,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    alwaysOnTop: true,
+    backgroundColor: '#00000000',
+    ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true },
+  });
+  lockNavigation(lyrBadge);
+  lyrBadge.loadURL(rendererURL('lbadge'));
+  lyrBadge.once('ready-to-show', () => {
+    if (!lyrBadge || lyrBadge.isDestroyed()) return;
+    placeLyrBadge();
+    if (isMac) syncLyricsSpace(lyrBadge);
+    else lyrBadge.setAlwaysOnTop(true, 'screen-saver', 3);
+    lyrBadge.showInactive();
+  });
+  lyrBadge.on('closed', () => (lyrBadge = null));
+}
+function hideLyrBadge(destroy) {
+  if (!lyrBadge || lyrBadge.isDestroyed()) return;
+  if (destroy) lyrBadge.destroy();
+  else if (lyrBadge.isVisible()) lyrBadge.hide();
+}
+
+// Editor toolbar: its own small window next to the lyrics, so the lyrics area shows its true size.
+let lyrEdit = null;
+let EDIT_W = 640;
+let EDIT_H = 84;
+function placeLyricsEditor() {
+  if (!lyrEdit || lyrEdit.isDestroyed() || !lyricsWin || lyricsWin.isDestroyed()) return;
+  const b = lyricsWin.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  const w = Math.min(EDIT_W, wa.width - 16);
+  let x = Math.round(b.x + b.width / 2 - w / 2);
+  x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - w - 8));
+  let y = b.y - EDIT_H - 10;
+  if (y < wa.y + 4) y = b.y + b.height + 10;
+  if (y + EDIT_H > wa.y + wa.height) y = Math.max(wa.y + 4, b.y + 10);
+  lyrEdit.setBounds({ x, y, width: w, height: EDIT_H });
+}
+function syncLyricsEditor() {
+  const need = lyricsWin && !lyricsWin.isDestroyed() && !settings.lyrics.locked;
+  if (!need) {
+    if (lyrEdit && !lyrEdit.isDestroyed()) lyrEdit.destroy();
+    lyrEdit = null;
+    return;
+  }
+  if (lyrEdit && !lyrEdit.isDestroyed()) return placeLyricsEditor();
+  lyrEdit = new BrowserWindow({
+    width: EDIT_W,
+    height: EDIT_H,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    alwaysOnTop: true,
+    backgroundColor: '#00000000',
+    ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true },
+  });
+  lockNavigation(lyrEdit);
+  lyrEdit.loadURL(rendererURL('lyrics-edit'));
+  lyrEdit.once('ready-to-show', () => {
+    if (!lyrEdit || lyrEdit.isDestroyed()) return;
+    placeLyricsEditor();
+    if (isMac) syncLyricsSpace(lyrEdit);
+    else lyrEdit.setAlwaysOnTop(true, 'screen-saver', 4);
+    setTimeout(() => lyrEdit && !lyrEdit.isDestroyed() && !lyrEdit.isVisible() && lyrEdit.showInactive(), 400);
+    lyrEdit.webContents.send('lyrics:prefs', { ...settings.lyrics, open: true, isMac });
+  });
+  lyrEdit.on('closed', () => (lyrEdit = null));
+}
+
+function toggleLyrics(force) {
+  const open = lyricsWin && !lyricsWin.isDestroyed();
+  const want = typeof force === 'boolean' ? force : !open;
+  if (want && !open && (!miniWin || miniWin.isDestroyed())) {
+    // the lyrics live with the mini player: open it, the lyrics come up right after
+    settings.lyrics.withMini = true;
+    createMiniWindow();
+    return sendLyricsPrefs();
+  }
+  if (!want) settings.lyrics.withMini = false;
+  if (want && !open) createLyricsWindow();
+  else if (!want && open) lyricsWin.close();
+  sendLyricsPrefs();
+}
+
+function setLyricsPref(p) {
+  const L = settings.lyrics;
+  const clean = {};
+  const num = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v)));
+  if (typeof p.locked === 'boolean') clean.locked = p.locked;
+  if (typeof p.follow === 'boolean') clean.follow = p.follow;
+  if (typeof p.shadow === 'boolean') clean.shadow = p.shadow;
+  if (p.fontSize != null) clean.fontSize = num(p.fontSize, 14, 96);
+  if (p.textOpacity != null) clean.textOpacity = num(p.textOpacity, 0.2, 1);
+  if (p.bgOpacity != null) clean.bgOpacity = num(p.bgOpacity, 0, 0.9);
+  if (p.lines != null) clean.lines = num(p.lines, 1, 3);
+  if (p.weight != null) clean.weight = num(p.weight, 300, 900);
+  const okColor = (c) => ['white', 'accent', 'yellow', 'cyan', 'pink', 'mint', 'lilac'].includes(c) || /^#[0-9a-f]{6}$/i.test(c || '');
+  if (okColor(p.color)) clean.color = p.color;
+  if (p.hl === 'same' || okColor(p.hl)) clean.hl = p.hl;
+  if (['dark', 'light', 'accent'].includes(p.bgColor)) clean.bgColor = p.bgColor;
+  if (['system', 'rounded', 'serif', 'mono'].includes(p.font)) clean.font = p.font;
+  if (['smooth', 'calm', 'off'].includes(p.motion)) clean.motion = p.motion;
+  if (typeof p.karaoke === 'boolean') clean.karaoke = p.karaoke;
+  if (typeof p.glow === 'boolean') clean.glow = p.glow;
+  if (p.lineGap != null) clean.lineGap = num(p.lineGap, 0, 24);
+  if (['center', 'left', 'right'].includes(p.align)) clean.align = p.align;
+  const winChange = ('locked' in clean && clean.locked !== L.locked) || ('follow' in clean && clean.follow !== L.follow);
+  settings.lyrics = { ...L, ...clean };
+  saveSettings();
+  if (winChange) applyLyricsLook();
+  else sendLyricsPrefs({ styleOnly: true });
+  if (p.reset && lyricsWin && !lyricsWin.isDestroyed()) {
+    settings.lyrics.bounds = null;
+    lyricsWin.setBounds(lyricsDefaultBounds(), true);
+  }
+}
+
+// ---------------- IPC ----------------
+const ALLOWED_ENDPOINT = /^[a-z_/]+(\?[\w=&%.-]*)?$/i;
+
+ipcMain.handle('ytm:api', async (_e, endpoint, body) => {
+  if (typeof endpoint !== 'string' || !ALLOWED_ENDPOINT.test(endpoint)) throw new Error('bad endpoint');
+  return ytmExec(`window.__tm.api(${JSON.stringify(endpoint)}, ${JSON.stringify(body || {})})`);
+});
+function applyDiscord() {
+  discord.configure({ on: settings.discord.on, id: settings.discord.id, onStatus: (st) => sendToMain('discord:status', st) });
+  if (lastPlayerState) setTimeout(() => discord.update(lastPlayerState, { showPaused: !!settings.discord.showPaused }), 300);
+}
+ipcMain.handle('discord:get', () => ({ ...settings.discord, status: discord.getStatus() }));
+ipcMain.handle('discord:set', (_e, p) => {
+  const d = settings.discord;
+  if (p && typeof p.on === 'boolean') d.on = p.on;
+  if (p && typeof p.showPaused === 'boolean') d.showPaused = p.showPaused;
+  if (p && typeof p.id === 'string') d.id = p.id.replace(/\D/g, '').slice(0, 24);
+  saveSettings();
+  applyDiscord();
+  return { ...d, status: discord.getStatus() };
+});
+
+ipcMain.handle('ytm:cmd', async (_e, name, ...args) => {
+  if (typeof name !== 'string' || !/^[a-zA-Z]+$/.test(name)) throw new Error('bad command');
+  return ytmExec(`window.__tm.cmd(${JSON.stringify(name)}, ...${JSON.stringify(args)})`);
+});
+ipcMain.handle('ytm:auth-state', async () => {
+  if (!ytmReady?.done) return { loggedIn: null };
+  try {
+    return { loggedIn: await ytmExec('window.__tm.cmd("loggedIn")') };
+  } catch {
+    return { loggedIn: false };
+  }
+});
+ipcMain.handle('auth:login', () => openLogin());
+ipcMain.handle('auth:logout', () => logout());
+ipcMain.handle('ytm:reload', () => {
+  newReady();
+  ytmWin?.loadURL(YTM_URL);
+});
+ipcMain.handle('ytm:show-debug', () => {
+  if (!ytmWin) return;
+  ytmWin.isVisible() ? ytmWin.hide() : ytmWin.show();
+});
+
+// events from the hidden YTM page
+const YTM_EVENTS = new Set(['status', 'ended', 'error', 'ready', 'remote']);
+ipcMain.on('ytm:event', (e, type, data) => {
+  if (!ytmWin || e.sender !== ytmWin.webContents) return;
+  if (!YTM_EVENTS.has(type)) return;
+  sendToMain('ytm:event', { type, data });
+});
+
+// main window -> mini window: what's playing
+ipcMain.on('player:state', (e, state) => {
+  if (!mainWin || e.sender !== mainWin.webContents) return;
+  lastPlayerState = state;
+  discord.update(state, { showPaused: !!settings.discord.showPaused });
+  if (Array.isArray(state?.playlists)) lastPlaylists = state.playlists;
+  if (miniWin && !miniWin.isDestroyed()) miniWin.webContents.send('player:state', state);
+  if (lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.webContents.send('player:state', state);
+});
+// mini -> main: control commands
+ipcMain.on('mini:cmd', (e, cmd, arg) => {
+  if (!miniWin || e.sender !== miniWin.webContents) return;
+  if (cmd === 'open-main') return showMain();
+  if (cmd === 'menu') return showMiniMenu();
+  if (cmd === 'add-menu') return showAddMenu(miniWin);
+  if (cmd === 'lyrics') return toggleLyrics();
+  if (cmd === 'close') return toggleMini(false);
+  sendToMain('mini:cmd', { cmd, arg });
+});
+ipcMain.handle('mini:toggle', (_e, force) => toggleMini(force));
+ipcMain.handle('lyrics:toggle', (_e, force) => toggleLyrics(force));
+ipcMain.handle('lyrics:set', (_e, p) => setLyricsPref(p || {}));
+ipcMain.handle('lyrics:prefs', () => ({ ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac }));
+ipcMain.on('lbadge:click', (e) => {
+  if (!lyrBadge || e.sender !== lyrBadge.webContents) return;
+  hideLyrBadge(true);
+  setLyricsPref({ locked: false });
+});
+ipcMain.on('lyrics:editsize', (e, w, h) => {
+  if (!lyrEdit || lyrEdit.isDestroyed() || e.sender !== lyrEdit.webContents) return;
+  const nw = Math.max(200, Math.min(1400, Math.ceil(Number(w) || 0) + 16));
+  const nh = Math.max(40, Math.min(300, Math.ceil(Number(h) || 0) + 16));
+  if (nw !== EDIT_W || nh !== EDIT_H) {
+    EDIT_W = nw;
+    EDIT_H = nh;
+    placeLyricsEditor();
+  }
+  if (!lyrEdit.isVisible()) lyrEdit.showInactive();
+});
+ipcMain.on('lyrics:cmd', (e, cmd) => {
+  const fromLyr = lyricsWin && e.sender === lyricsWin.webContents;
+  const fromEdit = lyrEdit && !lyrEdit.isDestroyed() && e.sender === lyrEdit.webContents;
+  if (!fromLyr && !fromEdit) return;
+  if (cmd === 'lock') setLyricsPref({ locked: true });
+  if (cmd === 'close') toggleLyrics(false);
+});
+ipcMain.on('badge:unlock', (e) => {
+  if (!badgeWin || e.sender !== badgeWin.webContents) return;
+  setMiniPref({ locked: false });
+});
+ipcMain.handle('mini:set', (_e, p) => {
+  const clean = {};
+  if (p && (p.pin === 'all' || p.pin === 'here')) clean.pin = p.pin;
+  if (p && typeof p.locked === 'boolean') clean.locked = p.locked;
+  if (p && typeof p.opacity === 'number') clean.opacity = Math.max(0.15, Math.min(1, p.opacity));
+  setMiniPref(clean, { repinHere: clean.pin === 'here' });
+  if (p?.display) moveMiniToDisplay(p.display);
+});
+ipcMain.handle('mini:prefs', () => {
+  sendMiniPrefs();
+  return { pin: settings.mini.pin, onTop: settings.mini.onTop, open: !!(miniWin && !miniWin.isDestroyed()), isMac };
+});
+ipcMain.handle('app:info', () => ({ platform: process.platform, version: APP_VERSION, shell: app.getVersion(), update: updater?.get() }));
+ipcMain.handle('update:check', () => updater?.check({ manual: true }));
+ipcMain.handle('update:restart', () => updater?.restart());
+ipcMain.handle('app:open-external', (_e, url) => {
+  if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
+});
+
+// ---------------- app menu ----------------
+function buildMenu() {
+  const tpl = [
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Mini Player', accelerator: 'CmdOrCtrl+Shift+M', click: () => toggleMini() },
+        { label: 'Show Mini Player Here (from anywhere)', accelerator: 'Control+Alt+M', registerAccelerator: false, click: () => summonMini() },
+        { label: 'Desktop Lyrics', type: 'checkbox', checked: !!(lyricsWin && !lyricsWin.isDestroyed()), accelerator: 'CmdOrCtrl+Shift+L', click: () => toggleLyrics() },
+        { label: 'Desktop Lyrics: Move / resize', enabled: !!(lyricsWin && !lyricsWin.isDestroyed()), click: () => setLyricsPref({ locked: false }) },
+        ...(isMac
+          ? [
+              (() => {
+                const st = macwin.status();
+                const label = st.available
+                  ? `Mini player engine: native (behavior ${st.behavior ?? '-'}${st.sticky ? ', fixed layer on' : ''}${st.stickyBlocked ? ', fixed layer off after a crash' : ''}${st.error ? ' — ' + st.error : ''})`
+                  : `Mini player engine: basic — ${st.error || 'unavailable'}`;
+                return { label, enabled: false };
+              })(),
+              { label: 'Mini player: Pin to this Space', type: 'radio', checked: settings.mini.pin === 'here', click: () => setMiniPref({ pin: 'here' }, { repinHere: true }) },
+              { label: 'Mini player: Follow me everywhere', type: 'radio', checked: settings.mini.pin === 'all', click: () => setMiniPref({ pin: 'all' }) },
+              {
+                label: 'Mini player: Stay fixed while swiping (experimental)',
+                type: 'checkbox',
+                checked: settings.mini.fixed !== false,
+                click: (i) => {
+                  settings.mini.fixed = i.checked;
+                  saveSettings();
+                  updateSticky();
+                },
+              },
+              { label: 'Mini player: Lock (click-through)', type: 'checkbox', checked: !!settings.mini.locked, click: (i) => setMiniPref({ locked: i.checked }) },
+              { label: 'Retry native mini player engine', click: () => (macwin.reset(), applyMiniPin({ repinHere: true }), buildMenu()) },
+            ]
+          : []),
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { label: 'Show hidden YouTube Music window', click: () => ytmWin && (ytmWin.isVisible() ? ytmWin.hide() : ytmWin.show()) },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Playback',
+      submenu: [
+        { label: 'Play / Pause', click: () => sendToMain('mini:cmd', { cmd: 'toggle' }) },
+        { label: 'Next', click: () => sendToMain('mini:cmd', { cmd: 'next' }) },
+        { label: 'Previous', click: () => sendToMain('mini:cmd', { cmd: 'prev' }) },
+      ],
+    },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
+}
+
+// ---------------- boot ----------------
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+app.on('second-instance', () => showMain());
+
+app.whenReady().then(() => {
+  startFloatWatch();
+  setTimeout(applyDiscord, 2500);
+  nativeTheme.themeSource = 'dark';
+  loadSettings();
+  // Let our UI read pixels of cover art (for the Spotify-style colour gradients).
+  session.defaultSession.webRequest.onHeadersReceived(
+    { urls: ['https://*.googleusercontent.com/*', 'https://*.ggpht.com/*', 'https://i.ytimg.com/*', 'https://*.ytimg.com/*'] },
+    (details, cb) => {
+      const h = details.responseHeaders || {};
+      for (const k of Object.keys(h)) if (k.toLowerCase() === 'access-control-allow-origin') delete h[k];
+      h['Access-Control-Allow-Origin'] = ['*'];
+      cb({ responseHeaders: h });
+    },
+  );
+  buildMenu();
+  updater = createUpdater({ currentVersion: APP_VERSION, onState: (st) => sendToMain('update:state', st) });
+  setTimeout(() => updater.check(), 8000);
+  setInterval(() => updater.check(), 3 * 60 * 60 * 1000);
+  createYtmWindow();
+  createMainWindow();
+  if (settings.mini.open) setTimeout(() => toggleMini(true), 1500);
+  if (settings.lyrics.open) setTimeout(() => toggleLyrics(true), 1800);
+  screen.on('display-removed', () => miniWin && moveMiniToDisplay(screen.getPrimaryDisplay().id));
+  // Bring the mini player to whatever Space / screen you're on (works from any app).
+  try {
+    globalShortcut.register('Control+Alt+M', summonMini);
+    globalShortcut.register('Control+Alt+K', () => {
+      if (!lyricsWin || lyricsWin.isDestroyed()) return toggleLyrics(true);
+      setLyricsPref({ locked: !settings.lyrics.locked });
+    });
+    globalShortcut.register('Control+Alt+L', () => {
+      if (!miniWin || miniWin.isDestroyed()) return;
+      setMiniPref({ locked: !settings.mini.locked });
+    });
+  } catch {}
+
+  app.on('activate', () => showMain());
+});
+
+app.on('window-all-closed', () => {
+  if (!isMac) app.quit();
+});
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('before-quit', () => {
+  quitting = true;
+  saveSettingsNow();
+  try {
+    ytmWin?.destroy();
+  } catch {}
+});

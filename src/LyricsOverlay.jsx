@@ -1,0 +1,584 @@
+// Floating desktop lyrics. Click-through while locked; unlock to move / resize it.
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { buildTimeline, entryAt, getNowShowing, getOffset, makeClock, nextChange, onNowShowing, onOffsets, setNowShowing, setOffset } from './lib/lyricsync.js';
+import * as Icon from './components/Icons.jsx';
+import { bridge } from './lib/api.js';
+import { useSlidePill } from './lib/slide.js';
+import { ColorPicker } from './components/ColorPicker.jsx';
+import { getLyrics } from './lib/lyrics.js';
+
+const COLORS = { white: '#ECECF0', yellow: '#F5D76E', cyan: '#7FD8F5', pink: '#F59AC8', mint: '#8BE3B5', lilac: '#B9A6F5' };
+const FONTS = {
+  system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif',
+  rounded: 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", -apple-system, sans-serif',
+  serif: 'ui-serif, "New York", Georgia, "Times New Roman", serif',
+  mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+};
+export const colorOf = (c, fallback = COLORS.white) => (c === 'accent' ? 'var(--accent)' : /^#[0-9a-f]{6}$/i.test(c || '') ? c : COLORS[c] || fallback);
+
+// Example lyrics shown while you're editing and nothing real is playing.
+const DEMO_LINES = [
+  { t: 0.6, text: 'This is how your lyrics will look' },
+  { t: 3.6, text: 'Words light up as they are sung' },
+  { t: 6.6, text: '' },
+  { t: 10.2, text: 'Change the size, colour and glow' },
+  { t: 13.2, text: 'and watch it update right here ✨' },
+];
+const DEMO_LEN = 16.5;
+
+export default function LyricsOverlay() {
+  const [s, setS] = useState(null);
+  const [prefs, setPrefs] = useState({ fontSize: 34, textOpacity: 1, bgOpacity: 0.35, lines: 2, align: 'center', weight: 800, shadow: true, color: 'white', locked: true });
+  const [lyr, setLyr] = useState(null);
+  const [idx, setIdx] = useState(-1);
+  const [epoch, setEpoch] = useState(0);
+  const clock = useRef(makeClock());
+  const trackId = s?.track?.videoId;
+  const [off, setOff] = useState(0);
+
+  useEffect(() => {
+    const off1 = bridge.onPlayerState((st) => {
+      const jump = clock.current.update(st);
+      setS(st);
+      if (jump > 0.8) setEpoch((e) => e + 1); // seek: restart the current line's animation in place
+    });
+    const off2 = bridge.onLyricsPrefs((p) => setPrefs((x) => ({ ...x, ...p })));
+    bridge.lyricsPrefs().then((p) => p && setPrefs((x) => ({ ...x, ...p })));
+    return () => {
+      off1();
+      off2();
+    };
+  }, []);
+
+  useEffect(() => {
+    setOff(getOffset(trackId));
+    setNowShowing(s?.track || null);
+    return onOffsets(() => {
+      setOff(getOffset(trackId));
+      setEpoch((e) => e + 1);
+    });
+  }, [trackId]);
+
+  useEffect(() => {
+    if (!s?.track) return setLyr(null);
+    let live = true;
+    setLyr({ loading: true });
+    getLyrics({ ...s.track, durationSec: Math.round(s.duration || 0) })
+      .then((l) => live && setLyr(l || { none: true }))
+      .catch(() => live && setLyr({ none: true }));
+    return () => {
+      live = false;
+    };
+  }, [trackId]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--accent', s?.accent || '#D9553F');
+  }, [s?.accent]);
+
+  const editing = !prefs.locked;
+  const realTl = useMemo(() => buildTimeline(lyr?.synced, s?.duration || 0), [lyr, s?.duration > 0]);
+  const demo = editing && !realTl.length;
+  const tl = useMemo(() => (demo ? buildTimeline(DEMO_LINES, DEMO_LEN) : realTl), [demo, realTl]);
+  const demoStart = useRef(Date.now());
+  const running = demo || clock.current.running;
+  const now = () => (demo ? ((Date.now() - demoStart.current) / 1000) % DEMO_LEN : clock.current.now() + off);
+
+  // Re-render only when the entry changes: sleep until the next line / break is due.
+  useEffect(() => {
+    if (!tl.length) return setIdx(-1);
+    let timer;
+    const tick = () => {
+      const t = now();
+      const i = entryAt(tl, t);
+      setIdx(i);
+      if (!running) return;
+      let at = nextChange(tl, i);
+      if (demo && at == null) at = DEMO_LEN; // loop the example
+      if (at == null) return;
+      timer = setTimeout(() => {
+        if (demo && at >= DEMO_LEN) setEpoch((e) => e + 1);
+        tick();
+      }, Math.max(16, (at - t) * 1000 + 6));
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [tl, running, epoch, off, s?.time, s?.at, demo]);
+
+  const color = colorOf(prefs.color);
+  const hl = prefs.hl && prefs.hl !== 'same' ? colorOf(prefs.hl) : color;
+  const fs = prefs.fontSize;
+  const entry = tl[idx] || null;
+  // when this entry started showing, in song time (fixes animation delays for its whole life)
+  const mountNow = useMemo(() => now(), [idx, epoch, demo, off]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lineAt = (from, dir) => {
+    for (let i = from; i >= 0 && i < tl.length; i += dir) if (tl[i].kind === 'line') return { e: tl[i], i };
+    return null;
+  };
+
+  let shown = [];
+  const title = s?.track?.title;
+  const artist = (s?.track?.artists || []).map((a) => a.name).join(', ');
+  if (tl.length) {
+    const nowSlot =
+      !entry || (entry.kind === 'gap' && entry.intro)
+        ? { key: 'intro' + epoch, role: 'now', kind: 'intro', gap: entry }
+        : entry.kind === 'gap'
+        ? { key: 'gap' + idx + '-' + epoch, role: 'now', kind: 'gap', gap: entry }
+        : entry.kind === 'end'
+        ? { key: 'end' + epoch, role: 'now', kind: 'end' }
+        : { key: 'l' + idx + '-' + epoch, role: 'now', kind: 'line', e: entry };
+    const prev = lineAt(idx - 1, -1);
+    const next = lineAt(entry && entry.kind === 'line' ? idx + 1 : Math.max(0, idx), 1);
+    const want = prefs.lines ?? 2;
+    if (want === 3) shown.push(prev ? { key: 'l' + prev.i + '-p', role: 'prev', kind: 'line', e: prev.e } : { key: 'sp', role: 'prev', kind: 'blank' });
+    shown.push(nowSlot);
+    if (want >= 2) shown.push(next && nowSlot.kind !== 'end' ? { key: 'l' + next.i + '-n', role: 'next', kind: 'line', e: next.e } : { key: 'sn', role: 'next', kind: 'blank' });
+  } else if (s?.track) {
+    shown = [{ key: 'title', role: 'now', kind: 'text', text: lyr?.loading ? '…' : `♪  ${title}` }];
+    if ((prefs.lines ?? 2) > 1 && !lyr?.loading) shown.push({ key: 'sub', role: 'next', kind: 'text', text: lyr?.plain ? 'Synced lyrics not available for this song' : artist });
+  }
+
+  const renderSlot = (l) => {
+    if (l.kind === 'blank') return <div key={l.key} className={'lyo-line ' + l.role} aria-hidden />;
+    if (l.kind === 'text')
+      return (
+        <div key={l.key} className={'lyo-line ' + l.role}>
+          {l.text}
+        </div>
+      );
+    if (l.kind === 'end')
+      return (
+        <div key={l.key} className="lyo-line now end">
+          ♪
+        </div>
+      );
+    if (l.kind === 'gap' || l.kind === 'intro') {
+      const g = l.gap;
+      const showTitle = l.kind === 'intro' && !demo && title;
+      return (
+        <div key={l.key} className={'lyo-line now gapline' + (showTitle ? ' intro' : '')}>
+          {showTitle && (
+            <div className="lyo-titlecard">
+              <span>{title}</span>
+              {artist && <small>{artist}</small>}
+            </div>
+          )}
+          {g && <Dots start={g.t} end={g.end} mountNow={mountNow} />}
+        </div>
+      );
+    }
+    const e = l.e;
+    if (l.role !== 'now') {
+      return (
+        <div key={l.key} className={'lyo-line ' + l.role}>
+          {e.text}
+        </div>
+      );
+    }
+    return (
+      <div key={l.key} className="lyo-line now">
+        {e.words.map((w, k) => (
+          <Fragment key={k}>
+            <span className="lw" style={{ '--d': (w.t - mountNow).toFixed(3) + 's' }}>
+              {w.text}
+            </span>{' '}
+          </Fragment>
+        ))}
+      </div>
+    );
+  };
+  // Never cut text: lines wrap, and if that's taller than the window the text shrinks to fit.
+  const boxRef = useRef(null);
+  const [fit, setFit] = useState(1);
+  const shownKey = shown.map((l) => l.key).join('|') + (lyr?.loading ? 'L' : '');
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    let cur = Number(el.style.getPropertyValue('--fit')) || 1;
+    const room = () => window.innerHeight - 6;
+    const fits = (f) => {
+      if (f !== cur) el.style.setProperty('--fit', (cur = f));
+      return el.offsetHeight <= room() && el.scrollWidth <= el.clientWidth + 1;
+    };
+    // Usually 1 layout pass; only when text overflows do we refine (max ~4 passes, not 9).
+    const measure = () => {
+      let f = 1;
+      if (!fits(1)) {
+        const over = el.offsetHeight / room();
+        let lo = 0.15;
+        let hi = Math.min(1, 1 / Math.sqrt(over) + 0.05);
+        if (fits(hi)) lo = hi;
+        else
+          for (let i = 0; i < 4; i++) {
+            const m = (lo + hi) / 2;
+            if (fits(m)) lo = m;
+            else hi = m;
+          }
+        f = lo;
+        fits(f);
+      }
+      setFit((x) => (Math.abs(x - f) > 0.005 ? f : x));
+    };
+    measure();
+    let raf = 0;
+    const onResize = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => ((raf = 0), measure())); // at most once per frame
+    };
+    window.addEventListener('resize', onResize);
+    return () => (window.removeEventListener('resize', onResize), cancelAnimationFrame(raf));
+  }, [shownKey, fs, prefs.lines, prefs.weight, prefs.font, prefs.lineGap]);
+
+  const bgBase = prefs.bgColor === 'light' ? '245, 245, 247' : prefs.bgColor === 'accent' ? null : '24, 24, 27';
+  const bg = bgBase ? `rgba(${bgBase}, ${prefs.bgOpacity ?? 0.35})` : `color-mix(in srgb, var(--accent) ${Math.round((prefs.bgOpacity ?? 0.35) * 100)}%, transparent)`;
+  const motion = prefs.motion || 'smooth';
+  const cls = [
+    'lyo',
+    prefs.locked ? 'locked' : 'editing',
+    'align-' + (prefs.align || 'center'),
+    'motion-' + motion,
+    prefs.karaoke === false ? 'nok' : 'kok',
+    prefs.glow === false ? 'noglow' : 'glow',
+    !running ? 'paused' : '',
+    demo ? 'demo' : '',
+  ].join(' ');
+
+  return (
+    <div
+      className={cls}
+      style={{
+        '--fs': fs + 'px',
+        '--lc': color,
+        '--hl': hl,
+        '--to': prefs.textOpacity ?? 1,
+        '--bg': bg,
+        '--fw': prefs.weight ?? 800,
+        '--ff': FONTS[prefs.font] || FONTS.system,
+        '--lg': (prefs.lineGap ?? 4) + 'px',
+        '--dim': prefs.karaoke === false ? 1 : 0.42,
+        '--sh': prefs.shadow !== false ? '0 2px 10px rgba(0,0,0,.65), 0 0 2px rgba(0,0,0,.8)' : 'none',
+      }}
+    >
+      {editing && <SizeTag />}
+      {editing && <span className="lyo-tip">{demo ? 'Example text · ' : ''}Drag to move · drag edges to resize</span>}
+      <div className="lyo-box" ref={boxRef} style={{ '--fit': fit }}>
+        {shown.map(renderSlot)}
+      </div>
+    </div>
+  );
+}
+
+/** Instrumental break: three dots that breathe and fill up as the next line gets close. */
+function Dots({ start, end, mountNow }) {
+  const dur = Math.max(0.6, end - start);
+  const el = mountNow - start;
+  const step = dur / 3;
+  return (
+    <div className="lyo-dots" style={{ '--out': (dur - 0.5 - el).toFixed(3) + 's' }}>
+      {[0, 1, 2].map((k) => (
+        <i key={k} style={{ '--dd': (k * step - el).toFixed(3) + 's', '--dl': step.toFixed(3) + 's' }} />
+      ))}
+    </div>
+  );
+}
+
+const SWATCHES = [
+  ['white', '#ECECF0'],
+  ['accent', 'var(--accent)'],
+  ['yellow', '#F5D76E'],
+  ['cyan', '#7FD8F5'],
+  ['pink', '#F59AC8'],
+  ['mint', '#8BE3B5'],
+  ['lilac', '#B9A6F5'],
+];
+const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, motion: 'smooth' };
+
+// Sends at most once per frame; the last value always lands.
+let pend = null;
+let raf = 0;
+function sendLyr(p) {
+  pend = { ...(pend || {}), ...p };
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    raf = 0;
+    const x = pend;
+    pend = null;
+    bridge.setLyrics(x);
+  });
+}
+
+/** Slider that stays under your finger: local value while dragging, synced otherwise. */
+function Range({ label, value, min, max, step = 1, onChange, fmt }) {
+  const [v, setV] = useState(value);
+  const dragging = useRef(false);
+  useEffect(() => {
+    if (!dragging.current) setV(value);
+  }, [value]);
+  const end = () => (dragging.current = false);
+  return (
+    <label className="lyo-range" title={label}>
+      <span>{label}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={v}
+        onPointerDown={() => (dragging.current = true)}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onBlur={end}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          setV(n);
+          onChange(n);
+        }}
+      />
+      <em>{fmt ? fmt(v) : v}</em>
+    </label>
+  );
+}
+
+/** Customize the lyrics right on the lyrics bar (shown while unlocked). */
+function Seg({ value, options, onPick, label }) {
+  const ref = useRef(null);
+  useSlidePill(ref, value);
+  return (
+    <div className="lyo-seg slide" role="group" aria-label={label} ref={ref}>
+      {options.map(([k, l, extra]) => (
+        <button key={String(k)} className={value === k ? 'on' : ''} onClick={() => onPick(k)} style={extra}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Swatches({ value, onPick, withSame, onCustom }) {
+  const custom = /^#[0-9a-f]{6}$/i.test(value || '');
+  return (
+    <div className="lyo-swatches">
+      {withSame && (
+        <button className={'lyo-sw same' + (!value || value === 'same' ? ' on' : '')} onClick={() => onPick('same')} title="Same as the text">
+          =
+        </button>
+      )}
+      {SWATCHES.map(([k, c]) => (
+        <button key={k} className={'lyo-sw' + (value === k ? ' on' : '')} style={{ background: c }} onClick={() => onPick(k)} title={k} />
+      ))}
+      <button className={'lyo-sw pick' + (custom ? ' on' : '')} title="Pick any colour" style={custom ? { background: value } : undefined} onClick={onCustom}>
+        {!custom && '+'}
+      </button>
+    </div>
+  );
+}
+
+function Toggle({ on, onClick, children, title }) {
+  return (
+    <button className={'lyo-toggle' + (on ? ' on' : '')} onClick={onClick} title={title}>
+      <span className="knob" />
+      {children}
+    </button>
+  );
+}
+
+function Field({ label, children }) {
+  return (
+    <div className="lyo-field">
+      <span className="lyo-flabel">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function SyncTab() {
+  const [nowS, setNowS] = useState(getNowShowing());
+  const [off, setOff] = useState(getOffset(nowS?.id));
+  useEffect(() => onNowShowing((n) => (setNowS(n), setOff(getOffset(n?.id)))), []);
+  useEffect(() => onOffsets(() => setOff(getOffset(nowS?.id))), [nowS?.id]);
+  if (!nowS?.id) return <span className="lyo-note">Play a song to adjust its timing.</span>;
+  const nudge = (d) => setOffset(nowS.id, off + d);
+  return (
+    <>
+      <Field label={'Timing for “' + (nowS.title || 'this song') + '”'}>
+        <div className="lyo-nudge">
+          <button onClick={() => nudge(-0.5)} title="Show lyrics 0.5s later">−0.5</button>
+          <button onClick={() => nudge(-0.1)} title="Show lyrics 0.1s later">−0.1</button>
+          <em className={off ? 'set' : ''}>{off === 0 ? 'In sync' : (off > 0 ? '+' : '') + off.toFixed(1) + 's'}</em>
+          <button onClick={() => nudge(0.1)} title="Show lyrics 0.1s earlier">+0.1</button>
+          <button onClick={() => nudge(0.5)} title="Show lyrics 0.5s earlier">+0.5</button>
+          <button className="ghost" disabled={!off} onClick={() => setOffset(nowS.id, 0)}>
+            Reset
+          </button>
+        </div>
+      </Field>
+      <span className="lyo-note">Lyrics late? Press +. Early? Press −. Saved for this song.</span>
+    </>
+  );
+}
+
+const TABS = [
+  ['text', 'Text'],
+  ['color', 'Colour'],
+  ['layout', 'Layout'],
+  ['fx', 'Effects'],
+  ['sync', 'Sync'],
+];
+
+/** The lyrics editor: tabs on top, the settings for that tab below. */
+export function EditBar({ prefs, onLocal }) {
+  const [tab, setTab] = useState('text');
+  const [picking, setPicking] = useState(null); // 'color' | 'hl'
+  const set = (p) => {
+    onLocal?.(p);
+    sendLyr(p);
+  };
+  const p = { ...LOOK_DEFAULTS, ...prefs };
+  return (
+    <div className="lyo-edit v2">
+      <div className="lyo-head">
+        <Seg value={tab} options={TABS} onPick={setTab} label="Settings" />
+        <span className="grow" />
+        <button className="ghost" onClick={() => set({ ...LOOK_DEFAULTS })} title="Back to the default look (keeps position)">
+          Reset look
+        </button>
+        <button className="primary" onClick={() => bridge.lyricsCmd('lock')} title="Lock it in place (clicks go through again)">
+          <Icon.Lock size={12} /> Done
+        </button>
+        <button className="icon" onClick={() => bridge.lyricsCmd('close')} title="Turn off desktop lyrics">
+          <Icon.Close size={12} />
+        </button>
+      </div>
+      <div className="lyo-stack">
+        <div className={"lyo-body" + (tab === 'text' ? ' on' : '')} aria-hidden={tab !== 'text'}>
+            <Range label="Size" value={p.fontSize} min={14} max={96} onChange={(v) => set({ fontSize: v })} fmt={(v) => v + 'px'} />
+            <Range label="Weight" value={p.weight} min={300} max={900} step={100} onChange={(v) => set({ weight: v })} />
+            <Field label="Font">
+              <Seg
+                value={p.font}
+                onPick={(k) => set({ font: k })}
+                label="Font"
+                options={[
+                  ['system', 'Clean', { fontFamily: FONTS.system }],
+                  ['rounded', 'Rounded', { fontFamily: FONTS.rounded }],
+                  ['serif', 'Serif', { fontFamily: FONTS.serif }],
+                  ['mono', 'Mono', { fontFamily: FONTS.mono }],
+                ]}
+              />
+            </Field>
+        </div>
+        <div className={"lyo-body" + (tab === 'color' ? ' on' : '')} aria-hidden={tab !== 'color'}>
+          {picking ? (
+            <ColorPicker
+              key={picking}
+              title={picking === 'hl' ? 'Sung words' : 'Text colour'}
+              value={picking === 'hl' ? p.hl : p.color}
+              onChange={(c) => set(picking === 'hl' ? { hl: c } : { color: c })}
+              onClose={() => setPicking(null)}
+              backLabel="← Colours"
+            />
+          ) : (
+            <>
+              <Field label="Text">
+                <Swatches value={p.color} onPick={(c) => set({ color: c })} onCustom={() => setPicking('color')} />
+              </Field>
+              <Field label="Sung words">
+                <Swatches value={p.hl} onPick={(c) => set({ hl: c })} withSame onCustom={() => setPicking('hl')} />
+              </Field>
+              <Field label="Background">
+                <Seg value={p.bgColor} onPick={(k) => set({ bgColor: k })} label="Background" options={[['dark', 'Dark'], ['light', 'Light'], ['accent', 'Accent']]} />
+              </Field>
+              <Range label="Back" value={Math.round(p.bgOpacity * 100)} min={0} max={90} onChange={(v) => set({ bgOpacity: v / 100 })} fmt={(v) => v + '%'} />
+              <Range label="Text" value={Math.round(p.textOpacity * 100)} min={20} max={100} onChange={(v) => set({ textOpacity: v / 100 })} fmt={(v) => v + '%'} />
+            </>
+          )}
+        </div>
+        <div className={"lyo-body" + (tab === 'layout' ? ' on' : '')} aria-hidden={tab !== 'layout'}>
+            <Field label="Lines">
+              <Seg value={p.lines} onPick={(n) => set({ lines: n })} label="Lines" options={[[1, '1'], [2, '2'], [3, '3']]} />
+            </Field>
+            <Field label="Align">
+              <Seg value={p.align} onPick={(k) => set({ align: k })} label="Align" options={[['left', 'Left'], ['center', 'Center'], ['right', 'Right']]} />
+            </Field>
+            <Range label="Spacing" value={p.lineGap} min={0} max={24} onChange={(v) => set({ lineGap: v })} fmt={(v) => v + 'px'} />
+            <button className="ghost" onClick={() => set({ reset: true })} title="Move it back to the bottom of the screen">
+              Default spot
+            </button>
+        </div>
+        <div className={"lyo-body" + (tab === 'fx' ? ' on' : '')} aria-hidden={tab !== 'fx'}>
+            <Toggle on={p.karaoke !== false} onClick={() => set({ karaoke: !(p.karaoke !== false) })} title="Words light up as they're sung">
+              Karaoke
+            </Toggle>
+            <Toggle on={p.glow !== false} onClick={() => set({ glow: !(p.glow !== false) })} title="Soft glow when a line arrives">
+              Glow
+            </Toggle>
+            <Toggle on={p.shadow !== false} onClick={() => set({ shadow: !(p.shadow !== false) })} title="Shadow so text reads on any background">
+              Shadow
+            </Toggle>
+            <Field label="Motion">
+              <Seg value={p.motion} onPick={(k) => set({ motion: k })} label="Motion" options={[['smooth', 'Smooth'], ['calm', 'Calm'], ['off', 'Off']]} />
+            </Field>
+        </div>
+        <div className={"lyo-body" + (tab === 'sync' ? ' on' : '')} aria-hidden={tab !== 'sync'}>
+          <SyncTab />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Small "customize" button that appears when you hover the locked lyrics. */
+export function LyricsBadge() {
+  return (
+    <button className="lyo-editpill" title="Customize / move the lyrics" onClick={() => bridge.lyricsBadgeClick?.()}>
+      <Icon.Settings size={13} /> Edit
+    </button>
+  );
+}
+
+/** Editor toolbar window (lives just above / below the lyrics). */
+export function LyricsEditorWindow() {
+  const [prefs, setPrefs] = useState(null);
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const report = () => bridge.lyricsEditSize?.(el.offsetWidth, el.offsetHeight);
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    report();
+    return () => ro.disconnect();
+  }, [!!prefs]);
+  useEffect(() => {
+    const off = bridge.onLyricsPrefs((p) => setPrefs((x) => ({ ...(x || {}), ...p })));
+    bridge.lyricsPrefs().then((p) => p && setPrefs((x) => ({ ...(x || {}), ...p })));
+    return off;
+  }, []);
+  if (!prefs) return null;
+  return (
+    <div className="lyo-editwin">
+      <div ref={ref} className="lyo-editwrap">
+        <EditBar prefs={prefs} onLocal={(p) => !p.reset && setPrefs((x) => ({ ...x, ...p }))} />
+      </div>
+    </div>
+  );
+}
+
+function SizeTag() {
+  const [sz, setSz] = useState([window.innerWidth, window.innerHeight]);
+  useEffect(() => {
+    let raf = 0;
+    const f = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => ((raf = 0), setSz([window.innerWidth, window.innerHeight])));
+    };
+    window.addEventListener('resize', f);
+    return () => (window.removeEventListener('resize', f), cancelAnimationFrame(raf));
+  }, []);
+  return (
+    <span className="lyo-size">
+      {sz[0]} × {sz[1]}
+    </span>
+  );
+}

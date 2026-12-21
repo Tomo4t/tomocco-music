@@ -1,0 +1,130 @@
+# Tomocco Music
+
+A Spotify-style desktop app for **your YouTube Music account** (Windows + macOS).
+
+It looks and handles like Spotify: Your Library sidebar, a home feed, playlist, album and artist pages, search with a top result, a queue you control (play next, add to queue, shuffle, repeat, autoplay), a Now Playing panel, synced lyrics, and a floating mini player.
+
+## How it works (and why your Premium still counts)
+
+The app opens `music.youtube.com` in a **hidden window** signed in with your Google account. The actual audio is played by YouTube Music's own player in that window, so:
+
+- your **Premium** applies (no ads, background play), and plays count towards your history and recommendations
+- nothing is downloaded or ripped. It's the official web player with a different UI on top.
+
+The UI you see is our own React app. It reads your library, home feed, search and so on through YouTube Music's internal web API (the same one the website uses), using the hidden window's session.
+
+> ⚠️ This uses unofficial internals. When Google changes YouTube Music, parts may break until the parsers in `src/lib/parse.js` are updated.
+
+## Run it (developer mode)
+
+Needs [Node.js 20+](https://nodejs.org).
+
+```bash
+npm install
+npm start          # builds the UI and opens the app
+npm run dev        # hot-reload UI while you work on it
+```
+
+The first time, click **Sign in with Google** and use the account that has YouTube Music **Premium**.
+
+## Build installers
+
+```bash
+npm run dist:win   # on Windows -> release/Tomocco Music Setup x.y.z.exe + portable .exe
+npm run dist:mac   # on a Mac   -> release/*.dmg (Apple Silicon + Intel)
+```
+
+Or push the project to GitHub and run the **Build installers** workflow (Actions tab). It builds both on GitHub's Windows and Mac machines.
+
+The Mac build isn't notarized by Apple. If macOS says the app "is damaged" or "can't be opened", run this once in Terminal:
+
+```bash
+xattr -cr "/Applications/Tomocco Music.app" && codesign --force --deep --sign - "/Applications/Tomocco Music.app"
+```
+
+## Auto-updates
+
+The app checks GitHub Releases on `Tomo4t/tomocco-music` at start-up and every 3 hours. New versions download in the background, and a red **Update ready · Restart** pill appears at the top. Updates replace the app's code (UI + logic) without reinstalling, so they don't need Apple signing. If an update ever fails to start, the app falls back to the built-in version by itself.
+
+**Publishing an update:**
+
+1. Bump `version` in `package.json`.
+2. Run `npm run release -- "what changed"`. It needs the GitHub CLI logged in to the account that owns the repo.
+
+Changes to the Electron runtime itself, or new native permissions, still need a fresh install (`npm run dist:*`).
+
+## Smart Shuffle
+
+The shuffle button cycles **off → shuffle → Smart Shuffle**, like Spotify. Smart Shuffle mixes in new songs that fit the playlist, marked with ✦. Press **Add** (player bar, queue or mini player) to keep one in your playlist, or **×** if it's not for you. Settings → *Smart Shuffle mix* sets how often suggestions show up.
+
+## Import from Spotify
+
+Avatar menu → **Import from Spotify**, or the **+** next to Your Library:
+
+1. Export your Liked Songs as a CSV with [Exportify](https://exportify.app) (Spotify's own data-export JSON works too).
+2. Drop the file in.
+3. The app finds every song on YouTube Music in the background. You review anything unsure, then it likes them and/or adds them to a new playlist.
+
+## Floating mini player
+
+Open it with the mini-player button (top right or in the player bar) or **Ctrl/⌘ + Shift + M**. Resize it by dragging its edges and the layout adapts: a slim bar, a big-artwork card, or (tall) card + Up next with Smart Shuffle suggestions. Right-click → *Size* has presets.
+
+**⌃⌥M (Ctrl+Alt+M)** works from any app and brings the mini player to the Space and screen you're on.
+
+- **macOS:** by default it shows on **every Space and over full-screen apps**, always in the same spot on screen. Click the pin button on the mini player (or right-click it) to switch to **"Pin to this Space / app only"**: it then stays on the desktop or full-screen app where you pinned it.
+- **Always on top** can be switched on or off.
+- With more than one monitor, right-click → **Move to display**. It remembers its position on each display.
+- Drag it anywhere. Double-click the cover art to open the main window.
+
+## Desktop lyrics
+Synced lyrics floating over every app, living with the mini player (pinned or following). Words light up as they're sung, instrumental breaks show breathing dots, and each song's timing can be nudged in **Edit → Sync**. Toggle with **⌘/Ctrl+Shift+L**; press **Edit** next to the lyrics button (mini player or player bar) to change size, font, colours (with a built-in colour picker), effects and motion.
+
+## Equalizer
+10 bands (32 Hz – 16 kHz), presets (Bass boost, Vocal, Warm, Bright, Acoustic, Electronic, Late night), preamp and a live curve. Open it from the sliders button in the player bar or Settings. It runs in the hidden player with Web Audio, glides between settings (no clicks), has a limiter against clipping, and switches itself off (and reloads the player) if audio ever goes silent through it.
+
+## Discord status
+Settings → **Discord status** shows "Listening to Tomocco Music" with the song, cover art, a progress bar and a "Listen on YouTube Music" button. It talks to the Discord desktop app over its local IPC socket (no extra libraries). It needs a Discord **application ID**: create a free application named *Tomocco Music* at discord.com/developers/applications and paste its ID in Settings.
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+|---|---|
+| Play / pause | Space |
+| Next / previous | Ctrl/⌘ + → / ← |
+| Volume up / down | Ctrl/⌘ + ↑ / ↓ |
+| Seek ±5 s | Shift + → / ← |
+| Shuffle / repeat | Ctrl/⌘ + S / R |
+| Search | Ctrl/⌘ + K (or L) |
+| Back / forward | Alt + ← / → (or mouse buttons) |
+| Mini player | Ctrl/⌘ + Shift + M |
+
+Media keys and the OS "Now Playing" controls also work.
+
+## Extras on top of Spotify-style handling
+
+- **Synced lyrics** from [LRCLIB](https://lrclib.net) (free, open database), falling back to YouTube Music's own lyrics
+- **Accent colour** picker (Settings)
+- **Content language** switch (English or your YouTube account's language)
+- Floating mini player with per-Space pinning (macOS)
+
+## Project layout
+
+```
+electron/
+  main.cjs          windows, hidden YouTube Music player, mini player, IPC
+  ytm-inject.js     runs inside music.youtube.com: API client + player controller
+  preload-*.cjs     safe bridges between windows
+src/
+  lib/parse.js      YouTube Music response parsers
+  lib/api.js        high-level API (home, playlists, search, radio, likes...)
+  lib/player.js     queue / shuffle / repeat / autoplay engine
+  lib/lyrics.js     LRCLIB + YouTube Music lyrics
+  components/, views/   the Spotify-style UI
+  Mini.jsx          floating mini player UI
+```
+
+## Troubleshooting
+
+- **Stuck on "Connecting…" or music won't start:** Settings → *Reload player*. *Show / hide player window* shows the hidden YouTube Music page, handy for accepting a consent screen.
+- **Google says the browser isn't secure when signing in:** close the sign-in window and try again. If it keeps happening, sign in through *Show / hide player window* instead.
+- **Ads play:** the signed-in account doesn't have Premium. Sign out (avatar menu) and sign in with your Premium account.

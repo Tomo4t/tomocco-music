@@ -1,0 +1,582 @@
+// Spotify-style playback engine: our own queue (context + "next in queue"), shuffle,
+// repeat, autoplay radio. Actual audio comes from the hidden YouTube Music player.
+import { createStore, loadJSON, saveJSON } from './store.js';
+import { bridge } from './api.js';
+import * as api from './api.js';
+import { sizedThumb } from './parse.js';
+import { toast } from './ui.js';
+import { library } from './library.js';
+
+const prefs = { volume: 70, muted: false, shuffle: false, smart: false, smartLevel: 3, repeat: 'off', autoplay: true, ...loadJSON('tm.player.prefs', {}) };
+
+export const player = createStore({
+  current: null, // track
+  from: null, // 'context' | 'queue'
+  context: null, // { type, id, title, route }
+  contextTracks: [],
+  order: [],
+  pos: -1,
+  userQueue: [],
+  shuffle: prefs.shuffle,
+  smart: false, // Smart Shuffle active for the current context
+  smartWanted: prefs.smart, // user picked Smart Shuffle last time
+  smartLevel: prefs.smartLevel, // a suggestion after every N songs
+  smartBusy: false,
+  repeat: prefs.repeat, // off | all | one
+  autoplay: prefs.autoplay,
+  volume: prefs.volume,
+  muted: prefs.muted,
+  status: { state: -1, time: 0, duration: 0, buffered: 0, ad: false },
+  playing: false,
+  loading: false,
+  likeStatus: null,
+  ready: false,
+});
+
+const moreLoaders = new Map(); // context id -> async () => tracks[]
+let autoplayBusy = false;
+let uid = 1;
+const tag = (t) => ({ ...t, _uid: uid++ });
+
+function persistPrefs() {
+  const s = player.get();
+  saveJSON('tm.player.prefs', { volume: s.volume, muted: s.muted, shuffle: s.shuffle, smart: s.smartWanted, smartLevel: s.smartLevel, repeat: s.repeat, autoplay: s.autoplay });
+}
+let sessionTimer = null;
+function persistSession() {
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => {
+    const s = player.get();
+    if (!s.current) return;
+    saveJSON('tm.player.session', {
+      current: s.current,
+      from: s.from,
+      context: s.context,
+      contextTracks: s.contextTracks.slice(0, 1000),
+      order: s.order.filter((i) => i < 1000),
+      pos: s.pos,
+      userQueue: s.userQueue.slice(0, 200),
+      time: s.status.time || 0,
+    });
+  }, 1000);
+}
+
+function shuffled(n, first) {
+  const rest = [...Array(n).keys()].filter((i) => i !== first);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return first >= 0 ? [first, ...rest] : rest;
+}
+
+function metaFor(t) {
+  return {
+    title: t.title,
+    artist: (t.artists || []).map((a) => a.name).join(', '),
+    album: t.album?.name || '',
+    artwork: sizedThumb(t.thumb, 544),
+  };
+}
+
+async function loadCurrent({ autoplay = true, startAt = 0 } = {}) {
+  const s = player.get();
+  const t = s.current;
+  if (!t) return;
+  player.set({ loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, time: startAt, at: Date.now(), duration: t.durationSec || 0 } });
+  try {
+    await bridge.cmd(autoplay ? 'load' : 'cue', t.videoId, metaFor(t), startAt);
+    player.set({ playing: autoplay });
+  } catch (e) {
+    toast("Couldn't play that: " + (e?.message || e));
+  }
+  player.set({ loading: false });
+  persistSession();
+  // like status + nicer metadata from YouTube Music
+  api
+    .getTrackInfo(t.videoId)
+    .then((info) => {
+      if (player.get().current?.videoId !== t.videoId) return;
+      if (info.likeStatus) {
+        player.set({ likeStatus: info.likeStatus });
+        library.get().setLiked(t.videoId, info.likeStatus === 'LIKE');
+      }
+      const it = info.track;
+      if (it && (!t.album || !t.thumb || !t.durationSec)) {
+        player.set({ current: { ...t, album: t.album || it.album, thumb: t.thumb || it.thumb, durationSec: t.durationSec || it.durationSec, duration: t.duration || it.duration } });
+      }
+    })
+    .catch(() => {});
+}
+
+function setCurrentFromPos(pos) {
+  const s = player.get();
+  const idx = s.order[pos];
+  const t = s.contextTracks[idx];
+  if (!t) return false;
+  player.set({ pos, current: t, from: 'context' });
+  return true;
+}
+
+// ---------------- public API ----------------
+
+/** Play a list of tracks as a "context" (playlist, album, artist top songs, search results...). */
+export function playContext(tracks, index = 0, context = null, opts = {}) {
+  const list = tracks.filter((t) => t && t.videoId && t.available !== false).map(tag);
+  if (!list.length) return toast('Nothing playable here');
+  const startTrack = tracks[index];
+  let start = Math.max(0, list.findIndex((t) => t.videoId === startTrack?.videoId));
+  const shuffle = opts.shuffle ?? player.get().shuffle;
+  if (opts.shuffle !== undefined) player.set({ shuffle: opts.shuffle });
+  if (opts.randomStart) start = Math.floor(Math.random() * list.length);
+  const order = shuffle ? shuffled(list.length, start) : [...list.keys()];
+  player.set({ contextTracks: list, order, context, pos: shuffle ? 0 : start, current: list[start], from: 'context', smart: false });
+  if (context?.more) moreLoaders.set(context.id, context.more);
+  persistPrefs();
+  loadCurrent();
+  if (shuffle && player.get().smartWanted && canSmart(context)) enableSmart();
+}
+
+// ---------------- Smart Shuffle ----------------
+// Like Spotify: while shuffling a playlist, mix in fresh songs that fit it.
+// Suggestions come from YouTube Music's radio for that playlist and are marked with a sparkle.
+export function canSmart(ctx = player.get().context) {
+  return !!ctx?.playlistId && ['playlist', 'album', 'mix', 'liked'].includes(ctx.type);
+}
+
+export async function enableSmart() {
+  const s = player.get();
+  const ctx = s.context;
+  if (!canSmart(ctx) || s.smartBusy) return;
+  player.set({ smartBusy: true, smart: true, smartWanted: true, shuffle: true });
+  persistPrefs();
+  try {
+    const known = new Set(s.contextTracks.map((t) => t.videoId));
+    let recs = await api.getRadio({ playlistId: ctx.playlistId }, 60);
+    recs = recs.filter((t) => t.videoId && !known.has(t.videoId) && t.available !== false);
+    // de-duplicate
+    const seen = new Set();
+    recs = recs.filter((t) => (seen.has(t.videoId) ? false : seen.add(t.videoId)));
+    const cur = player.get();
+    if (cur.context?.id !== ctx.id || !cur.smart) return;
+    if (!recs.length) {
+      toast('No suggestions for this one right now');
+      player.set({ smart: false });
+      return;
+    }
+    const base = cur.contextTracks.length;
+    const tagged = recs.map((t) => tag({ ...t, smart: true }));
+    const recIdx = tagged.map((_, i) => base + i);
+    const head = cur.order.slice(0, cur.pos + 1);
+    const rest = cur.order.slice(cur.pos + 1).filter((i) => !cur.contextTracks[i]?.smart);
+    const every = Math.max(1, cur.smartLevel || 3);
+    const mixed = [];
+    let r = 0;
+    rest.forEach((i, k) => {
+      mixed.push(i);
+      if ((k + 1) % every === 0 && r < recIdx.length) mixed.push(recIdx[r++]);
+    });
+    if (!rest.length) mixed.push(...recIdx.slice(0, 10));
+    player.set({ contextTracks: cur.contextTracks.concat(tagged), order: head.concat(mixed) });
+    toast('Smart Shuffle on — suggestions are marked ✦');
+  } catch {
+    toast("Couldn't load suggestions");
+    player.set({ smart: false });
+  } finally {
+    player.set({ smartBusy: false });
+  }
+}
+
+export function disableSmart({ keepShuffle = true } = {}) {
+  const s = player.get();
+  const head = s.order.slice(0, s.pos + 1);
+  const rest = s.order.slice(s.pos + 1).filter((i) => !s.contextTracks[i]?.smart);
+  player.set({ smart: false, smartWanted: false, order: head.concat(rest), shuffle: keepShuffle ? s.shuffle : false });
+  persistPrefs();
+}
+
+export function setSmartLevel(n) {
+  player.set({ smartLevel: n });
+  persistPrefs();
+  if (player.get().smart) {
+    disableSmart();
+    enableSmart();
+  }
+}
+
+/** Remove a suggestion from the queue ("not for me"). */
+export function dropSuggestion(uidToDrop) {
+  const s = player.get();
+  const idx = s.contextTracks.findIndex((t) => t._uid === uidToDrop);
+  if (idx < 0) return;
+  const p = s.order.indexOf(idx);
+  if (p <= s.pos) return;
+  const order = s.order.slice();
+  order.splice(p, 1);
+  player.set({ order });
+}
+
+/**
+ * Add a track to the playlist that's playing (if it's yours) – used for Smart Shuffle suggestions.
+ * Returns false when there's no playlist of yours to add to (the UI then shows the playlist picker).
+ */
+export async function addToCurrentPlaylist(track) {
+  const s = player.get();
+  const ctx = s.context;
+  const t = track || s.current;
+  if (!t || !ctx) return false;
+  if (ctx.type === 'liked' || ctx.playlistId === 'LM') {
+    if (!library.get().liked.has(t.videoId)) await toggleLike(t);
+    markAdded(t);
+    return true;
+  }
+  if (!ctx.owned || !ctx.playlistId) return false;
+  try {
+    await api.addToPlaylist(ctx.playlistId, [t.videoId]);
+    markAdded(t);
+    toast(`Added to ${ctx.title}`);
+    return true;
+  } catch {
+    toast("Couldn't add it");
+    return true;
+  }
+}
+
+export async function addToPlaylistId(playlistId, title, track) {
+  const t = track || player.get().current;
+  if (!t) return;
+  try {
+    await api.addToPlaylist(playlistId, [t.videoId]);
+    if (player.get().context?.playlistId && ('VL' + player.get().context.playlistId === playlistId || player.get().context.playlistId === playlistId)) markAdded(t);
+    toast(`Added to ${title || 'playlist'}`);
+  } catch {
+    toast("Couldn't add to playlist");
+  }
+}
+
+function markAdded(t) {
+  const s = player.get();
+  const fix = (x) => (x && x.videoId === t.videoId && x.smart ? { ...x, smart: false, added: true } : x);
+  player.set({ contextTracks: s.contextTracks.map(fix), current: fix(s.current) });
+}
+
+export function playTrack(track, context = null) {
+  playContext([track], 0, context || { type: 'track', id: track.videoId, title: track.title });
+}
+
+export async function playRadio(track) {
+  toast(`Starting radio for “${track.title}”`);
+  try {
+    const tracks = await api.getRadio(track.videoId, 50);
+    const list = tracks.length ? tracks : [track];
+    if (list[0]?.videoId !== track.videoId) list.unshift(track);
+    playContext(list, 0, { type: 'radio', id: 'RDAMVM' + track.videoId, title: `${track.title} Radio` }, { shuffle: false });
+  } catch (e) {
+    toast("Couldn't start radio");
+  }
+}
+
+/** Play a YT playlist id (mixes, radios, OLAK album playlists) through the watch queue. */
+export async function playPlaylistId(playlistId, title, opts = {}) {
+  try {
+    const { tracks, title: t2 } = await api.getPlaylistQueue(playlistId);
+    playContext(tracks, 0, { type: 'mix', id: playlistId, playlistId, title: title || t2 || 'Mix' }, opts);
+  } catch {
+    toast("Couldn't load that mix");
+  }
+}
+
+/** Play a card (album / playlist / mix / artist / track). */
+export async function playItem(item, opts = {}) {
+  if (!item) return;
+  if (item.videoId) return playTrack(item);
+  if (item.kind === 'mix' && item.playlistId) return playPlaylistId(item.playlistId, item.title, opts);
+  if (item.kind === 'artist') {
+    const a = await api.getArtist(item.id);
+    if (a.shufflePlaylistId) return playPlaylistId(a.shufflePlaylistId, a.name, { shuffle: false });
+    return playContext(a.topSongs, 0, { type: 'artist', id: item.id, title: a.name, route: { name: 'artist', id: item.id } }, opts);
+  }
+  if (item.kind === 'album' || item.kind === 'playlist') {
+    try {
+      const c = await api.getCollection(item.id);
+      if (!c.tracks.length && (c.playlistId || item.playlistId)) return playPlaylistId(c.playlistId || item.playlistId, c.title, opts);
+      let token = c.continuation;
+      const more = token
+        ? async () => {
+            if (!token) return [];
+            const r = await api.getCollectionMore(token);
+            token = r.continuation;
+            return r.tracks;
+          }
+        : null;
+      playContext(c.tracks, 0, { type: item.id === 'VLLM' ? 'liked' : c.kind, id: item.id, title: c.title, playlistId: c.playlistId, owned: c.owned, route: { name: c.kind, id: item.id }, more }, opts);
+    } catch {
+      if (item.playlistId) playPlaylistId(item.playlistId, item.title, opts);
+      else toast("Couldn't load that");
+    }
+  }
+}
+
+async function maybeLoadMore() {
+  const s = player.get();
+  const loader = s.context && moreLoaders.get(s.context.id);
+  if (!loader || s.contextTracks.length - (s.order[s.pos] ?? 0) > 5) return;
+  try {
+    const more = (await loader()).filter((t) => t.available !== false).map(tag);
+    if (!more.length) {
+      moreLoaders.delete(s.context.id);
+      return;
+    }
+    const cur = player.get();
+    const base = cur.contextTracks.length;
+    const addIdx = more.map((_, i) => base + i);
+    player.set({ contextTracks: cur.contextTracks.concat(more), order: cur.order.concat(cur.shuffle ? shuffled(addIdx.length, -1).map((i) => addIdx[i]) : addIdx) });
+  } catch {}
+}
+
+async function autoplayMore() {
+  if (autoplayBusy) return false;
+  autoplayBusy = true;
+  try {
+    const s = player.get();
+    const seed = s.current || s.contextTracks[s.contextTracks.length - 1];
+    if (!seed) return false;
+    const radio = (await api.getRadio(seed.videoId, 30)).filter((t) => t.videoId !== seed.videoId);
+    if (!radio.length) return false;
+    const cur = player.get();
+    const known = new Set(cur.contextTracks.map((t) => t.videoId));
+    const fresh = radio.filter((t) => !known.has(t.videoId)).map((t) => tag({ ...t, autoplay: true }));
+    if (!fresh.length) return false;
+    const base = cur.contextTracks.length;
+    player.set({ contextTracks: cur.contextTracks.concat(fresh), order: cur.order.concat(fresh.map((_, i) => base + i)) });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    autoplayBusy = false;
+  }
+}
+
+export async function next(auto = false) {
+  const s = player.get();
+  if (auto && s.repeat === 'one' && s.current) return loadCurrent();
+  if (s.userQueue.length) {
+    const [t, ...rest] = s.userQueue;
+    player.set({ current: t, from: 'queue', userQueue: rest });
+    return loadCurrent();
+  }
+  await maybeLoadMore();
+  const s2 = player.get();
+  if (s2.pos + 1 < s2.order.length) {
+    setCurrentFromPos(s2.pos + 1);
+    return loadCurrent();
+  }
+  if (s2.repeat === 'all' && s2.contextTracks.length) {
+    if (s2.shuffle) {
+      const keep = s2.contextTracks.map((t, i) => (t.smart ? -1 : i)).filter((i) => i >= 0);
+      const sh = shuffled(keep.length, -1).map((i) => keep[i]);
+      player.set({ order: sh, smart: false });
+    }
+    setCurrentFromPos(0);
+    return loadCurrent();
+  }
+  if (s2.autoplay && (await autoplayMore())) {
+    setCurrentFromPos(player.get().pos + 1);
+    return loadCurrent();
+  }
+  // end of everything
+  player.set({ playing: false });
+  bridge.cmd('pause').catch(() => {});
+}
+
+export function prev() {
+  const s = player.get();
+  if ((s.status.time || 0) > 3 || s.from !== 'context' || s.pos <= 0) {
+    seek(0);
+    if (!s.playing) play();
+    return;
+  }
+  setCurrentFromPos(s.pos - 1);
+  loadCurrent();
+}
+
+export function play() {
+  const s = player.get();
+  if (!s.current) return;
+  player.set({ playing: true });
+  if (s.status.state === 5 || s.status.state === -1 || s.status.state === 0 || !s.status.videoId || s.status.videoId !== s.current.videoId) {
+    return loadCurrent({ startAt: s.status.state === 0 ? 0 : s.status.time || 0 });
+  }
+  bridge.cmd('play').catch(() => {});
+}
+export function pause() {
+  player.set({ playing: false });
+  bridge.cmd('pause').catch(() => {});
+}
+export function togglePlay() {
+  player.get().playing ? pause() : play();
+}
+export function seek(t) {
+  const s = player.get();
+  player.set({ status: { ...s.status, time: t, at: Date.now() } });
+  bridge.cmd('seek', t).catch(() => {});
+}
+export function setVolume(v) {
+  v = Math.max(0, Math.min(100, Math.round(v)));
+  player.set({ volume: v, muted: v === 0 });
+  bridge.cmd('volume', v).catch(() => {});
+  persistPrefs();
+}
+export function toggleMute() {
+  const m = !player.get().muted;
+  player.set({ muted: m });
+  bridge.cmd('mute', m).catch(() => {});
+  if (!m && player.get().volume === 0) setVolume(50);
+  persistPrefs();
+}
+export function toggleShuffle() {
+  const s0 = player.get();
+  // Spotify cycle: off -> shuffle -> Smart Shuffle -> off
+  if (s0.shuffle && !s0.smart && canSmart(s0.context)) return enableSmart();
+  const s = player.get();
+  const on = !(s.shuffle || s.smart);
+  if (!s.contextTracks.length) {
+    player.set({ shuffle: on, smart: false, smartWanted: false });
+    return persistPrefs();
+  }
+  const curIdx = s.from === 'context' ? s.order[s.pos] : -1;
+  const normal = s.contextTracks.map((t, i) => (t.smart && i !== curIdx ? -1 : i)).filter((i) => i >= 0);
+  if (on) {
+    const others = normal.filter((i) => i !== curIdx);
+    const sh = shuffled(others.length, -1).map((i) => others[i]);
+    const order = curIdx >= 0 ? [curIdx, ...sh] : sh;
+    player.set({ shuffle: true, smart: false, order, pos: curIdx >= 0 ? 0 : -1 });
+  } else {
+    player.set({ shuffle: false, smart: false, smartWanted: false, order: normal, pos: normal.indexOf(curIdx) });
+  }
+  persistPrefs();
+}
+
+export function cycleRepeat() {
+  const r = player.get().repeat;
+  player.set({ repeat: r === 'off' ? 'all' : r === 'all' ? 'one' : 'off' });
+  persistPrefs();
+}
+export function setAutoplay(on) {
+  player.set({ autoplay: on });
+  persistPrefs();
+}
+
+export function addToQueue(tracks) {
+  const list = (Array.isArray(tracks) ? tracks : [tracks]).filter((t) => t?.videoId).map(tag);
+  if (!list.length) return;
+  const s = player.get();
+  if (!s.current) {
+    player.set({ current: list[0], from: 'queue', userQueue: list.slice(1) });
+    loadCurrent();
+  } else player.set({ userQueue: s.userQueue.concat(list) });
+  toast(list.length === 1 ? 'Added to queue' : `Added ${list.length} songs to queue`);
+  persistSession();
+}
+export function playNext(tracks) {
+  const list = (Array.isArray(tracks) ? tracks : [tracks]).filter((t) => t?.videoId).map(tag);
+  if (!list.length) return;
+  const s = player.get();
+  if (!s.current) return addToQueue(list);
+  player.set({ userQueue: list.concat(s.userQueue) });
+  toast('Playing next');
+  persistSession();
+}
+export function removeFromQueue(uidToRemove) {
+  player.set({ userQueue: player.get().userQueue.filter((t) => t._uid !== uidToRemove) });
+}
+export function clearQueue() {
+  player.set({ userQueue: [] });
+}
+export function jumpToQueue(uidTo) {
+  const s = player.get();
+  const i = s.userQueue.findIndex((t) => t._uid === uidTo);
+  if (i < 0) return;
+  player.set({ current: s.userQueue[i], from: 'queue', userQueue: s.userQueue.slice(i + 1) });
+  loadCurrent();
+}
+export function jumpToContext(posInOrder) {
+  if (setCurrentFromPos(posInOrder)) loadCurrent();
+}
+export function upcoming(limit = 50) {
+  const s = player.get();
+  return s.order.slice(s.pos + 1, s.pos + 1 + limit).map((i, k) => ({ track: s.contextTracks[i], pos: s.pos + 1 + k }));
+}
+
+export async function toggleLike(track) {
+  const t = track || player.get().current;
+  if (!t) return;
+  const liked = library.get().liked.has(t.videoId) || (player.get().current?.videoId === t.videoId && player.get().likeStatus === 'LIKE');
+  const want = liked ? 'INDIFFERENT' : 'LIKE';
+  library.get().setLiked(t.videoId, !liked);
+  if (player.get().current?.videoId === t.videoId) player.set({ likeStatus: want });
+  try {
+    await api.rate(t.videoId, want);
+    toast(want === 'LIKE' ? 'Added to Liked Music' : 'Removed from Liked Music');
+  } catch {
+    library.get().setLiked(t.videoId, liked);
+    if (player.get().current?.videoId === t.videoId) player.set({ likeStatus: liked ? 'LIKE' : 'INDIFFERENT' });
+    toast("Couldn't update Liked Music");
+  }
+}
+
+// ---------------- events from the hidden player ----------------
+let errorSkips = 0;
+export function initPlayer() {
+  bridge.onYtmEvent(({ type, data }) => {
+    if (type === 'status') {
+      const s = player.get();
+      if (!data?.ready) return;
+      const mine = s.current && data.videoId === s.current.videoId;
+      const status = { ...data, time: mine ? data.time : s.status.time, duration: mine && data.duration ? data.duration : s.current?.durationSec || data.duration };
+      const patch = { status, ready: true };
+      if (mine && (data.state === 1 || data.state === 3) && !s.playing && !data.ad) patch.playing = true;
+      if (mine && data.state === 2 && s.playing && !s.loading) patch.playing = false;
+      if (mine && data.state === 1) errorSkips = 0;
+      player.set(patch);
+      if (mine && data.state === 1) persistSession();
+    } else if (type === 'ended') {
+      if (data?.videoId === player.get().current?.videoId) next(true);
+    } else if (type === 'error') {
+      const t = player.get().current;
+      toast(`Can't play “${t?.title || 'this track'}” — skipping`);
+      if (errorSkips++ < 5) setTimeout(() => next(true), 800);
+    } else if (type === 'remote') {
+      const a = data?.action;
+      if (a === 'play') play();
+      else if (a === 'pause') pause();
+      else if (a === 'next') next();
+      else if (a === 'prev') prev();
+      else if (a === 'seek') seek(data.time || 0);
+    } else if (type === 'eq') {
+      if (data && data.ok === false) import('./eq.js').then((m) => m.eqFailed(data));
+    } else if (type === 'ready') {
+      const s = player.get();
+      import('./eq.js').then((m) => m.restoreEq());
+      bridge.cmd('volume', s.volume).catch(() => {});
+      if (s.muted) bridge.cmd('mute', true).catch(() => {});
+    }
+  });
+
+  // restore last session (paused, like Spotify)
+  const sess = loadJSON('tm.player.session', null);
+  if (sess?.current) {
+    player.set({
+      current: sess.current,
+      from: sess.from,
+      context: sess.context,
+      contextTracks: sess.contextTracks || [],
+      order: sess.order || [],
+      pos: sess.pos ?? -1,
+      userQueue: sess.userQueue || [],
+      status: { state: 5, time: sess.time || 0, duration: sess.current.durationSec || 0 },
+      likeStatus: sess.current.likeStatus || null,
+    });
+    uid = Math.max(uid, ...[sess.current, ...(sess.contextTracks || []), ...(sess.userQueue || [])].map((t) => t?._uid || 0)) + 1;
+  }
+}

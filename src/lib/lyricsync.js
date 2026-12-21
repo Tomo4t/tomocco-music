@@ -1,0 +1,165 @@
+// Smart lyric sync: a precise song clock, word timing (real or estimated), instrumental
+// breaks, and a per-song "nudge" when a song's lyrics run early or late.
+
+/** Parse LRC, including enhanced word tags: [00:12.34]<00:12.34>Hello <00:12.80>world */
+export function parseLRC(lrc) {
+  const lines = [];
+  for (const raw of String(lrc || '').split(/\r?\n/)) {
+    const tags = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    if (!tags.length) continue;
+    const body = raw.replace(/\[[^\]]*\]/g, '');
+    let words = null;
+    if (/<\d+:\d+(?:\.\d+)?>/.test(body)) {
+      words = [];
+      for (const m of body.matchAll(/<(\d+):(\d+(?:\.\d+)?)>([^<]*)/g)) {
+        const text = m[3];
+        if (text.trim()) words.push({ t: parseInt(m[1], 10) * 60 + parseFloat(m[2]), text: text.trim() });
+      }
+      if (!words.length) words = null;
+    }
+    const text = body.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    for (const m of tags) lines.push({ t: parseInt(m[1], 10) * 60 + parseFloat(m[2]), text, words });
+  }
+  return lines.sort((a, b) => a.t - b.t);
+}
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/**
+ * Turn lines into a timeline of entries:
+ *  { kind: 'line', t, end, text, words: [{t, text}], real }
+ *  { kind: 'gap',  t, end, intro? }   instrumental break (breathing dots)
+ *  { kind: 'end',  t }                 after the last line
+ */
+export function buildTimeline(lines, duration = 0) {
+  const out = [];
+  if (!lines?.length) return out;
+  const first = lines.find((l) => l.text);
+  if (first && first.t > 3) out.push({ kind: 'gap', t: 0, end: first.t, intro: true });
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const next = lines[i + 1];
+    const nextT = next ? next.t : Math.max(l.t + 4, duration || l.t + 6);
+    if (!l.text) {
+      // an empty LRC line = instrumental until the next line
+      if (nextT - l.t > 2.5) out.push({ kind: 'gap', t: l.t, end: nextT });
+      continue;
+    }
+    const chars = l.text.length;
+    const room = nextT - l.t;
+    // how long the line is actually being sung (rough, but close for most songs)
+    const sung = l.words ? Math.max(0.6, l.words[l.words.length - 1].t - l.t + 0.45) : clamp(chars * 0.085 + 0.5, 1.1, 7);
+    const sungEnd = l.t + Math.min(room - 0.1, sung);
+    let words = l.words;
+    if (!words) {
+      const parts = l.text.split(' ').filter(Boolean);
+      const weight = parts.map((p) => p.length + 1.5);
+      const total = weight.reduce((a, b) => a + b, 0);
+      let acc = 0;
+      words = parts.map((p, k) => {
+        const w = { t: l.t + ((sungEnd - l.t) * acc) / total, text: p };
+        acc += weight[k];
+        return w;
+      });
+    }
+    out.push({ kind: 'line', t: l.t, end: nextT, sungEnd, text: l.text, words, real: !!l.words });
+    // a long silence after a line -> show the break
+    if (next && nextT - sungEnd > 7) out.push({ kind: 'gap', t: sungEnd + 1.6, end: nextT });
+  }
+  const last = out[out.length - 1];
+  if (last && last.kind === 'line') out.push({ kind: 'end', t: (last.sungEnd || last.t) + 4 });
+  return out;
+}
+
+/** Index of the entry showing at time `now` (lines show a hair early so the eye is ready). */
+export function entryAt(timeline, now, lead = 0.12) {
+  let lo = 0;
+  let hi = timeline.length - 1;
+  let i = -1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    const tt = timeline[m].t - (timeline[m].kind === 'line' ? lead : 0);
+    if (tt <= now) (i = m), (lo = m + 1);
+    else hi = m - 1;
+  }
+  return i;
+}
+
+/** Next moment something changes after `now`. */
+export function nextChange(timeline, i, lead = 0.12) {
+  const n = timeline[i + 1];
+  if (!n) return null;
+  return n.t - (n.kind === 'line' ? lead : 0);
+}
+
+/** Song clock from player state. States carry `at` (when the time was read), so delays between windows don't matter. */
+export function makeClock() {
+  let base = { t: 0, at: Date.now(), running: false };
+  return {
+    update(st) {
+      const at = st.at || Date.now();
+      const running = !!st.playing && !st.buffering;
+      const before = this.now();
+      base = { t: st.time || 0, at, running };
+      return Math.abs(this.now() - before); // jump size (seek detection)
+    },
+    now() {
+      return base.t + (base.running ? (Date.now() - base.at) / 1000 : 0);
+    },
+    get running() {
+      return base.running;
+    },
+  };
+}
+
+// ---------- per-song nudge (shared by every window through localStorage) ----------
+const KEY = 'tm.lyrOffsets';
+const NOW_KEY = 'tm.lyrNow';
+function readAll() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+export function getOffset(id) {
+  return (id && readAll()[id]) || 0;
+}
+export function setOffset(id, v) {
+  if (!id) return;
+  const all = readAll();
+  const n = Math.round(clamp(v, -10, 10) * 10) / 10;
+  if (n) all[id] = n;
+  else delete all[id];
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {}
+  window.dispatchEvent(new Event('tm-offsets'));
+}
+export function onOffsets(cb) {
+  const f = (e) => (!e.key || e.key === KEY) && cb();
+  window.addEventListener('storage', f);
+  window.addEventListener('tm-offsets', f);
+  return () => {
+    window.removeEventListener('storage', f);
+    window.removeEventListener('tm-offsets', f);
+  };
+}
+/** Which song the lyrics are showing (so the editor's Sync buttons know what to nudge). */
+export function setNowShowing(track) {
+  try {
+    localStorage.setItem(NOW_KEY, JSON.stringify(track ? { id: track.videoId, title: track.title } : null));
+  } catch {}
+}
+export function getNowShowing() {
+  try {
+    return JSON.parse(localStorage.getItem(NOW_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+export function onNowShowing(cb) {
+  const f = (e) => e.key === NOW_KEY && cb(getNowShowing());
+  window.addEventListener('storage', f);
+  return () => window.removeEventListener('storage', f);
+}
