@@ -309,6 +309,10 @@ export const mockBridge = {
   },
   openScreenPrefs() {},
   sendMiniList() {},
+  onMiniPop(f) {
+    window.__mockPop = f;
+    return () => {};
+  },
   onMiniList(f) {
     window.__mockList = f;
     return () => {};
@@ -357,7 +361,9 @@ export const mockBridge = {
   onUpdate() {
     return () => {};
   },
-  miniCmd() {},
+  miniCmd(cmd, arg) {
+    (window.__mockCmds ||= []).push([cmd, arg]);
+  },
   onMiniCmd() {
     return () => {};
   },

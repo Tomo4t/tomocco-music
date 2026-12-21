@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('tm', {
   onMiniCmd: on('mini:cmd'),
   sendMiniList: (payload) => ipcRenderer.send('mini:list', payload),
   onMiniList: on('mini:list'),
+  onMiniPop: on('mini:pop'),
   toggleMini: (force) => ipcRenderer.invoke('mini:toggle', force),
   setMini: (p) => ipcRenderer.invoke('mini:set', p),
   miniPrefs: () => ipcRenderer.invoke('mini:prefs'),

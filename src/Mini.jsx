@@ -7,8 +7,8 @@
 // Bigger layouts get an ambient glow from the cover and the line being sung right now.
 // It has no playback logic: it shows state sent by the main window and sends commands back.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { flushSync, createPortal } from 'react-dom';
-import { VolumeButton, InlineVolume, PlaylistPanel } from './components/MiniExtras.jsx';
+import { flushSync } from 'react-dom';
+import { VolumeButton, InlineVolume, askPop } from './components/MiniExtras.jsx';
 import * as Icon from './components/Icons.jsx';
 import { useSlidePill } from './lib/slide.js';
 import { bridge } from './lib/api.js';
@@ -150,15 +150,13 @@ export default function Mini() {
       : h >= 250 && w >= 200
       ? 'card'
       : 'bar';
-  const listOpenRef = useRef(false);
   // Switch layouts with a view transition: art, title, controls and progress glide to their new spots.
   const [layout, setLayout] = useState(target);
   const vtRef = useRef(null);
   useLayoutEffect(() => {
     if (target === layout) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    // no morph while the song list is open (it would be drawn over the list)
-    if (!document.startViewTransition || reduce || listOpenRef.current) return setLayout(target);
+    if (!document.startViewTransition || reduce) return setLayout(target);
     try {
       vtRef.current?.skipTransition();
     } catch {}
@@ -203,14 +201,14 @@ export default function Mini() {
   const artists = s?.ad ? 'Ad' : (track?.artists || []).map((a) => a.name).join(', ');
 
   const segRef = useRef(null);
-  const [listOpen, setListOpen] = useState(false);
-  listOpenRef.current = listOpen;
+  // which pop-out is open ('vol' | 'list'): they live in their own window above / beside this one
+  const [popKind, setPopKind] = useState(null);
+  useEffect(() => bridge.onMiniPop?.((p) => setPopKind(p.kind)) || undefined, []);
   useSlidePill(segRef, prefs.pin + (edge ? '1' : '0'));
-  const panel = listOpen && !prefs.locked ? createPortal(<PlaylistPanel songKey={(track?.videoId || '') + '|' + (s?.upNext || []).map((n) => n.uid).join()} onClose={() => setListOpen(false)} />, document.body) : null;
   // volume + song list live with the playback controls, at every size
-  const volBtn = <VolumeButton vol={s?.volume} />;
+  const volBtn = <VolumeButton vol={s?.volume} open={popKind === 'vol'} />;
   const listBtn = (
-    <button className={'mb m-listbtn' + (listOpen ? ' on' : '')} title="All songs in this playlist" onClick={() => setListOpen((o) => !o)} disabled={!track}>
+    <button className={'mb m-listbtn' + (popKind === 'list' ? ' on' : '')} title="All songs in this playlist" onClick={(e) => askPop('list', e.currentTarget)} disabled={!track}>
       <Icon.List size={15} />
     </button>
   );
@@ -344,7 +342,7 @@ export default function Mini() {
 
   if (layout === 'wide')
     return (
-      <Shell panel={panel} edge={locked ? null : edge} bar={winBtns} className={'wide' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
+      <Shell edge={locked ? null : edge} bar={winBtns} className={'wide' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
         <div className="m-wide">
           <Art url={art} className="m-tile m-wide-art" />
           <div className="m-wide-main">
@@ -373,7 +371,7 @@ export default function Mini() {
 
   if (layout === 'art')
     return (
-      <Shell panel={panel} edge={locked ? null : edge} bar={winBtns} className={'art' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')}>
+      <Shell edge={locked ? null : edge} bar={winBtns} className={'art' + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')}>
         <div className="m-artlay">
           <Art url={art} className="m-artlay-art" />
           <div className="m-glass">
@@ -392,7 +390,7 @@ export default function Mini() {
 
   if (layout === 'bar')
     return (
-      <Shell panel={panel} edge={locked ? null : edge} bar={winBtns} className={'bar' + (tiny ? ' tiny' : '') + (midBar ? ' mid' : '') + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={midBar ? art : null}>
+      <Shell edge={locked ? null : edge} bar={winBtns} className={'bar' + (tiny ? ' tiny' : '') + (midBar ? ' mid' : '') + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={midBar ? art : null}>
         <Art url={art} className="m-tile m-bar-art" />
         <div className="m-bar-main">
           <div className="m-bar-top">
@@ -422,7 +420,7 @@ export default function Mini() {
     );
 
   return (
-    <Shell panel={panel} edge={locked ? null : edge} bar={winBtns} className={layout + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
+    <Shell edge={locked ? null : edge} bar={winBtns} className={layout + (locked ? ' locked' : '')} onMenu={() => !locked && c('menu')} ambient={art}>
       <div className="m-card">
         <div className="m-card-artwrap">
           <Art url={art} className="m-tile m-card-art" />
@@ -443,7 +441,7 @@ export default function Mini() {
         <div className="m-next">
           <div className="m-next-head">
             <span>Up next{s?.contextTitle ? ` · ${s.contextTitle}` : ''}</span>
-            <button className="m-chip" onClick={() => setListOpen(true)} title="Every song in this playlist">
+            <button className="m-chip" onClick={(e) => askPop('list', e.currentTarget)} title="Every song in this playlist">
               <Icon.List size={11} /> All
             </button>
             {s?.canSmart && (
@@ -474,11 +472,10 @@ export default function Mini() {
 }
 
 /** Window shell: content in the middle, options bar slides in at the top or bottom edge. */
-function Shell({ panel, edge, bar, className, onMenu, children, ambient }) {
+function Shell({ edge, bar, className, onMenu, children, ambient }) {
   return (
     <div className={'mini ' + className + (edge ? ' edge-' + edge : '')} onContextMenu={(e) => (e.preventDefault(), onMenu())}>
       <Ambient url={ambient} />
-      {panel}
       <div className="m-content" key={className.split(' ')[0]}>
         {children}
       </div>

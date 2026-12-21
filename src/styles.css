@@ -1341,10 +1341,6 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .sw.done .svw .echo .gh, .sw.todo .svw .echo .gh { max-width: 0; opacity: 0; }
 
 /* ===================== mini: volume ===================== */
-.m-volbtn { position: relative; display: inline-flex; }
-.m-vol-pop { position: fixed; left: 8px; right: 8px; bottom: 44px; z-index: 50; height: 36px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 8px; border-radius: 12px;
-  background: rgba(24, 24, 27, 0.96); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.08); animation: tabIn 0.18s var(--ease); -webkit-app-region: no-drag; }
-.m-vol-pop em { font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--sub); min-width: 22px; text-align: right; }
 .m-vol-track { position: relative; flex: 1; height: 18px; cursor: pointer; touch-action: none; outline: none; -webkit-app-region: no-drag; }
 .m-vol-track::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 4px; translate: 0 -50%; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
 .m-vol-fill { position: absolute; left: 0; top: 50%; height: 4px; translate: 0 -50%; border-radius: 999px; background: var(--text); transition: background 0.15s var(--ease); }
@@ -1362,9 +1358,9 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 @media (max-width: 300px) { .m-edge .m-win .m-seg button span { display: none; } }
 
 /* ===================== mini: playlist panel ===================== */
-.m-list { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: rgba(20, 20, 23, 0.97); backdrop-filter: blur(20px); animation: listIn 0.28s cubic-bezier(0.3, 0.9, 0.3, 1); -webkit-app-region: no-drag; }
+.m-list { width: 100%; height: 100%; display: flex; flex-direction: column; }
 @keyframes listIn { from { opacity: 0; transform: translateY(12px); } }
-.m-list-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 14px; -webkit-app-region: drag; }
+.m-list-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 14px; }
 .m-list-head .mb { -webkit-app-region: no-drag; }
 .m-list-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .m-list-title b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1450,7 +1446,6 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .lyo.motion-off .lyo-mote, .lyo.motion-off .sw.cur.holding .svw::before { display: none; }
 
 /* ===================== mini: volume + song list beside the controls (v1.1) ===================== */
-.m-vol-pop { bottom: auto; }
 .m-side { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .m-bar-top .m-side { margin: -3px 0 0 auto; }
 .m-wide-ctl .m-side { margin-left: auto; }
@@ -1472,3 +1467,27 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .mini.tiny .m-bar-art { width: min(40cqw, calc(100cqh - 16px), calc(100cqw - 146px)); height: min(40cqw, calc(100cqh - 16px), calc(100cqw - 146px)); }
 /* long titles fade out instead of being chopped mid-letter */
 .m-main-text .t { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
+
+/* ===================== mini pop-outs: volume + song list (own window, above / beside the player) ===================== */
+.m-pop { position: fixed; inset: 16px; overflow: hidden; border-radius: 16px; background: rgba(28, 28, 31, 0.98); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.08); color: var(--text);
+  opacity: 0; transform: translate(var(--px, 0), var(--py, 14px)) scale(0.94); transform-origin: var(--po, 50% 100%); pointer-events: none; will-change: opacity, transform;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.4, 0, 0.7, 0.4); }
+.m-pop.is-none { visibility: hidden; }
+.m-pop.is-vol { border-radius: 23px; }
+.m-pop.from-below { --py: -14px; --po: 50% 0%; }
+.m-pop.from-right { --px: -14px; --py: 0px; --po: 0% 50%; }
+.m-pop.from-left { --px: 14px; --py: 0px; --po: 100% 50%; }
+.m-pop.open { opacity: 1; transform: none; pointer-events: auto; transition: opacity 0.24s ease, transform 0.42s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.m-volpanel { height: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0 8px; box-sizing: border-box; }
+.m-volpanel em { font-style: normal; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--sub); }
+.m-vol-track.v { width: 30px; height: auto; flex: 1; }
+.m-vol-track.v::before { left: 50%; right: auto; top: 0; bottom: 0; width: 6px; height: auto; translate: -50% 0; }
+.m-vol-track.v .m-vol-fill { left: 50%; top: auto; bottom: 0; width: 6px; height: auto; translate: -50% 0; background: var(--accent); }
+.m-vol-track.v .m-vol-knob { left: 50%; top: auto; width: 14px; height: 14px; translate: -50% 50%; opacity: 1; }
+/* clicks and scrolling glide; dragging sticks to the pointer */
+.m-vol-fill { transition: width 0.2s cubic-bezier(0.2, 0.8, 0.3, 1), height 0.2s cubic-bezier(0.2, 0.8, 0.3, 1), background 0.15s var(--ease); }
+.m-vol-knob { transition: left 0.2s cubic-bezier(0.2, 0.8, 0.3, 1), bottom 0.2s cubic-bezier(0.2, 0.8, 0.3, 1), opacity 0.15s var(--ease); }
+.m-vol-track.held .m-vol-fill, .m-vol-track.held .m-vol-knob { transition: none; }
+.m-list-row { transition: background 0.25s var(--ease); }
+.m-list-row .t { transition: color 0.25s var(--ease); }
+@media (prefers-reduced-motion: reduce) { .m-pop, .m-pop.open { transform: none; } }

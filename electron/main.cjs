@@ -337,6 +337,7 @@ function applyMiniLook() {
   // locked: every click goes straight through to whatever is underneath.
   // The unlock button lives in its own tiny always-clickable window (badgeWin).
   miniWin.setIgnoreMouseEvents(!!settings.mini.locked);
+  if (settings.mini.locked) closePop();
   syncBadge();
 }
 
@@ -344,7 +345,7 @@ function applyMiniLook() {
 // The lyrics (and their Edit button / toolbar) live wherever the mini player lives.
 const lyrFollow = () => settings.mini.pin !== 'here';
 let pinnedSpace = 0; // the Space the mini player is pinned to (mac)
-const lyrWins = () => [lyricsWin, lyrBadge, lyrEdit].filter((w) => w && !w.isDestroyed());
+const lyrWins = () => [lyricsWin, lyrBadge, lyrEdit, popWin].filter((w) => w && !w.isDestroyed());
 
 /** Mini player: only touch its Space when its own mode changes (never on lyrics changes). */
 function updateSticky({ repin = false } = {}) {
@@ -509,10 +510,12 @@ function createMiniWindow() {
     }, 250);
   };
   miniWin.on('show', () => raiseFloaters());
-  miniWin.on('move', () => (placeBadge(), remember()));
-  miniWin.on('resize', () => (placeBadge(), remember()));
+  createPop();
+  miniWin.on('move', () => (placeBadge(), placePop(), remember()));
+  miniWin.on('resize', () => (placeBadge(), closePop(), remember()));
   miniWin.on('closed', () => {
     miniWin = null;
+    destroyPop();
     syncBadge();
     pinnedSpace = 0; // next time it opens, it lands on the Space you're on
     if (!quitting) {
@@ -529,6 +532,137 @@ function createMiniWindow() {
   saveSettings();
 }
 
+// ---------------- mini pop-outs: volume + song list ----------------
+// One transparent window that is always there but invisible and click-through while closed.
+// It's moved into place first, then its page animates the panel in and out, so nothing ever snaps,
+// flashes or resizes the mini player. Short players open it above, taller ones beside them.
+let popWin = null;
+let pop = { kind: null, anchor: null, side: 'above' };
+let popTimer = null;
+let popAwayAt = 0;
+let popClosedAt = 0;
+let popHeld = false; // dragging the slider
+const POP_PAD = 16; // room for the panel's shadow
+const POP_OUT_MS = 240; // matches the close animation in styles.css
+
+function createPop() {
+  destroyPop();
+  popWin = new BrowserWindow({
+    width: 80,
+    height: 200,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    alwaysOnTop: true,
+    backgroundColor: '#00000000',
+    ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
+  });
+  const w = popWin;
+  w.excludedFromShownWindowsMenu = true;
+  w.setIgnoreMouseEvents(true);
+  lockNavigation(w);
+  w.loadURL(rendererURL('mini-pop'));
+  w.once('ready-to-show', () => {
+    if (w.isDestroyed()) return;
+    if (!isMac) w.setAlwaysOnTop(true, 'screen-saver', 5);
+    if (lastPlayerState) w.webContents.send('player:state', lastPlayerState);
+    // after the mini has settled on its Space
+    setTimeout(() => {
+      if (w.isDestroyed()) return;
+      w.showInactive();
+      syncLyricsSpace(w);
+    }, 700);
+  });
+  w.on('closed', () => popWin === w && (popWin = null));
+}
+function destroyPop() {
+  clearTimeout(popTimer);
+  pop = { kind: null, anchor: null, side: 'above' };
+  if (popWin && !popWin.isDestroyed()) popWin.destroy();
+  popWin = null;
+}
+function sendPop() {
+  const st = { kind: pop.kind, side: pop.side };
+  for (const w of [miniWin, popWin]) if (w && !w.isDestroyed()) w.webContents.send('mini:pop', st);
+}
+/** Where the panel goes: { side, bounds }. Falls back to another side when there's no room. */
+function popPlacement(kind, a, b, wa) {
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const gap = 8;
+  const tall = b.height >= 240;
+  const vol = kind === 'vol';
+  const w = vol ? 46 : clamp(b.width, 300, 360);
+  const want = vol ? 176 : tall ? clamp(b.height, 320, 460) : 380;
+  const min = vol ? 176 : 240;
+  const room = { above: b.y - wa.y - gap, below: wa.y + wa.height - b.y - b.height - gap, right: wa.x + wa.width - b.x - b.width - gap, left: b.x - wa.x - gap };
+  const fits = (s) => (s === 'above' || s === 'below' ? room[s] >= min : room[s] >= w);
+  const order = tall ? ['right', 'left', 'above', 'below'] : ['above', 'below', 'right', 'left'];
+  const side = order.find(fits) || order[0];
+  const beside = side === 'right' || side === 'left';
+  const h = Math.round(clamp(want, min, beside ? wa.height - 8 : Math.max(min, room[side])));
+  const cx = b.x + a.x + a.w / 2;
+  const cy = b.y + a.y + a.h / 2;
+  let x = beside ? (side === 'right' ? b.x + b.width + gap : b.x - gap - w) : vol ? cx - w / 2 : b.x + b.width / 2 - w / 2;
+  let y = !beside ? (side === 'above' ? b.y - gap - h : b.y + b.height + gap) : vol ? cy - h / 2 : b.y + b.height - h;
+  x = clamp(x, wa.x + 2, wa.x + wa.width - w - 2);
+  y = clamp(y, wa.y + 2, wa.y + wa.height - h - 2);
+  return { side, bounds: { x: Math.round(x) - POP_PAD, y: Math.round(y) - POP_PAD, width: Math.round(w) + POP_PAD * 2, height: h + POP_PAD * 2 } };
+}
+function placePop() {
+  if (!pop.kind || !popWin || popWin.isDestroyed() || !miniWin || miniWin.isDestroyed()) return;
+  const b = miniWin.getBounds();
+  const p = popPlacement(pop.kind, pop.anchor, b, screen.getDisplayMatching(b).workArea);
+  pop.side = p.side;
+  popWin.setBounds(p.bounds);
+}
+function openPop(kind, anchor) {
+  if (!popWin || popWin.isDestroyed()) return;
+  pop = { kind, anchor, side: 'above' };
+  popAwayAt = Date.now() + 1500;
+  placePop();
+  popWin.setIgnoreMouseEvents(false);
+  sendPop();
+}
+function closePop(then) {
+  if (typeof then !== 'function') then = null;
+  if (!pop.kind) return then?.();
+  pop.kind = null;
+  popHeld = false;
+  popClosedAt = Date.now();
+  sendPop();
+  if (popWin && !popWin.isDestroyed()) popWin.setIgnoreMouseEvents(true);
+  clearTimeout(popTimer);
+  if (then) popTimer = setTimeout(then, POP_OUT_MS);
+}
+function togglePop(arg) {
+  const kind = arg?.kind;
+  if (kind !== 'vol' && kind !== 'list') return;
+  const n = (v) => Math.max(0, Math.min(2000, Number(v) || 0));
+  const anchor = { x: n(arg.x), y: n(arg.y), w: n(arg.w), h: n(arg.h) };
+  clearTimeout(popTimer);
+  if (pop.kind === kind) return closePop();
+  // let whatever is open (or still fading out) leave before the window moves
+  if (pop.kind) return closePop(() => openPop(kind, anchor));
+  const left = POP_OUT_MS - (Date.now() - popClosedAt);
+  if (left > 0) popTimer = setTimeout(() => openPop(kind, anchor), left);
+  else openPop(kind, anchor);
+}
+/** The volume panel leaves by itself a moment after the pointer does. */
+function watchPop(p, mini) {
+  if (pop.kind !== 'vol' || !popWin || popWin.isDestroyed()) return;
+  const over = (r) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
+  if (popHeld || over(mini) || over(popWin.getBounds())) popAwayAt = Date.now() + 900;
+  else if (Date.now() > popAwayAt) closePop();
+}
+
 // Hover detection done here (not in the page): macOS doesn't send mouse moves to the page over
 // draggable areas or to unfocused windows, so the options bar would not appear there.
 let miniHoverTimer = null;
@@ -540,6 +674,7 @@ function miniHoverWatch() {
     if (!miniWin || miniWin.isDestroyed()) return clearInterval(miniHoverTimer);
     const p = screen.getCursorScreenPoint();
     const b = miniWin.getBounds();
+    watchPop(p, b);
     const inside = !settings.mini.locked && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
     // gesture: the bar only comes up when the pointer reaches the bottom edge;
     // once up, it stays while the pointer is over the mini player
@@ -695,6 +830,7 @@ function raiseFloaters() {
     [lyricsWin, 2],
     [lyrBadge, 3],
     [lyrEdit, 4],
+    [popWin, 5],
   ];
   for (const [w, rel] of list) {
     if (!w || w.isDestroyed() || !w.isVisible()) continue;
@@ -1187,51 +1323,28 @@ ipcMain.on('player:state', (e, state) => {
   lastPlayerState = state;
   discord.update(state, { showPaused: !!settings.discord.showPaused });
   if (Array.isArray(state?.playlists)) lastPlaylists = state.playlists;
-  if (miniWin && !miniWin.isDestroyed()) miniWin.webContents.send('player:state', state);
+  for (const w of [miniWin, popWin]) if (w && !w.isDestroyed()) w.webContents.send('player:state', state);
   if (lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.webContents.send('player:state', state);
 });
 // mini -> main: control commands
 ipcMain.on('mini:cmd', (e, cmd, arg) => {
-  if (!miniWin || e.sender !== miniWin.webContents) return;
+  const fromPop = popWin && !popWin.isDestroyed() && e.sender === popWin.webContents;
+  if (!miniWin || (e.sender !== miniWin.webContents && !fromPop)) return;
+  if (cmd === 'pop') return togglePop(arg);
+  if (cmd === 'pop-close') return closePop();
+  if (cmd === 'pop-hold') return void (popHeld = !!arg);
   if (cmd === 'open-main') return showMain();
   if (cmd === 'menu') return showMiniMenu();
   if (cmd === 'add-menu') return showAddMenu(miniWin);
   if (cmd === 'lyrics') return toggleLyrics();
   if (cmd === 'close') return toggleMini(false);
-  if (cmd === 'list-size') return miniListSize(!!arg);
   sendToMain('mini:cmd', { cmd, arg });
 });
 // the app answers the mini's "show me the whole playlist" request
 ipcMain.on('mini:list', (e, payload) => {
   if (!mainWin || e.sender !== mainWin.webContents) return;
-  if (miniWin && !miniWin.isDestroyed()) miniWin.webContents.send('mini:list', payload);
+  if (popWin && !popWin.isDestroyed()) popWin.webContents.send('mini:list', payload);
 });
-// a small mini grows while its song list is open, then goes back to its size
-let listRestore = null;
-function miniListSize(open) {
-  if (!miniWin || miniWin.isDestroyed()) return;
-  const b = miniWin.getBounds();
-  if (open) {
-    if (b.height >= 320 && b.width >= 280) return;
-    const wa = screen.getDisplayMatching(b).workArea;
-    const width = Math.max(b.width, 300);
-    const height = Math.max(b.height, 360);
-    let y = b.y + b.height - height; // grow upward (the mini usually sits low on the screen)
-    if (y < wa.y) y = Math.min(b.y, wa.y + wa.height - height);
-    let x = Math.min(b.x, wa.x + wa.width - width);
-    listRestore = { from: b, to: { x, y, width, height } };
-    miniWin.setBounds({ x, y, width, height }, true);
-  } else if (listRestore) {
-    const now = miniWin.getBounds();
-    const t = listRestore.to;
-    // only shrink back if the user didn't resize it meanwhile
-    if (Math.abs(now.width - t.width) < 4 && Math.abs(now.height - t.height) < 4) {
-      const f = listRestore.from;
-      miniWin.setBounds({ x: f.x + now.x - t.x, y: f.y + now.y - t.y, width: f.width, height: f.height }, true);
-    }
-    listRestore = null;
-  }
-}
 ipcMain.handle('mini:toggle', (_e, force) => toggleMini(force));
 ipcMain.handle('lyrics:toggle', (_e, force) => toggleLyrics(force));
 ipcMain.handle('lyrics:set', (_e, p) => setLyricsPref(p || {}));
