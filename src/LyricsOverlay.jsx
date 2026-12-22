@@ -520,6 +520,26 @@ function ScreenAccess() {
     </span>
   );
 }
+/** Which app and colours the show last picked up (or why it couldn't). */
+function StageSees() {
+  const [v, setV] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const read = () => bridge.stageSees?.().then((x) => live && setV(x)).catch(() => {});
+    read();
+    const t = setInterval(read, 1500);
+    return () => ((live = false), clearInterval(t));
+  }, []);
+  if (!v || (!v.at && !v.error)) return null;
+  return (
+    <span className="lyo-note lyo-sees" title={v.error || 'The main, second and highlight colour of the app the show was last on'}>
+      {v.at ? <>Last seen: {v.app || `your screen${v.note ? ` (${v.note})` : ''}`}</> : 'Couldn’t read the colours: ' + v.error}
+      {v.colours.map((c, i) => (
+        <i key={i} style={{ background: `rgb(${c.join(',')})` }} />
+      ))}
+    </span>
+  );
+}
 const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', adapt: 'off', textCase: 'normal', tracking: -1, radius: 18, lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, sparks: true, echo: true, pulse: true, rings: true, fx: 'normal', motion: 'smooth' };
 
 // Sends at most once per frame; the last value always lands.
@@ -854,6 +874,7 @@ export function EditBar({ prefs, onLocal }) {
               </Field>
             )}
             {p.roam && <ScreenAccess />}
+            {p.roam && (p.palette || 'screen') === 'screen' && <StageSees />}
             {p.roam && <span className="lyo-note">Press Done to start the show.</span>}
             <button className="ghost" onClick={() => set({ reset: true })} title="Move it back to the bottom of the screen">
               Default spot

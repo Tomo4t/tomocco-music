@@ -340,6 +340,48 @@ function roundWindow(win, radius) {
   });
 }
 
+// ---------- which app are you in? ----------
+let fa = null;
+let faLast = { at: 0, name: '', pid: 0 };
+/** Name of the app in front ({ name, pid }), straight from macOS, whatever kind of window it uses. */
+function frontApp() {
+  if (process.platform !== 'darwin' || !load()) return faLast;
+  if (Date.now() - faLast.at < 400) return faLast;
+  faLast.at = Date.now();
+  const guard = path.join(app.getPath('userData'), 'frontapp-guard.json');
+  try {
+    let first = false;
+    if (!fa) {
+      try {
+        if (JSON.parse(fs.readFileSync(guard, 'utf8')).busy) return faLast;
+      } catch {}
+      fs.writeFileSync(guard, '{"busy":true}');
+      first = true;
+      const objc = require('koffi').load('/usr/lib/libobjc.A.dylib');
+      const sel = objc.func('uint64 sel_registerName(const char *name)');
+      fa = {
+        obj: objc.func('objc_msgSend', 'uint64', ['uint64', 'uint64']),
+        int: objc.func('objc_msgSend', 'int32', ['uint64', 'uint64']),
+        str: objc.func('objc_msgSend', 'const char *', ['uint64', 'uint64']),
+        cls: objc.func('uint64 objc_getClass(const char *name)')('NSWorkspace'),
+        S: Object.fromEntries(['sharedWorkspace', 'frontmostApplication', 'localizedName', 'processIdentifier', 'UTF8String'].map((n) => [n, sel(n)])),
+      };
+    }
+    const ws = fa.cls ? fa.obj(fa.cls, fa.S.sharedWorkspace) : 0;
+    const a = ws ? fa.obj(ws, fa.S.frontmostApplication) : 0;
+    if (a) {
+      const pid = fa.int(a, fa.S.processIdentifier);
+      const n = fa.obj(a, fa.S.localizedName);
+      // (clicking our own mini player doesn't mean you left the app you were in)
+      if (pid !== process.pid && n) faLast = { at: Date.now(), name: String(fa.str(n, fa.S.UTF8String) || ''), pid };
+    }
+    if (first) fs.writeFileSync(guard, '{"ok":true}');
+  } catch (e) {
+    lastError = 'front app: ' + String(e && e.message ? e.message : e).slice(0, 140);
+  }
+  return faLast;
+}
+
 // ---------- which windows are open, and where (positions only, no titles or contents) ----------
 let wl = null;
 let wlOff = false;
@@ -349,6 +391,7 @@ function listWindows(ownPid) {
   if (process.platform !== 'darwin' || wlOff) return [];
   if (Date.now() - wlLast.at < 200) return wlLast.list;
   wlLast.at = Date.now();
+  const front = frontApp().pid;
   try {
     let first = false;
     if (!wl) {
@@ -356,6 +399,7 @@ function listWindows(ownPid) {
       try {
         if (JSON.parse(fs.readFileSync(wlGuard(), 'utf8')).busy) {
           wlOff = true;
+          lastError = 'windows: switched off after a crash';
           return [];
         }
       } catch {}
@@ -385,19 +429,24 @@ function listWindows(ownPid) {
         const v = wl.get(d, wl.K[k]);
         return v && wl.num(v, 13, buf) ? buf.readDoubleLE(0) : 0;
       };
-      const n = Math.min(80, Number(wl.count(arr)));
+      const n = Math.min(120, Number(wl.count(arr)));
       for (let i = 0; i < n && out.length < 14; i++) {
         const d = wl.at(arr, i);
-        if (!d || num(d, 'Layer') !== 0 || num(d, 'OwnerPID') === ownPid || num(d, 'Alpha') < 0.1) continue;
+        const layer = d ? num(d, 'Layer') : -1;
+        const pid = d ? num(d, 'OwnerPID') : 0;
+        // normal windows, plus those of the app you're in on whatever layer it uses (full-screen games)
+        if (!d || pid === ownPid || (layer !== 0 && pid !== front) || num(d, 'Alpha') < 0.1) continue;
         const b = wl.get(d, wl.K.Bounds);
         if (!b || !wl.rect(b, buf)) continue;
         const r = { id: num(d, 'Number'), x: Math.round(buf.readDoubleLE(0)), y: Math.round(buf.readDoubleLE(8)), width: Math.round(buf.readDoubleLE(16)), height: Math.round(buf.readDoubleLE(24)) };
         if (!(r.width > 120 && r.height > 80)) continue;
-        if (!out.length) {
+        if (layer && !(r.width >= 800 && r.height >= 500)) continue; // its menus and small floating things
+        {
           // the app in front: its name decides the style of the lyrics (names of apps only, never of documents)
           const n = wl.get(d, wl.K.OwnerName);
           const tb = Buffer.alloc(256);
           if (n && wl.text(n, tb, 256, 0x08000100)) r.app = tb.toString('utf8', 0, Math.max(0, tb.indexOf(0)));
+          r.pid = pid;
         }
         out.push(r);
       }
@@ -452,4 +501,4 @@ function reset() {
 
 module.exports = {
   activeSpace,
-  releaseSticky, applyMode, keepOnTop, status, reset, setSticky, roundWindow, listWindows, buttonDown };
+  releaseSticky, applyMode, keepOnTop, status, reset, setSticky, roundWindow, listWindows, buttonDown, frontApp };

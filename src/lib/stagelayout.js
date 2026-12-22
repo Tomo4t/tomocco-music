@@ -16,12 +16,14 @@ export function rng(seed) {
  * scene: { cols, rows, d (detail), m (movement) } with 0..255 values; w, h: screen size.
  * avoid: rects nobody may cover (the mini player), inset: menu bar / Dock, cursor: { x, y }.
  */
-export function costMap(scene, { w, h, avoid = [], inset = { l: 0, t: 0, r: 0, b: 0 }, cursor = null }) {
+export function costMap(scene, { w, h, avoid = [], inset = { l: 0, t: 0, r: 0, b: 0 }, cursor = null, art = false }) {
   const { cols, rows } = scene;
   const cw = w / cols;
   const ch = h / rows;
   const raw = new Float32Array(cols * rows);
   for (let i = 0; i < raw.length; i++) raw[i] = Math.min(1, scene.d[i] / 255 + (scene.m[i] / 255) * 1.4);
+  // games and films: painted detail and things moving are fine to cover, text and buttons still aren't
+  if (art) for (let i = 0; i < raw.length; i++) raw[i] = Math.max(0, Math.min(1, (scene.d[i] / 255 - 0.2) * 1.45));
   const c = new Float32Array(cols * rows);
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < cols; x++) {

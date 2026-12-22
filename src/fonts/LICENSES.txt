@@ -1,5 +1,5 @@
 The typefaces in this folder come from the Fontsource packages on npm and are free to use, share and bundle.
-SIL Open Font License 1.1 (https://openfontlicense.org): JetBrains Mono, Space Grotesk, Pixelify Sans, Playfair Display, Fredoka, Anton, Unbounded, Lilita One, Lalezar
+SIL Open Font License 1.1 (https://openfontlicense.org): JetBrains Mono, Space Grotesk, Pixelify Sans, Playfair Display, Fredoka, Kreon, Anton, Unbounded, Lilita One, Lalezar
 Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0): Permanent Marker
 
 == jetbrains-mono
@@ -22,6 +22,8 @@ Copyright 2017 The Playfair Display Project Authors (https://github.com/clausegg
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
+== kreon
+Copyright 2018 The Kreon Project Authors (https://github.com/googlefonts/kreon), with Reserved Font Name "Kreon"
 == fredoka
 Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
 

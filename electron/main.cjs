@@ -11,6 +11,7 @@ const { createUpdater } = require('./updater.cjs');
 const discord = require('./discord.cjs');
 const macwin = require('./macwin.cjs');
 const winwin = require('./winwin.cjs');
+const { palette } = require('./palette.cjs');
 const { createLocalMusic } = require('./localmusic.cjs');
 const APP_VERSION = process.env.TM_BUNDLE_VERSION || app.getVersion();
 
@@ -983,10 +984,8 @@ function lyrBox() {
 function lyrPadFor(b) {
   if (roaming()) {
     // whole-screen show: the window covers the display (your lyrics box stays remembered)
-    // (macOS never lets a window start above the menu bar, so the stage begins right below it)
-    const D = roamDisplay().bounds;
-    const top = isMac ? roamDisplay().workArea.y : D.y;
-    const s = { x: D.x, y: top, width: D.width, height: D.y + D.height - top };
+    // (enableLargerThanScreen lets it reach under the menu bar too, which full-screen apps and games hide)
+    const s = roamDisplay().bounds;
     return { l: b.x - s.x, t: b.y - s.y, r: s.x + s.width - b.x - b.width, b: s.y + s.height - b.y - b.height };
   }
   if (!settings.lyrics.locked || settings.lyrics.bgStyle === 'glass') return { l: 0, t: 0, r: 0, b: 0 }; // glass frosts the whole window
@@ -1076,7 +1075,7 @@ function createLyricsWindow() {
     focusable: true,
     alwaysOnTop: true,
     backgroundColor: '#00000000',
-    ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
+    ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true, enableLargerThanScreen: true } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
   lockNavigation(lyricsWin);
@@ -1403,35 +1402,48 @@ let ownRects = []; // where our own words are, so their colours aren't mistaken 
 ipcMain.on('stage:own', (e, l) => {
   if (lyricsWin && !lyricsWin.isDestroyed() && e.sender === lyricsWin.webContents && Array.isArray(l)) ownRects = l.slice(0, 80);
 });
-/** The strongest colours of the window in front (what gives the app its look), most present first. */
-function screenPalette(bmp, w, h, k, S) {
-  const front = openWindows()[0];
-  const box = front ? [front.x - S.x, front.y - S.y, front.x - S.x + front.width, front.y - S.y + front.height] : [0, 0, S.width, S.height];
-  const x0 = Math.max(4, Math.round(box[0] * k)), y0 = Math.max(4, Math.round(box[1] * k));
-  const x1 = Math.min(w - 4, Math.round(box[2] * k)), y1 = Math.min(h - 4, Math.round(box[3] * k));
-  if (x1 - x0 < 20 || y1 - y0 < 20) return null;
-  const skip = new Uint8Array(w * h);
-  for (const r of ownRects) for (let y = Math.max(0, Math.floor((r[1] - 24) * k)); y < Math.min(h, (r[1] + r[3] + 24) * k); y++) skip.fill(1, y * w + Math.max(0, Math.floor((r[0] - 24) * k)), y * w + Math.min(w, Math.ceil((r[0] + r[2] + 24) * k)));
-  const bins = Array.from({ length: 24 }, () => [0, 0, 0, 0]);
-  let n = 0, lum = 0, col = 0;
-  for (let y = y0; y < y1; y++)
-    for (let x = x0; x < x1; x++) {
-      const i = y * w + x;
-      if (skip[i]) continue;
-      const b = bmp[i * 4], g = bmp[i * 4 + 1], r = bmp[i * 4 + 2];
-      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn;
-      n++;
-      lum += r * 0.2126 + g * 0.7152 + b * 0.0722;
-      col += c;
-      if (c < 34) continue;
-      const hue = mx === r ? ((g - b) / c + 6) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
-      const q = bins[Math.floor(hue * 4) % 24];
-      q[0] += r * c; q[1] += g * c; q[2] += b * c; q[3] += c;
+/** The window you're really looking at: the first one that shows a good part of itself on this screen. */
+function frontWindow(S) {
+  const list = openWindows();
+  if (isMac) {
+    // macOS says which app it is; its windows say how much of the screen it takes
+    const a = macwin.frontApp();
+    if (a.name) {
+      const mine = list.filter((f) => f.pid === a.pid && f.x < S.x + S.width && f.y < S.y + S.height && f.x + f.width > S.x && f.y + f.height > S.y);
+      const big = mine.sort((p, q) => q.width * q.height - p.width * p.height)[0];
+      if (big) return { ...big, app: a.name, full: big.x <= S.x + 2 && big.y <= S.y + 2 && big.x + big.width >= S.x + S.width - 2 && big.y + big.height >= S.y + S.height - 2 };
+      // no window to be found: the app draws straight to the screen (or has only its desktop, like Finder)
+      if (!list.length || !/^finder$/i.test(a.name)) return { app: a.name, id: 0, x: S.x, y: S.y, width: S.width, height: S.height, full: !list.length };
     }
-  if (n < 400) return null;
-  const colours = bins.filter((q) => q[3] > n * 0.12).sort((a, b) => b[3] - a[3]).slice(0, 5).map((q) => [q[0] / q[3], q[1] / q[3], q[2] / q[3], q[3] / n]);
-  return { app: front?.app || '', light: lum / n / 255, colour: Math.min(1, col / n / 90), colours, box: [x0 / w, y0 / h, x1 / w, y1 / h] };
+  }
+  for (const f of list) {
+    const vw = Math.min(f.x + f.width, S.x + S.width) - Math.max(f.x, S.x);
+    const vh = Math.min(f.y + f.height, S.y + S.height) - Math.max(f.y, S.y);
+    if (vw > 0 && vh > 0 && (vw * vh) / (S.width * S.height) > 0.12) return { ...f, full: vw >= S.width - 2 && vh >= S.height - 2 };
+  }
+  return null;
 }
+let stageSees = { app: '', colours: [], at: 0, error: '' }; // shown in the lyrics editor
+/** Colour scheme of the window in front (the whole screen if that can't be told). */
+function screenPalette(bmp, w, h, k, S, front) {
+  const skip = new Uint8Array(w * h);
+  for (const r of ownRects) {
+    const xa = Math.max(0, Math.floor((r[0] - 24) * k)), xb = Math.min(w, Math.ceil((r[0] + r[2] + 24) * k));
+    if (!(xb > xa)) continue;
+    for (let y = Math.max(0, Math.floor((r[1] - 24) * k)); y < Math.min(h, (r[1] + r[3] + 24) * k); y++) skip.fill(1, y * w + xa, y * w + xb);
+  }
+  // the mini player isn't part of the app either
+  for (const m of [miniWin, popWin]) {
+    if (!m || m.isDestroyed() || !m.isVisible()) continue;
+    const b = m.getBounds();
+    const xa = Math.max(0, Math.floor((b.x - S.x - 6) * k)), xb = Math.min(w, Math.ceil((b.x - S.x + b.width + 6) * k));
+    if (xb > xa) for (let y = Math.max(0, Math.floor((b.y - S.y - 6) * k)); y < Math.min(h, (b.y - S.y + b.height + 6) * k); y++) skip.fill(1, y * w + xa, y * w + xb);
+  }
+  const box = front && !front.full ? [front.x - S.x, front.y - S.y, front.x - S.x + front.width, front.y - S.y + front.height].map((v) => v * k) : [0, 0, w, h];
+  const p = palette(bmp, w, h, box, skip) || palette(bmp, w, h, [0, 0, w, h], skip) || palette(bmp, w, h, [0, 0, w, h], null);
+  return p && { ...p, app: front?.app || '', full: !!front?.full };
+}
+ipcMain.handle('stage:sees', () => ({ ...stageSees, note: isMac && !stageSees.app ? macwin.status().error || 'no name from macOS' : '' }));
 ipcMain.on('stage:grab', (e, on) => {
   if (!lyricsWin || lyricsWin.isDestroyed() || e.sender !== lyricsWin.webContents) return;
   grabWant = on;
@@ -1513,11 +1525,31 @@ function roamTick() {
   }
   if (lastPlayerState?.playing && !sceneBusy && Date.now() - sceneAt > 1100) lookAtScreen(d);
 }
+const inTime = (ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('no picture in time')), ms))]);
+/** A small picture of the screen; if macOS won't give one (some full-screen games), of the game's own window. */
+async function lookAt(d, front) {
+  try {
+    const img = await inTime(4000, grabScreen(d));
+    const bmp = img.toBitmap();
+    let some = false;
+    for (let i = 0; i < bmp.length && !some; i += 404) some = bmp[i] > 6 || bmp[i + 1] > 6 || bmp[i + 2] > 6;
+    if (some || !front?.full) return img;
+    throw new Error('black picture');
+  } catch (e) {
+    grabbed.p = null;
+    if (!front?.full) throw e;
+    const list = await inTime(4000, desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 480, height: Math.round((d.bounds.height * 480) / d.bounds.width) } }));
+    const src = list.find((x) => x.id.split(':')[1] === String(front.id)) || list.find((x) => front.app && x.name === front.app);
+    if (!src || src.thumbnail.isEmpty()) throw e;
+    return src.thumbnail.resize({ width: 480, height: Math.round((d.bounds.height * 480) / d.bounds.width) });
+  }
+}
 async function lookAtScreen(d) {
   sceneBusy = true;
   sceneAt = Date.now();
   try {
-    const img = await grabScreen(d);
+    const front = frontWindow(d.bounds);
+    const img = await lookAt(d, front);
     if (!roaming()) return;
     const { width: w, height: fullH } = img.getSize();
     // the part of the screen the stage covers
@@ -1564,9 +1596,18 @@ async function lookAtScreen(d) {
     scenePrev = grey;
     // an all-black picture means macOS hasn't given permission: say nothing rather than guess
     if (!process.env.TM_BLACK_OK && !grey.some((v) => v > 4) && !(isMac && systemPreferences.getMediaAccessStatus('screen') === 'granted')) return;
-    const wa = d.workArea;
-    lyricsWin.webContents.send('lyrics:scene', { cols, rows, d: dd, m: mm, rgb, look: screenPalette(bmp, w, h, k, S), inset: { l: Math.max(0, wa.x - S.x), t: Math.max(0, wa.y - S.y), r: Math.max(0, S.x + S.width - wa.x - wa.width), b: Math.max(0, S.y + S.height - wa.y - wa.height) } });
+    // a full-screen app hides the menu bar and the Dock
+    const wa = front?.full ? S : d.workArea;
+    let look = null;
+    try {
+      look = screenPalette(bmp, w, h, k, S, front);
+    } catch (e) {
+      stageSees = { ...stageSees, error: String(e?.message || e).slice(0, 120) };
+    }
+    if (look) stageSees = { app: look.app, colours: [look.main, look.second, look.accent].filter(Boolean), at: Date.now(), error: '' };
+    lyricsWin.webContents.send('lyrics:scene', { cols, rows, d: dd, m: mm, rgb, look, inset: { l: Math.max(0, wa.x - S.x), t: Math.max(0, wa.y - S.y), r: Math.max(0, S.x + S.width - wa.x - wa.width), b: Math.max(0, S.y + S.height - wa.y - wa.height) } });
   } catch (e) {
+    stageSees = { ...stageSees, error: String(e?.message || e).slice(0, 120) };
     if (process.env.TM_DEBUG) console.log('scene:', e);
   } finally {
     sceneBusy = false;

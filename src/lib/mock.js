@@ -325,6 +325,7 @@ export const mockBridge = {
     window.__mockAdapt = f;
     return () => {};
   },
+  stageSees: async () => window.__mockSees || { app: 'Slay the Spire 2', colours: [[61, 122, 161], [42, 53, 103], [210, 170, 90]], at: Date.now(), error: '' },
   stageOwn() {},
   stageGrab: (on) => (window.__mockGrab = on),
   perms: async () => [{ id: 'screen', on: !!window.__mockPerm }],

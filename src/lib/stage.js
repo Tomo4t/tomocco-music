@@ -131,22 +131,20 @@ export class Stage {
     let n = 0;
     const [x0, y0, x1, y1] = l.box;
     for (let y = Math.floor(y0 * s.rows); y < y1 * s.rows; y++) for (let x = Math.floor(x0 * s.cols); x < x1 * s.cols; x++) ((motion += s.m[y * s.cols + x] / 255), n++);
-    const m = { light: l.light, colour: l.colour, motion: n ? motion / n : 0 };
+    const m = { light: l.light, colour: l.colour, motion: n ? motion / n : 0, full: l.full };
     const o = this.mood;
     const same = o && this.moodApp === l.app;
-    this.mood = same ? { light: mixn(o.light, m.light, 0.3), colour: mixn(o.colour, m.colour, 0.3), motion: mixn(o.motion, m.motion, 0.2) } : m;
+    this.mood = same ? { light: mixn(o.light, m.light, 0.3), colour: mixn(o.colour, m.colour, 0.3), motion: mixn(o.motion, m.motion, 0.2), full: l.full } : m;
     this.moodApp = l.app;
-    const hues = [];
-    for (const c of l.colours) {
-      const q = hueOf(c);
-      if (q.c > 0.045 && hues.every((h) => apart(h.h, q.h) > 28)) hues.push({ h: q.h, w: c[3] });
-    }
+    // main colour, second colour, highlight: { h: hue, c: how colourful it is in the app itself }
+    const hues = [l.main, l.second, l.accent].map((c) => (c ? hueOf(c) : null)).map((q) => (q && q.c > 0.03 ? q : null));
+    if (!hues[0]) hues.length = 0;
     // keep the palette steady: only a clearly different one replaces it
     const now = this.pal;
-    const moved = hues.length !== now.length || hues.some((h, i) => !now[i] || apart(h.h, now[i].h) > 22);
-    if (!same || !now.length) this.pal = hues.slice(0, 3);
+    const moved = hues.length !== now.length || hues.some((h, i) => !h !== !now[i] || (h && apart(h.h, now[i].h) > 22));
+    if (!same || !now.length) this.pal = hues;
     else if (moved) {
-      if (++this.palWait >= 3) this.pal = hues.slice(0, 3);
+      if (++this.palWait >= 3) this.pal = hues;
       else return;
     }
     this.palWait = 0;
@@ -420,8 +418,11 @@ export class Stage {
     const bl = behind ? oklab(behind)[0] : 0.5;
     // plain dark -> glow, plain light -> rich; everything else gets the sticker edge
     const kind = !behind || busy > 0.11 || (bl > 0.38 && bl < 0.86) ? 'edge' : bl <= 0.38 ? 'glow' : 'rich';
-    const make = (h, hot) => (kind === 'glow' ? vivid(h, behind, true, hot ? 6 : 5) : vivid(h, kind === 'rich' ? behind : [255, 255, 255], false, 3.1));
     const roles = this.hues();
+    // the sticker edge follows the app: a deep tone of its main colour in dark apps and games, white in light ones
+    const deep = this.dark;
+    const edge = deep ? lch(0.2, 0.06, this.game ? roles[1].h : roles[0].h) : [255, 255, 255];
+    const make = (q, hot) => (kind === 'glow' ? vivid(q.h, behind, true, hot ? 6 : 5, q.C) : kind === 'rich' ? vivid(q.h, behind, false, 3.1, q.C) : deep ? vivid(q.h, edge, true, hot ? 7 : 6, q.C) : vivid(q.h, edge, false, 3.1, q.C));
     const h1 = big ? roles[2] : roles[0];
     const h2 = roles[1];
     const best = (h) => {
@@ -429,7 +430,7 @@ export class Stage {
       let c = make(h, true);
       if (!behind || kind !== 'edge') {
         const far = (q) => (behind ? Math.hypot(...oklab(q).map((v, k) => v - oklab(behind)[k])) : 1);
-        for (const o of [roles[1], roles[2], h + 180]) if (far(c) < 0.25) c = make(o, true);
+        for (const o of [roles[1], roles[2], { h: h.h + 180, C: 0.2 }]) if (far(c) < 0.25) c = make(o, true);
       }
       return c;
     };
@@ -440,7 +441,7 @@ export class Stage {
       hl = standOut(hex(p.hl), behind, 5, true);
       lc = standOut(hex(p.color), behind, 5, true);
     }
-    return { hl: css(hl), lc: css(lc), kind, tint: lch(0.36, 0.14, hueOf(hl).h).map(Math.round).join(','), fill: css(vivid(h1, [255, 255, 255], false, 3.3)), fill2: css(vivid(h2, [255, 255, 255], false, 3.3)) };
+    return { hl: css(hl), lc: css(lc), kind, tint: lch(0.36, 0.14, hueOf(hl).h).map(Math.round).join(','), edge: css(edge), fill: css(vivid(h1.h, [255, 255, 255], false, 3.3, h1.C)), fill2: css(vivid(h2.h, [255, 255, 255], false, 3.3, h2.C)) };
   }
   /**
    * Three colours with fixed jobs: the word being sung, the words already sung, the one big word.
@@ -455,13 +456,31 @@ export class Stage {
     };
     const base = hueFrom(p.accent || '#D9553F') ?? 32;
     const cover = p.hues || [];
+    // from the app: its own hues, and about as strong as they are there (a painted game stays painterly, a neon app neon)
+    if (p.palette !== 'mine' && p.palette !== 'song' && this.pal[0]) {
+      const as = (q) => q && { h: q.h, C: Math.max(0.12, Math.min(0.26, q.c * 1.45)) };
+      const [m, sec, acc] = this.pal.map(as);
+      const other = acc || sec || { h: (m.h + 180) % 360, C: 0.17 };
+      // in a full-screen game the sung word takes the highlight colour, like the game's own titles; the rest its main colour
+      if (this.game) return [{ ...other, C: Math.max(0.15, other.C) }, m, { ...other, C: Math.max(0.15, other.C) }];
+      return [m, sec || { h: (m.h + 330) % 360, C: m.C }, other];
+    }
     let set;
     if (p.palette === 'mine') set = [hueFrom(p.hl) ?? base, hueFrom(p.color) ?? hueFrom(p.hl) ?? base];
-    else if (p.palette === 'song' || !this.pal.length) set = cover.length ? cover : [base];
-    else set = this.pal.map((h) => h.h);
+    else set = cover.length ? cover : [base];
     const a = set[0];
     const b = set[1] ?? (a + 34) % 360;
-    return [a, b, set[2] ?? (a + 180) % 360];
+    return [a, b, set[2] ?? (a + 180) % 360].map((h) => ({ h, C: 0.26 }));
+  }
+  /** Playing a game (or something else that fills the screen)? Then art may be covered and the highlight colour leads. */
+  get game() {
+    return !!this.mood?.full || this.lookName === 'quest' || this.lookName === 'arcade' || /^(quest|arcade)$/.test(lookFor(this.app, this.mood));
+  }
+  /** Is the app in front a dark one? (with some slack, so it doesn't flip back and forth) */
+  get dark() {
+    const l = this.mood?.light;
+    if (l == null) return this.wasDark ?? true;
+    return (this.wasDark = this.wasDark ? l < 0.55 : l < 0.45);
   }
 
   // ---------- the show ----------
@@ -475,7 +494,7 @@ export class Stage {
     const words = entry.words.map((w) => (p.upper || ty.upper ? w.text.toUpperCase() : p.lower ? w.text.toLowerCase() : w.text));
     const durs = entry.words.map((w, i) => Math.max(0.08, (entry.words[i + 1]?.t ?? entry.sungEnd ?? w.t + 0.5) - w.t));
     const scene = this.scene || { cols: 60, rows: 37, d: new Uint8Array(2220), m: new Uint8Array(2220) };
-    const map = costMap(scene, { w: this.w, h: this.h, avoid: this.avoid, inset: scene.inset, cursor: this.cursor });
+    const map = costMap(scene, { w: this.w, h: this.h, avoid: this.avoid, inset: scene.inset, cursor: this.cursor, art: !!this.game });
     const windows = this.windows.filter((w) => w.w < this.w * 0.985 || w.h < this.h * 0.9);
     const plan = layoutLine({
       words, durs, width: (w) => this.width(w), map, windows, energy: this.energy * p.power, chorus: !!entry.chorus, last: this.last,
@@ -489,8 +508,8 @@ export class Stage {
     // each look has its own moves, so the motion belongs to the style too
     const moves = LOOKS[this.lookName]?.moves || ['whip', 'zoom', 'glitch', 'type', 'flip'];
     this.signature = p.calm || plan.mode === 'perch' || plan.mode === 'peek' ? null : pick(moves);
-    const main = this.hues()[0];
-    this.root.style.setProperty('--accent', css(lch(0.7, 0.2, main)));
+    const main = this.hues()[this.game ? 1 : 0]; // the glow around the screen: always the app's main colour
+    this.root.style.setProperty('--accent', css(lch(0.7, Math.min(0.2, main.C), main.h)));
     const end = this.line.items[this.line.items.length - 1];
     if (!p.calm && plan.mode !== 'peek' && (end.dur > 0.45 || hype > 0.6)) end.big = true;
     this.root.dataset.mode = plan.mode;
@@ -518,7 +537,7 @@ export class Stage {
     const el = document.createElement('div');
     const c = this.colours(it.box, it.big);
     el.className = 'st-w k-' + c.kind;
-    el.style.cssText = `left:${it.box.x}px;top:${it.box.y}px;width:${Math.ceil(it.w) + 2}px;height:${it.h}px;font-size:${it.size.toFixed(1)}px;--lc:${c.lc};--hl:${c.hl};--tint:${c.tint};--fillc:${c.fill};--fillp:${c.fill2};--rot:${(it.rot || 0).toFixed(1)}deg`;
+    el.style.cssText = `left:${it.box.x}px;top:${it.box.y}px;width:${Math.ceil(it.w) + 2}px;height:${it.h}px;font-size:${it.size.toFixed(1)}px;--lc:${c.lc};--hl:${c.hl};--tint:${c.tint};--edge:${c.edge};--fillc:${c.fill};--fillp:${c.fill2};--rot:${(it.rot || 0).toFixed(1)}deg`;
     const r = document.createElement('div');
     r.className = 'st-r';
     const tx = document.createElement('div');
@@ -643,6 +662,7 @@ export class Stage {
       tag.textContent = `${Math.round(it.w)} × ${Math.round(it.h)}`;
       if (it.size > 44) d.appendChild(tag);
     }
+    if (kind === 'quest') d.innerHTML = '<b></b>';
     if (kind === 'stroke') d.innerHTML = '<svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M1 8 C 18 2, 34 11, 52 6 S 84 3, 99 7" pathLength="1"/></svg>';
     r.insertBefore(d, r.firstChild);
   }

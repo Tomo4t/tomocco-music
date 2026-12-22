@@ -49,21 +49,21 @@ export function lch(L, C, h) {
   }
 }
 /** A bright, saturated colour of this hue that stands out from `against`: glowing on dark, rich on light. Never dull or near-black. */
-export function vivid(h, against, light, target) {
+export function vivid(h, against, light, target, C = 1) {
   if (light) {
     for (let L = 0.78; L <= 0.86; L += 0.01) {
-      const c = lch(L, 0.24, h);
+      const c = lch(L, Math.min(0.24, C), h);
       if (contrast(c, against) >= target) return c;
     }
-    return lch(0.86, 0.24, h);
+    return lch(0.86, Math.min(0.24, C), h);
   }
   // yellow and olive turn to mud on light backgrounds: lean to orange or green instead
   const k = h > 62 && h < 95 ? 50 : h >= 95 && h < 130 ? 145 : h;
   for (let L = 0.68; L >= 0.5; L -= 0.01) {
-    const c = lch(L, 0.3, k);
+    const c = lch(L, Math.min(0.3, C), k);
     if (contrast(c, against) >= target) return c;
   }
-  return lch(0.5, 0.3, k);
+  return lch(0.5, Math.min(0.3, C), k);
 }
 
 /**

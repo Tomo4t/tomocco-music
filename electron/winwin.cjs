@@ -91,7 +91,7 @@ function list(ownPid) {
     const y = buf.readInt32LE(4);
     const r = { id: Number(h), x, y, width: buf.readInt32LE(8) - x, height: buf.readInt32LE(12) - y };
     if (!(r.width > 120 && r.height > 80)) continue;
-    if (!out.length) r.app = appName(pid);
+    if (out.length < 4) r.app = appName(pid);
     out.push(r);
   }
   return out;

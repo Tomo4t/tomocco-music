@@ -1600,7 +1600,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 /* always bright: glowing colour on dark, rich colour on light, a white sticker edge on anything messy */
 .st-w.k-glow .st-t { text-shadow: 0 0.02em 0.06em rgba(0, 0, 0, 0.35), 0 0 0.42em color-mix(in srgb, currentColor 45%, transparent); }
 .st-w.k-rich .st-t { text-shadow: 0 0.05em 0.22em color-mix(in srgb, currentColor 38%, transparent); }
-.st-w.k-edge .st-t { -webkit-text-stroke: 0.13em #fff; text-shadow: 0 0.05em 0.16em rgba(var(--tint), 0.6); }
+.st-w.k-edge .st-t { -webkit-text-stroke: 0.13em var(--edge, #fff); text-shadow: 0 0.05em 0.16em rgba(var(--tint), 0.6); }
 .st-t span { display: inline-block; white-space: pre; }
 .stage.glow .st-w.k-glow.cur .st-t { text-shadow: 0 0.02em 0.06em rgba(0, 0, 0, 0.35), 0 0 0.3em color-mix(in srgb, currentColor 70%, transparent), 0 0 0.8em color-mix(in srgb, currentColor 45%, transparent); }
 .st-bit { position: absolute; width: 7px; height: 7px; border-radius: 50%; opacity: 0; }
@@ -1698,7 +1698,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .stage[data-look='neon'] .st-w.k-glow .st-t { -webkit-text-fill-color: transparent; -webkit-text-stroke: 0.035em currentColor; text-shadow: 0 0 0.12em currentColor, 0 0 0.5em color-mix(in srgb, currentColor 60%, transparent); }
 .stage[data-look='neon'] .st-w.k-glow.cur .st-t { -webkit-text-fill-color: color-mix(in srgb, currentColor 25%, #fff); -webkit-text-stroke-width: 0.02em; text-shadow: 0 0 0.08em currentColor, 0 0 0.3em currentColor, 0 0 0.8em color-mix(in srgb, currentColor 70%, transparent); }
 /* sticker: always the white die-cut edge */
-.stage[data-look='sticker'] .st-w .st-t { -webkit-text-stroke: 0.14em #fff; text-shadow: 0 0.06em 0.14em rgba(var(--tint), 0.55); }
+.stage[data-look='sticker'] .st-w .st-t { -webkit-text-stroke: 0.15em var(--edge, #fff); text-shadow: 0 0.06em 0.14em rgba(var(--tint), 0.55); }
 /* marker: a hand-drawn line under the sung word */
 .d-stroke { inset: auto -0.04em -0.1em; height: 0.24em; }
 .d-stroke svg { width: 100%; height: 100%; overflow: visible; display: block; }
@@ -1710,3 +1710,11 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .actionbar > button { flex: none; }
 .actionbar .lib-find.inline { flex: 0 1 240px; min-width: 0; }
 @container mainview (max-width: 560px) { .actionbar { gap: 14px; padding: 18px 16px; } .actionbar .lib-find.inline { flex-basis: 150px; } }
+
+/* fantasy game: storybook serif with a dark ink edge, and a tapering line with a gem under the sung word */
+.stage[data-look='quest'] .st-w .st-t { -webkit-text-stroke: 0.12em var(--edge, #fff); text-shadow: 0 0.05em 0 var(--edge, transparent), 0 0.06em 0.22em rgba(var(--tint), 0.6); }
+.d-quest { inset: auto 2% -0.1em; height: 0.07em; background: linear-gradient(90deg, transparent, var(--hl) 22% 78%, transparent); opacity: 0; }
+.d-quest b { position: absolute; left: 50%; top: 50%; width: 0.16em; height: 0.16em; translate: -50% -50%; rotate: 45deg; background: var(--hl); box-shadow: 0 0 0 0.03em var(--edge, transparent); }
+.st-w.cur .d-quest { opacity: 1; animation: stRules 0.36s cubic-bezier(0.16, 1, 0.3, 1); }
+.lyo-sees { display: inline-flex; align-items: center; gap: 5px; }
+.lyo-sees i { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }

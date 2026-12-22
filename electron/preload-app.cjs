@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('tm', {
   onLyricsScene: on('lyrics:scene'),
   onLyricsSpace: on('lyrics:space'),
   sleepDone: () => ipcRenderer.send('sleep:done'),
+  stageSees: () => ipcRenderer.invoke('stage:sees'),
   stageOwn: (l) => ipcRenderer.send('stage:own', l),
   stageGrab: (on) => ipcRenderer.send('stage:grab', !!on),
   perms: () => ipcRenderer.invoke('perm:list'),
