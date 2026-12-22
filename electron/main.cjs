@@ -189,12 +189,32 @@ function createYtmWindow() {
   ytmWin.webContents.on('will-prevent-unload', (e) => e.preventDefault()); // ("leave this page?" while a song plays: yes)
   ytmWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const me = ytmWin;
+  // it can be shown from the View menu. Closing it there only puts it away again: the music comes from it
+  ytmWin.on('close', (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    hidePlayerWindow();
+  });
+  ytmWin.on('query-session-end', () => (quitting = true));
   ytmWin.on('closed', () => {
     clearTimeout(soon);
     clearTimeout(watch);
-    if (ytmWin === me) ytmWin = null;
+    if (ytmWin !== me) return;
+    ytmWin = null;
+    // gone some other way: a new one, which goes on with the song
+    if (!quitting) setTimeout(() => !quitting && !ytmWin && createYtmWindow(), 500);
   });
   ytmWin.loadURL(YTM_URL);
+}
+
+function hidePlayerWindow() {
+  const w = ytmWin;
+  if (w.isFullScreen()) (w.once('leave-full-screen', () => !w.isDestroyed() && w.hide()), w.setFullScreen(false));
+  else w.hide();
+}
+function togglePlayerWindow() {
+  if (!ytmWin || ytmWin.isDestroyed()) return;
+  ytmWin.isVisible() ? hidePlayerWindow() : ytmWin.show();
 }
 
 // ---------------- refresh: everything fresh, same song, same second ----------------
@@ -2152,10 +2172,7 @@ ipcMain.handle('ytm:reload', () => {
   newReady();
   ytmWin?.loadURL(YTM_URL);
 });
-ipcMain.handle('ytm:show-debug', () => {
-  if (!ytmWin) return;
-  ytmWin.isVisible() ? ytmWin.hide() : ytmWin.show();
-});
+ipcMain.handle('ytm:show-debug', () => togglePlayerWindow());
 
 // events from the hidden YTM page
 const YTM_EVENTS = new Set(['status', 'ended', 'error', 'ready', 'remote', 'eq']);
@@ -2319,7 +2336,7 @@ function buildMenu() {
         { label: 'Refresh', accelerator: 'CmdOrCtrl+Shift+R', click: () => refreshApp() },
         { label: 'Refresh', accelerator: 'F5', visible: false, acceleratorWorksWhenHidden: true, click: () => refreshApp() },
         { role: 'toggleDevTools' },
-        { label: 'Show hidden YouTube Music window', click: () => ytmWin && (ytmWin.isVisible() ? ytmWin.hide() : ytmWin.show()) },
+        { label: 'Show hidden YouTube Music window', click: () => togglePlayerWindow() },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
