@@ -1,32 +1,64 @@
 name: Build installers
+# The Windows app: built, really started and checked on a Windows machine, then put on the release.
+# Runs by itself after every published version (see release.yml), or by hand from the Actions tab.
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
+    inputs:
+      publish: { type: boolean, default: false, description: 'Put the files on the release of this version' }
+      mac: { type: boolean, default: false, description: 'Build the Mac installers too' }
+  workflow_call:
+    inputs:
+      publish: { type: boolean, default: true }
+      mac: { type: boolean, default: false }
+permissions:
+  contents: write
 jobs:
-  build:
-    strategy:
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        run: npm run dist:win
-      - name: Build (macOS, arm64 + Intel)
-        if: runner.os == 'macOS'
-        run: npm run dist:mac
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/prep-koffi.mjs && npx vite build && npx electron-builder --win --publish never
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Start it and check it works
+        run: node scripts/winsmoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-check
+          path: release/check
+      - name: Put it on the release
+        if: inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir -p up
+          cp release/*Setup*.exe up/TomoccoMusic-Windows-Setup.exe
+          cp release/*Portable*.exe up/TomoccoMusic-Windows-Portable.exe
+          gh release upload "v$V" up/*.exe --clobber --repo "$GITHUB_REPOSITORY"
+  mac:
+    if: inputs.mac
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run dist:mac
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: tomocco-music-${{ runner.os }}
-          path: |
-            release/*.exe
-            release/*.dmg
-            release/*.zip
+          name: tomocco-music-mac
+          path: release/*.dmg

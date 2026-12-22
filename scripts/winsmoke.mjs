@@ -1,0 +1,67 @@
+// Runs the built Windows app for real (on GitHub's Windows machine) and checks that it starts, that the whole-screen
+// lyrics come up, see the open windows and notice a click. Leaves a picture in release/check.
+import { spawn, execSync } from 'child_process';
+import fs from 'fs';
+const W = (ms) => new Promise((r) => setTimeout(r, ms));
+const ps = (s) => execSync(`powershell -NoProfile -Command "${s.replace(/"/g, '\\"')}"`, { encoding: 'utf8' });
+fs.mkdirSync('release/check', { recursive: true });
+const log = [];
+const say = (...a) => (console.log(...a), log.push(a.join(' ')));
+spawn('notepad.exe', { detached: true, stdio: 'ignore' }).unref();
+const app = spawn('release/win-unpacked/Tomocco Music.exe', ['--remote-debugging-port=9333', '--user-data-dir=' + process.cwd() + '\\release\\ud'], { stdio: 'pipe', env: { ...process.env, TM_DEBUG: '1' } });
+let out = '';
+app.stdout.on('data', (d) => (out += d));
+app.stderr.on('data', (d) => (out += d));
+let exited = null;
+app.on('exit', (c) => (exited = c));
+const targets = () => fetch('http://127.0.0.1:9333/json').then((r) => r.json()).catch(() => []);
+async function page(end) {
+  for (let i = 0; i < 40; i++) {
+    const t = (await targets()).find((x) => x.type === 'page' && x.url.endsWith(end));
+    if (t) {
+      const ws = new WebSocket(t.webSocketDebuggerUrl);
+      await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
+      let id = 0;
+      const wait = new Map();
+      ws.onmessage = (m) => ((m = JSON.parse(m.data)), wait.get(m.id)?.(m.result));
+      return (expression) => new Promise((r) => (wait.set(++id, (x) => r(x?.exceptionDetails ? 'ERR ' + x.exceptionDetails.exception?.description : x?.result?.value)), ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }))));
+    }
+    await W(1000);
+  }
+  throw new Error('no window ' + end);
+}
+const fails = [];
+const ok = (name, v, info = '') => (say(v ? 'ok  ' : 'FAIL', name, info), v || fails.push(name));
+try {
+  const main = await page('index.html');
+  await W(6000);
+  ok('app is running', exited === null);
+  ok('main window drew something', (await main('document.body.innerText.length')) > 20);
+  await main('tm.toggleLyrics(true)');
+  const ly = await page('#lyrics');
+  await W(1500);
+  await ly('window.__w=0;window.__c=0;window.__p=0;window.__sc=0;tm.onLyricsSpace(s=>{if(s.windows)window.__w=s.windows.length;if(s.cursor)window.__p++;if(s.click)window.__c++});tm.onLyricsScene(()=>window.__sc++);1');
+  await main('tm.setLyrics({roam:true,locked:true})');
+  await main(`tm.sendPlayerState({track:{title:'Hello from Windows',artists:[{name:'Tomocco'}],videoId:'x'},playing:true,time:0,at:Date.now(),duration:200,volume:1,upNext:[],playlists:[]})`);
+  await W(3500);
+  const pic = (n) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save('release/check/${n}.png')`);
+  pic('show');
+  ps(`Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);' -Name U -Namespace W; [W.U]::SetCursorPos(400,500); Start-Sleep -m 300; [W.U]::SetCursorPos(30,300); Start-Sleep -m 300; [W.U]::mouse_event(2,0,0,0,0); Start-Sleep -m 120; [W.U]::mouse_event(4,0,0,0,0)`);
+  await W(500);
+  const r = JSON.parse(await ly('JSON.stringify({stage:!!document.querySelector(".stage"),size:innerWidth+"x"+innerHeight,screen:screen.width+"x"+screen.height,wins:__w,clicks:__c,pointer:__p,scenes:__sc,words:document.querySelectorAll(".st-w").length})'));
+  say(JSON.stringify(r));
+  ok('show covers the screen', r.stage && r.size === r.screen, r.size);
+  ok('sees open windows', r.wins > 0, r.wins);
+  ok('follows the pointer', r.pointer > 0);
+  ok('notices a click', r.clicks > 0);
+  ok('sees the screen', r.scenes > 0, r.scenes);
+  await main('tm.setLyrics({roam:false})');
+  await W(800);
+  ok('still running at the end', exited === null);
+} catch (e) {
+  ok('test finished', false, e.stack);
+}
+say('guard', (() => { try { return fs.readFileSync('release/ud/winwin-guard.json', 'utf8'); } catch { return 'none'; } })());
+fs.writeFileSync('release/check/log.txt', log.join('\n') + '\n\n' + out.slice(-6000));
+try { execSync(`taskkill /F /T /PID ${app.pid}`); } catch {}
+process.exit(fails.length ? 1 : 0);

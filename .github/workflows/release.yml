@@ -10,6 +10,8 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.exists.outputs.yes == '0' }}
     steps:
       - uses: actions/checkout@v4
       - id: v
@@ -40,3 +42,9 @@ jobs:
           git log -1 --pretty=%B > notes.txt
           gh release create "v$V" "release/tomocco-update-$V.asar" "release/tomocco-update-$V.asar.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tomocco Music $V" --notes-file notes.txt
+  windows:
+    needs: publish
+    if: needs.publish.outputs.new == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      publish: true
