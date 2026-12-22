@@ -199,20 +199,21 @@ const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [
   }
   await m.close();
   // the lyrics editor
-  for (const w of [916, 1100])
+  for (const w of [676, 620])
     for (const roam of [false, true]) {
       const e = await b.newPage();
       e.on('pageerror', (x) => errs.push(x.message));
-      await e.evaluateOnNewDocument((r) => (window.__mockLyricsPrefs = { open: true, locked: false, isMac: true, canGlass: true, fontSize: 60, weight: 700, color: 'white', hl: 'same', bgColor: 'dark', bgOpacity: 0.35, adapt: 'match', roam: r }), roam);
-      await e.setViewport({ width: w, height: 260 });
+      await e.evaluateOnNewDocument((r) => { window.__mockLyricsPrefs = { open: true, locked: false, isMac: true, canGlass: true, fontSize: 60, weight: 700, color: 'white', hl: 'same', bgColor: 'dark', bgOpacity: 0.35, adapt: 'match', roam: r, palette: r ? 'mine' : 'screen', style: r ? 'mine' : 'auto' }; localStorage.setItem('tm.lyrNow', JSON.stringify({ id: 'abc', title: 'A song' })); }, roam);
+      await e.setViewport({ width: w, height: 480 });
       await e.goto(URL0 + '#lyrics-edit', { waitUntil: 'networkidle0' });
-      await W(500);
-      for (const t of ['Text', 'Colour', 'Layout', 'Effects', 'Sync']) {
-        await e.evaluate((t) => [...document.querySelectorAll('button')].find((x) => x.textContent === t)?.click(), t);
-        await W(420);
-        const st = `editor ${w} ${t}${roam ? ' show' : ''}`;
+      await W(600);
+      for (const t of ['', 'Fine-tune', 'Text', 'Colour', 'Layout', 'Backdrop', 'Place', 'Effects', 'Timing']) {
+        if (t && !(await e.evaluate((t) => { const x = [...document.querySelectorAll('.ed button')].find((x) => x.textContent.trim() === t); x?.click(); return !!x; }, t))) continue;
+        await W(500);
+        const st = `editor ${w} ${t || 'closed'}${roam ? ' show' : ''}`;
         if (only && !only.test(st)) continue;
-        const l = await e.evaluate(inspect, '.lyo-edit');
+        // the gallery scrolls and has arrows floating over it on purpose
+        const l = (await e.evaluate(inspect, '.lyo-edit')).filter((x) => !/ed-arrow|ed-card/.test(x));
         note(st, l);
         if (l.length && out) await e.screenshot({ path: `${out}/${st.replace(/\W+/g, '_')}.png` });
       }

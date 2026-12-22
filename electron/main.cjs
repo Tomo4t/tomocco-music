@@ -411,12 +411,32 @@ function applyMiniPin({ repinHere = false } = {}) {
   sendMiniPrefs();
 }
 
+/** How solid the mini player is: clearly see-through while locked, and nearly gone while the pointer is over it. */
+let miniUnder = false; // locked, and the pointer is on it
+function miniOpacity() {
+  const op = Math.max(0.15, Math.min(1, Number(settings.mini.opacity) || 1));
+  if (!settings.mini.locked) return op;
+  return miniUnder ? Math.min(op, 0.18) : Math.min(op, 0.5);
+}
+let glideT = null;
+function glideOpacity(to) {
+  clearInterval(glideT);
+  if (!miniWin || miniWin.isDestroyed()) return;
+  const from = miniWin.getOpacity();
+  if (Math.abs(from - to) < 0.01) return miniWin.setOpacity(to);
+  const t0 = Date.now();
+  glideT = setInterval(() => {
+    if (!miniWin || miniWin.isDestroyed()) return clearInterval(glideT);
+    const k = Math.min(1, (Date.now() - t0) / 220);
+    miniWin.setOpacity(from + (to - from) * (1 - (1 - k) ** 3));
+    if (k >= 1) clearInterval(glideT);
+  }, 16);
+}
 /** See-through + click-through ("locked") mode. */
 let badgeWin = null;
 function applyMiniLook() {
   if (!miniWin || miniWin.isDestroyed()) return;
-  const op = Math.max(0.15, Math.min(1, Number(settings.mini.opacity) || 1));
-  miniWin.setOpacity(settings.mini.locked ? Math.min(op, 0.9) : op);
+  glideOpacity(miniOpacity());
   // locked: every click goes straight through to whatever is underneath.
   // The unlock button lives in its own tiny always-clickable window (badgeWin).
   miniWin.setIgnoreMouseEvents(!!settings.mini.locked);
@@ -758,6 +778,11 @@ function miniHoverWatch() {
     const p = screen.getCursorScreenPoint();
     const b = miniWin.getBounds();
     watchPop(p, b);
+    const under = !!settings.mini.locked && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
+    if (under !== miniUnder) {
+      miniUnder = under;
+      glideOpacity(miniOpacity());
+    }
     const inside = !settings.mini.locked && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
     // gesture: the bar only comes up when the pointer reaches the bottom edge;
     // once up, it stays while the pointer is over the mini player
@@ -1191,8 +1216,8 @@ function hideLyrBadge(destroy) {
 
 // Editor toolbar: its own small window next to the lyrics, so the lyrics area shows its true size.
 let lyrEdit = null;
-let EDIT_W = 640;
-let EDIT_H = 84;
+let EDIT_W = 676;
+let EDIT_H = 240;
 function placeLyricsEditor() {
   if (!lyrEdit || lyrEdit.isDestroyed() || !lyricsWin || lyricsWin.isDestroyed()) return;
   const b = lyrBox();
@@ -1201,7 +1226,14 @@ function placeLyricsEditor() {
   let x = Math.round(b.x + b.width / 2 - w / 2);
   x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - w - 8));
   let y = b.y - EDIT_H - 10;
-  if (y < wa.y + 4) y = b.y + b.height + 10;
+  // the side is chosen for the opened-up editor, so it never jumps when "Fine-tune" opens
+  const above = b.y - 430 > wa.y || b.y - wa.y > wa.y + wa.height - b.y - b.height;
+  if (!above) y = b.y + b.height + 10;
+  y = Math.max(wa.y + 4, y);
+  if (lyrEdit.side !== above) {
+    lyrEdit.side = above;
+    lyrEdit.webContents.send('lyrics:prefs', { editSide: above ? 'above' : 'below' });
+  }
   if (y + EDIT_H > wa.y + wa.height) y = Math.max(wa.y + 4, b.y + 10);
   lyrEdit.setBounds({ x, y, width: w, height: EDIT_H });
 }
@@ -1235,7 +1267,7 @@ function syncLyricsEditor() {
     if (isMac) syncLyricsSpace(lyrEdit);
     else lyrEdit.setAlwaysOnTop(true, 'screen-saver', 4);
     setTimeout(() => lyrEdit && !lyrEdit.isDestroyed() && !lyrEdit.isVisible() && lyrEdit.showInactive(), 400);
-    lyrEdit.webContents.send('lyrics:prefs', { ...settings.lyrics, open: true, isMac });
+    lyrEdit.webContents.send('lyrics:prefs', { ...settings.lyrics, open: true, isMac, editSide: lyrEdit.side ? 'above' : 'below' });
   });
   lyrEdit.on('closed', () => (lyrEdit = null));
 }
@@ -1381,6 +1413,7 @@ let grabbing = false; // ...and the show has the mouse, so the word can be dragg
 let winsAt = 0;
 let winsLast = [];
 const buttonDown = () => (isMac ? macwin.buttonDown() : winwin.buttonDown());
+const optionDown = () => (isMac ? macwin.optionDown() : winwin.optionDown());
 /** Open windows in screen points, front to back. */
 function openWindows() {
   if (isMac) return macwin.listWindows(process.pid);
@@ -1453,8 +1486,9 @@ ipcMain.on('stage:grab', (e, on) => {
 function mouseTick() {
   if (!roaming()) return;
   const down = buttonDown();
-  // never take over halfway through a drag or selection in another app, nor let go of a word being dragged
-  if (!down) setGrab(grabWant);
+  // the show never takes your mouse by itself: every click goes to the app you're in. Only while you hold Option (Alt)
+  // on a word does it, so the word can be dragged (never halfway through a drag in another app)
+  if (!down) setGrab(grabWant && optionDown());
   const c = screen.getCursorScreenPoint();
   const at = c.x + ',' + c.y;
   const clicked = down && !mouseDown && !grabbing;
@@ -1838,7 +1872,7 @@ ipcMain.on('lbadge:click', (e) => {
 ipcMain.on('lyrics:editsize', (e, w, h) => {
   if (!lyrEdit || lyrEdit.isDestroyed() || e.sender !== lyrEdit.webContents) return;
   const nw = Math.max(200, Math.min(1400, Math.ceil(Number(w) || 0) + 16));
-  const nh = Math.max(40, Math.min(300, Math.ceil(Number(h) || 0) + 16));
+  const nh = Math.max(40, Math.min(520, Math.ceil(Number(h) || 0) + 16));
   if (nw !== EDIT_W || nh !== EDIT_H) {
     EDIT_W = nw;
     EDIT_H = nh;

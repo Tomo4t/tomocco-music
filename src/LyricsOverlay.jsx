@@ -1,7 +1,7 @@
 // Floating desktop lyrics. Click-through while locked; unlock to move / resize it.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readRetime, clearRetime } from './lib/lyricsync.js';
-import { buildTimeline, entryAt, getNowShowing, getOffset, makeClock, nextChange, onNowShowing, onOffsets, setNowShowing, setOffset } from './lib/lyricsync.js';
+import { buildTimeline, entryAt, getNowShowing, getOffset, makeClock, nextChange, onNowShowing, onOffsets, setNowShowing, setOffset, deviceOffset, setDeviceOffset } from './lib/lyricsync.js';
 import * as Icon from './components/Icons.jsx';
 import { bridge } from './lib/api.js';
 import { useSlidePill } from './lib/slide.js';
@@ -11,7 +11,7 @@ import { useRetimed, useLearnedWords, readWords } from './lib/autocal.js';
 import { StageView } from './components/StageView.jsx';
 import { coverHues } from './lib/color.js';
 import { sizedThumb } from './lib/parse.js';
-import { LOOKS } from './lib/looks.js';
+import { LOOKS, loadLooks } from './lib/looks.js';
 import { usePerms } from './lib/perms.js';
 import { SungLine } from './components/SungLine.jsx';
 import { useAutoSync, plainToLines } from './lib/autosync.js';
@@ -154,16 +154,18 @@ export default function LyricsOverlay() {
     [prefs.glow, prefs.motion, prefs.sparks, prefs.fx]
   );
 
+  // the full-screen show gets its lines a little sooner: words need a run-up to land on time
+  const lead = prefs.box?.roam && prefs.locked ? 0.3 : 0.12;
   // Re-render only when the entry changes: sleep until the next line / break is due.
   useEffect(() => {
     if (!tl.length) return setIdx(-1);
     let timer;
     const tick = () => {
       const t = now();
-      const i = entryAt(tl, t);
+      const i = entryAt(tl, t, lead);
       setIdx(i);
       if (!running) return;
-      let at = nextChange(tl, i);
+      let at = nextChange(tl, i, lead);
       if (demo && at == null) at = DEMO_LEN; // loop the example
       if (at == null) return;
       timer = setTimeout(() => {
@@ -173,7 +175,7 @@ export default function LyricsOverlay() {
     };
     tick();
     return () => clearTimeout(timer);
-  }, [tl, running, epoch, off, autoOff, s?.time, s?.at, demo]);
+  }, [tl, running, epoch, off, autoOff, s?.time, s?.at, demo, lead]);
 
   // what's behind the lyrics (adaptive mode); dark/light switches with a little hysteresis
   const [adapt, setAdapt] = useState(null);
@@ -640,30 +642,47 @@ function Field({ label, children }) {
   );
 }
 
-function SyncTab() {
+/** Timing of the song that's playing: − later, + earlier. */
+function SongTiming({ big }) {
   const [nowS, setNowS] = useState(getNowShowing());
   const [off, setOff] = useState(getOffset(nowS?.id));
   useEffect(() => onNowShowing((n) => (setNowS(n), setOff(getOffset(n?.id)))), []);
   useEffect(() => onOffsets(() => setOff(getOffset(nowS?.id))), [nowS?.id]);
-  if (!nowS?.id) return <span className="lyo-note">Play a song to adjust its timing.</span>;
-  const nudge = (d) => setOffset(nowS.id, off + d);
+  const nudge = (d) => nowS?.id && setOffset(nowS.id, off + d);
+  const ms = Math.round(off * 1000);
+  return (
+    <div className={'ed-nudge' + (nowS?.id ? '' : ' dim')} title={nowS?.id ? `Only for “${nowS.title || 'this song'}”` : 'Play a song to adjust its timing'}>
+      {big && <button onClick={() => nudge(-0.5)} title="Half a second later">−−</button>}
+      <button onClick={() => nudge(-0.05)} title="Lyrics too early? Show them a bit later">−</button>
+      <em className={ms ? 'set' : ''} onDoubleClick={() => nowS?.id && setOffset(nowS.id, 0)}>{ms ? `${ms > 0 ? '+' : '−'}${Math.abs(ms) >= 1000 ? (Math.abs(ms) / 1000).toFixed(2) + ' s' : Math.abs(ms) + ' ms'}` : 'In sync'}</em>
+      <button onClick={() => nudge(0.05)} title="Lyrics too late? Show them a bit earlier">+</button>
+      {big && <button onClick={() => nudge(0.5)} title="Half a second earlier">++</button>}
+    </div>
+  );
+}
+/** For every song on this computer: headphones and speakers differ by a few hundredths of a second. */
+function DeviceTiming() {
+  const [v, setV] = useState(Math.round(deviceOffset() * 1000));
+  return (
+    <Range
+      label="Every song"
+      value={v}
+      min={-300}
+      max={300}
+      step={10}
+      onChange={(n) => (setV(n), setDeviceOffset(n / 1000))}
+      fmt={(n) => (n ? (n > 0 ? '+' : '−') + Math.abs(n) + ' ms' : '0 ms')}
+    />
+  );
+}
+function TimingNotes() {
+  const [nowS, setNowS] = useState(getNowShowing());
+  useEffect(() => onNowShowing(setNowS), []);
+  if (!nowS?.id) return <span className="lyo-note">Play a song to see how well its words are timed.</span>;
   return (
     <>
-      <Field label={'Timing for “' + (nowS.title || 'this song') + '”'}>
-        <div className="lyo-nudge">
-          <button onClick={() => nudge(-0.5)} title="Show lyrics 0.5s later">−0.5</button>
-          <button onClick={() => nudge(-0.1)} title="Show lyrics 0.1s later">−0.1</button>
-          <em className={off ? 'set' : ''}>{off === 0 ? 'In sync' : (off > 0 ? '+' : '') + off.toFixed(1) + 's'}</em>
-          <button onClick={() => nudge(0.1)} title="Show lyrics 0.1s earlier">+0.1</button>
-          <button onClick={() => nudge(0.5)} title="Show lyrics 0.5s earlier">+0.5</button>
-          <button className="ghost" disabled={!off} onClick={() => setOffset(nowS.id, 0)}>
-            Reset
-          </button>
-        </div>
-      </Field>
       <AutoTuned id={nowS.id} />
       <LearnedNote id={nowS.id} />
-      <span className="lyo-note">Lyrics late? Press +. Early? Press −. Saved for this song.</span>
     </>
   );
 }
@@ -703,16 +722,57 @@ function AutoTuned({ id }) {
   );
 }
 
-const TABS = [
-  ['text', 'Text'],
-  ['color', 'Colour'],
-  ['layout', 'Layout'],
-  ['fx', 'Effects'],
-  ['sync', 'Sync'],
+// ---------- the lyrics editor ----------
+// Ready-made looks for the lyrics bar. Each sets everything that makes the look; your size and place stay.
+const BASE = { textOpacity: 1, textCase: 'normal', tracking: -1, radius: 18, glow: true, shadow: true, bgColor: 'dark', adapt: 'off' };
+const PRESETS = [
+  ['clean', 'Clean', { ...BASE, font: 'system', weight: 800, color: 'white', hl: 'same', bgStyle: 'shadow', bgOpacity: 0.35 }],
+  ['match', 'Blend in', { ...BASE, font: 'system', weight: 800, color: 'white', hl: 'accent', bgStyle: 'shadow', bgOpacity: 0.35, adapt: 'match' }],
+  ['pop', 'Pop', { ...BASE, font: 'rounded', weight: 900, color: 'yellow', hl: 'pink', bgStyle: 'outline', bgOpacity: 0.3 }],
+  ['card', 'Card', { ...BASE, font: 'system', weight: 700, color: 'white', hl: 'accent', bgStyle: 'box', bgOpacity: 0.72, radius: 20 }],
+  ['glass', 'Glass', { ...BASE, font: 'system', weight: 700, color: 'white', hl: 'same', bgStyle: 'glass', bgOpacity: 0.25, radius: 22 }],
+  ['story', 'Storybook', { ...BASE, font: 'serif', weight: 700, tracking: 0, color: '#F3E3C3', hl: 'white', bgStyle: 'faded', bgOpacity: 0.45 }],
+  ['night', 'Night', { ...BASE, font: 'rounded', weight: 700, color: 'lilac', hl: 'cyan', bgStyle: 'faded', bgOpacity: 0.55 }],
+  ['mono', 'Typewriter', { ...BASE, font: 'mono', weight: 600, color: 'mint', hl: 'white', bgStyle: 'bar', bgOpacity: 0.6 }],
+  ['bare', 'Bare', { ...BASE, font: 'system', weight: 800, color: 'white', hl: 'same', bgStyle: 'none', bgOpacity: 0 }],
 ];
+const samePreset = (p, look) => Object.entries(look).every(([k, v]) => (p[k] ?? LOOK_DEFAULTS[k]) === v);
+const swatch = (c, same) => (c === 'same' ? same : c === 'accent' ? 'var(--accent)' : /^#/.test(c) ? c : COLORS[c]);
 
-/** The lyrics editor: tabs on top, the settings for that tab below. */
+/** A row of pictures to pick from; scrolls sideways, and brings the chosen one into view. */
+function Gallery({ children, sel }) {
+  const ref = useRef(null);
+  const [ends, setEnds] = useState([false, false]);
+  const look = () => {
+    const e = ref.current;
+    if (e) setEnds([e.scrollLeft > 4, e.scrollLeft + e.clientWidth < e.scrollWidth - 4]);
+  };
+  useEffect(() => {
+    const e = ref.current?.querySelector('.on');
+    if (e) ref.current.scrollTo({ left: e.offsetLeft - ref.current.clientWidth / 2 + e.offsetWidth / 2, behavior: 'smooth' });
+    look();
+  }, [sel]);
+  const by = (d) => ref.current.scrollBy({ left: d * 330, behavior: 'smooth' });
+  return (
+    <div className={'ed-gallery' + (ends[0] ? ' l' : '') + (ends[1] ? ' r' : '')}>
+      <div className="ed-scroll" ref={ref} onScroll={look} onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (ref.current.scrollLeft += e.deltaY)}>
+        {children}
+      </div>
+      <button className="ed-arrow l" tabIndex={-1} onClick={() => by(-1)} title="Back"><Icon.Back size={14} /></button>
+      <button className="ed-arrow r" tabIndex={-1} onClick={() => by(1)} title="More styles"><Icon.Fwd size={14} /></button>
+    </div>
+  );
+}
+
+const Row = ({ label, children, wide }) => (
+  <div className={'ed-row' + (wide ? ' wide' : '')}>
+    <span>{label}</span>
+    <div>{children}</div>
+  </div>
+);
+
 export function EditBar({ prefs, onLocal }) {
+  const [more, setMore] = useState(false);
   const [tab, setTab] = useState('text');
   const [picking, setPicking] = useState(null); // 'color' | 'hl' | 'bg'
   const [adapt, setAdapt] = useState(null);
@@ -722,195 +782,164 @@ export function EditBar({ prefs, onLocal }) {
     sendLyr(p);
   };
   const p = { ...LOOK_DEFAULTS, ...prefs };
+  const full = !!p.roam;
+  const style = p.style || 'auto';
+  const palette = p.palette || 'screen';
+  const own = !full || style === 'mine'; // your own text settings are in use
+  const tabs = [...(own ? [['text', 'Text']] : []), ['color', 'Colour'], ...(full ? [['place', 'Place']] : [['layout', 'Layout'], ['back', 'Backdrop']]), ['fx', 'Effects'], ['sync', 'Timing']];
+  const at = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
+  const flag = (k, name, title) => (
+    <button key={k} className={'ed-chip' + (p[k] !== false ? ' on' : '')} onClick={() => set({ [k]: !(p[k] !== false) })} title={title}>
+      {name}
+    </button>
+  );
   return (
-    <div className="lyo-edit v2">
-      <div className="lyo-head">
-        <Seg value={tab} options={TABS} onPick={setTab} label="Settings" />
+    <div className="lyo-edit ed">
+      <div className="ed-head">
+        <Seg value={full} options={[[false, 'Lyrics bar'], [true, 'Full screen']]} onPick={(v) => set({ roam: v })} label="Where the lyrics show" />
         <span className="grow" />
-        <button className="ghost" onClick={() => set({ ...LOOK_DEFAULTS })} title="Back to the default look (keeps position)">
-          Reset look
-        </button>
-        <button className="primary" onClick={() => bridge.lyricsCmd('lock')} title="Lock it in place (clicks go through again)">
-          <Icon.Lock size={12} /> Done
-        </button>
-        <button className="icon" onClick={() => bridge.lyricsCmd('close')} title="Turn off desktop lyrics">
-          <Icon.Close size={12} />
-        </button>
+        <button className="ed-icon" onClick={() => set({ ...LOOK_DEFAULTS, style: 'auto', palette: 'screen', reset: true })} title="Start over: default look, default place"><Icon.Undo size={14} /></button>
+        <button className="ed-icon" onClick={() => bridge.lyricsCmd('close')} title="Turn off desktop lyrics"><Icon.Close size={13} /></button>
+        <button className="ed-done" onClick={() => bridge.lyricsCmd('lock')} title={full ? 'Start the show' : 'Lock it in place (clicks go through again)'}>{full ? 'Start' : 'Done'}</button>
       </div>
-      <div className="lyo-stack">
-        <div className={"lyo-body" + (tab === 'text' ? ' on' : '')} aria-hidden={tab !== 'text'}>
-            <Range label="Size" value={p.fontSize} min={14} max={96} onChange={(v) => set({ fontSize: v })} fmt={(v) => v + 'px'} />
-            <Range label="Weight" value={p.weight} min={300} max={900} step={100} onChange={(v) => set({ weight: v })} />
-            <Field label="Font">
-              <Seg
-                value={p.font}
-                onPick={(k) => set({ font: k })}
-                label="Font"
-                options={[
-                  ['system', 'Clean', { fontFamily: FONTS.system }],
-                  ['rounded', 'Rounded', { fontFamily: FONTS.rounded }],
-                  ['serif', 'Serif', { fontFamily: FONTS.serif }],
-                  ['mono', 'Mono', { fontFamily: FONTS.mono }],
-                ]}
-              />
-            </Field>
-            <Field label="Case">
-              <Seg
-                value={p.textCase || 'normal'}
-                onPick={(k) => set({ textCase: k })}
-                label="Case"
-                options={[['normal', 'Aa'], ['upper', 'AA'], ['lower', 'aa']]}
-              />
-            </Field>
-            <Range label="Letters" value={p.tracking ?? -1} min={-4} max={12} onChange={(v) => set({ tracking: v })} fmt={(v) => (v > 0 ? '+' : '') + v} />
-        </div>
-        <div className={"lyo-body" + (tab === 'color' ? ' on' : '')} aria-hidden={tab !== 'color'}>
-          {picking ? (
-            <ColorPicker
-              key={picking}
-              title={picking === 'hl' ? 'Sung words' : picking === 'bg' ? 'Backdrop colour' : 'Text colour'}
-              value={picking === 'hl' ? p.hl : picking === 'bg' ? (/^#/.test(p.bgColor) ? p.bgColor : '#18181b') : p.color}
-              onChange={(c) => set(picking === 'hl' ? { hl: c } : picking === 'bg' ? { bgColor: c } : { color: c })}
-              onClose={() => setPicking(null)}
-              backLabel="← Colours"
-            />
-          ) : (
-            <>
-              <Field label="Text">
-                <Swatches value={p.color} onPick={(c) => set({ color: c })} onCustom={() => setPicking('color')} />
-              </Field>
-              <Field label="Sung words">
-                <Swatches value={p.hl} onPick={(c) => set({ hl: c })} withSame onCustom={() => setPicking('hl')} />
-              </Field>
-              <Field label="Backdrop">
-                <Seg
-                  value={p.bgStyle || 'shadow'}
-                  onPick={(k) => set({ bgStyle: k })}
-                  label="Backdrop"
-                  options={[
-                    ['shadow', 'Shadow'],
-                    ['faded', 'Faded box'],
-                    ['box', 'Box'],
-                    ...(p.canGlass ? [['glass', 'Glass']] : []),
-                    ['bar', 'Bar'],
-                    ['outline', 'Outline'],
-                    ['none', 'None'],
-                  ]}
+
+      {full ? (
+        <Gallery key="full" sel={style}>
+          <button className={'ed-card auto' + (style === 'auto' ? ' on' : '')} onClick={() => set({ style: 'auto' })} title="Typeface, colours and motion follow the app or game you're in">
+            <div><Icon.Sparkle size={20} /></div>
+            <span>Match my app</span>
+          </button>
+          {Object.entries(LOOKS).map(([k, l]) => (
+            <button key={k} className={'ed-card' + (style === k ? ' on' : '')} onClick={() => set({ style: k })} title={l.name}>
+              <div className={'lk lk-' + k} style={{ fontFamily: l.font, fontWeight: l.w, textTransform: l.upper ? 'uppercase' : 'none' }}><b>Sing</b></div>
+              <span>{l.name}</span>
+            </button>
+          ))}
+          <button className={'ed-card' + (style === 'mine' ? ' on' : '')} onClick={() => set({ style: 'mine' })} title="Your own typeface and weight, set under Fine-tune">
+            <div className="lk" style={{ fontFamily: FONTS[p.font] || FONTS.system, fontWeight: p.weight }}><b>Mine</b></div>
+            <span>My own</span>
+          </button>
+        </Gallery>
+      ) : (
+        <Gallery key="bar" sel={PRESETS.find((x) => samePreset(p, x[2]))?.[0]}>
+          {PRESETS.filter(([k]) => k !== 'glass' || p.canGlass).map(([k, name, l]) => (
+            <button key={k} className={'ed-card' + (samePreset(p, l) ? ' on' : '')} onClick={() => set(l)} title={name}>
+              <div className={'pv pv-' + l.bgStyle} style={{ fontFamily: FONTS[l.font], fontWeight: l.weight, color: swatch(l.color) }}>
+                <b><i style={{ color: swatch(l.hl, swatch(l.color)) }}>Sing</i> it</b>
+              </div>
+              <span>{name}</span>
+            </button>
+          ))}
+        </Gallery>
+      )}
+
+      <div className="ed-quick">
+        <Range label="Size" value={p.fontSize} min={14} max={96} onChange={(v) => set({ fontSize: v })} fmt={(v) => v} />
+        {full ? (
+          <Seg value={palette} onPick={(k) => set({ palette: k })} label="Colours" options={[['screen', 'App colours'], ['song', 'Cover colours'], ['mine', 'Mine']]} />
+        ) : (
+          <Swatches value={p.color} onPick={(c) => set({ color: c })} onCustom={() => (setMore(true), setTab('color'), setPicking('color'))} />
+        )}
+        <span className="grow" />
+        <SongTiming />
+      </div>
+
+      <button className={'ed-more' + (more ? ' open' : '')} onClick={() => setMore(!more)} aria-expanded={more}>
+        Fine-tune <Icon.Fwd size={12} />
+      </button>
+      <div className={'ed-drawer' + (more ? ' open' : '')} aria-hidden={!more}>
+        <div className="ed-inner">
+          <Seg value={at} options={tabs} onPick={(k) => (setTab(k), setPicking(null))} label="Fine-tune" />
+          <div className="ed-pane" key={at + (picking || '')}>
+            {at === 'text' && (
+              <>
+                <Row label="Font" wide>
+                  <Seg value={p.font} onPick={(k) => set({ font: k })} label="Font" options={[['system', 'Clean', { fontFamily: FONTS.system }], ['rounded', 'Rounded', { fontFamily: FONTS.rounded }], ['serif', 'Serif', { fontFamily: FONTS.serif }], ['mono', 'Mono', { fontFamily: FONTS.mono }]]} />
+                  <Seg value={p.textCase || 'normal'} onPick={(k) => set({ textCase: k })} label="Capitals" options={[['normal', 'Aa'], ['upper', 'AA'], ['lower', 'aa']]} />
+                </Row>
+                <Range label="Weight" value={p.weight} min={300} max={900} step={100} onChange={(v) => set({ weight: v })} />
+                <Range label="Letter gap" value={p.tracking ?? -1} min={-4} max={12} onChange={(v) => set({ tracking: v })} fmt={(v) => (v > 0 ? '+' : '') + v} />
+              </>
+            )}
+            {at === 'color' &&
+              (picking ? (
+                <ColorPicker
+                  key={picking}
+                  title={picking === 'hl' ? 'Sung words' : picking === 'bg' ? 'Backdrop colour' : 'Text colour'}
+                  value={picking === 'hl' ? p.hl : picking === 'bg' ? (/^#/.test(p.bgColor) ? p.bgColor : '#18181b') : p.color}
+                  onChange={(c) => set(picking === 'hl' ? { hl: c } : picking === 'bg' ? { bgColor: c } : { color: c })}
+                  onClose={() => setPicking(null)}
+                  backLabel="← Colours"
                 />
-              </Field>
-              <Field label="Colour">
-                <div className="lyo-row">
+              ) : full && palette !== 'mine' ? (
+                <>
+                  {palette === 'screen' && <StageSees />}
+                  <ScreenAccess />
+                  <span className="lyo-note">{palette === 'screen' ? 'Words take the colours of the app or game you’re in.' : 'Words take the colours of the song’s cover.'}</span>
+                </>
+              ) : (
+                <>
+                  <Row label="Text" wide><Swatches value={p.color} onPick={(c) => set({ color: c })} onCustom={() => setPicking('color')} /></Row>
+                  <Row label="Sung words" wide><Swatches value={p.hl} onPick={(c) => set({ hl: c })} withSame onCustom={() => setPicking('hl')} /></Row>
+                </>
+              ))}
+            {at === 'place' && (
+              <Row label="Words may cover" wide>
+                <Seg value={p.where || 'anywhere'} onPick={(k) => set({ where: k })} label="Where words may go" options={[['anywhere', 'Any calm spot'], ['empty', 'Only empty space']]} />
+              </Row>
+            )}
+            {at === 'layout' && (
+              <>
+                <Row label="Lines"><Seg value={p.lines} onPick={(n) => set({ lines: n })} label="Lines" options={[[1, '1'], [2, '2'], [3, '3']]} /></Row>
+                <Row label="Align"><Seg value={p.align} onPick={(k) => set({ align: k })} label="Align" options={[['left', 'Left'], ['center', 'Center'], ['right', 'Right']]} /></Row>
+                <Range label="Line gap" value={p.lineGap} min={0} max={24} onChange={(v) => set({ lineGap: v })} fmt={(v) => v} />
+              </>
+            )}
+            {at === 'back' && (
+              <>
+                <Row label="Shape" wide>
+                  <Seg value={p.bgStyle || 'shadow'} onPick={(k) => set({ bgStyle: k })} label="Backdrop" options={[['shadow', 'Shadow'], ['faded', 'Faded'], ['box', 'Box'], ...(p.canGlass ? [['glass', 'Glass']] : []), ['bar', 'Bar'], ['outline', 'Outline'], ['none', 'None']]} />
+                </Row>
+                <Row label="Colour" wide>
                   <Seg
                     value={/^#/.test(p.bgColor) ? 'custom' : p.bgColor}
-                    onPick={(k) => (k === 'custom' ? setPicking('bg') : set({ bgColor: k }))}
+                    onPick={(k) => (k === 'custom' ? (setTab('color'), setPicking('bg')) : set({ bgColor: k }))}
                     label="Backdrop colour"
-                    options={[
-                      ['dark', 'Dark'],
-                      ['light', 'Light'],
-                      ['accent', 'Accent'],
-                      ['custom', /^#/.test(p.bgColor) ? <span className="lyo-cdot" style={{ background: p.bgColor }} /> : 'Pick…'],
-                    ]}
+                    options={[['dark', 'Dark'], ['light', 'Light'], ['accent', 'Accent'], ['custom', /^#/.test(p.bgColor) ? <span className="lyo-cdot" style={{ background: p.bgColor }} /> : 'Pick…']]}
                   />
+                  <button className={'ed-chip' + (p.adapt === 'match' ? ' on' : '')} onClick={() => set({ adapt: p.adapt === 'match' ? 'off' : 'match' })} title="Watches what's behind the lyrics and adjusts text and backdrop so they always look right">
+                    Match what’s behind
+                  </button>
+                  {p.adapt === 'match' && adapt?.status === 'needs-permission' && <ScreenAccess />}
+                </Row>
+                <Range label="Strength" value={Math.round(p.bgOpacity * 100)} min={0} max={90} onChange={(v) => set({ bgOpacity: v / 100 })} fmt={(v) => v + '%'} />
+                <Range label="Corners" value={p.radius ?? 18} min={0} max={40} onChange={(v) => set({ radius: v })} fmt={(v) => v} />
+              </>
+            )}
+            {at === 'fx' && (
+              <>
+                <div className="ed-chips">
+                  {!full && flag('karaoke', 'Karaoke', 'Words light up as they’re sung')}
+                  {flag('glow', 'Glow', 'Soft light around the words')}
+                  {!full && flag('shadow', 'Shadow', 'Keeps text readable on any background')}
+                  {flag('sparks', 'Sparks', 'Little sparks fly off the words')}
+                  {flag('echo', full ? 'Ghost letters' : 'Echo', full ? 'See-through letters float off the words and react to your clicks' : 'Held notes leave a trail')}
+                  {flag('pulse', 'Beat', 'Moves with the beat')}
+                  {flag('rings', 'Rings', 'Rings of light when the song lifts')}
                 </div>
-              </Field>
-              <Field label="Adaptive">
-                <div className="lyo-row">
-                  <Toggle
-                    on={p.adapt === 'match'}
-                    onClick={() => set({ adapt: p.adapt === 'match' ? 'off' : 'match' })}
-                    title="Watches what's behind the lyrics and changes the text and backdrop so they always look right"
-                  >
-                    Match what's behind
-                  </Toggle>
-                  {p.adapt === 'match' && adapt?.status === 'needs-permission' && (
-                    <span className="lyo-note">
-                      Needs Screen Recording access{' '}
-                      <button className="ghost" onClick={() => bridge.openScreenPrefs?.()}>
-                        Open settings
-                      </button>
-                    </span>
-                  )}
-                  {p.adapt === 'match' && adapt?.status === 'ok' && <span className="lyo-note ok"><span className="lyo-cdot" style={{ background: `rgb(${adapt.rgb.join(',')})` }} /> On</span>}
-                </div>
-              </Field>
-              <Range label="Corners" value={p.radius ?? 18} min={0} max={40} onChange={(v) => set({ radius: v })} fmt={(v) => v + 'px'} />
-              <Range label="Back" value={Math.round(p.bgOpacity * 100)} min={0} max={90} onChange={(v) => set({ bgOpacity: v / 100 })} fmt={(v) => v + '%'} />
-              <Range label="Text" value={Math.round(p.textOpacity * 100)} min={20} max={100} onChange={(v) => set({ textOpacity: v / 100 })} fmt={(v) => v + '%'} />
-            </>
-          )}
-        </div>
-        <div className={"lyo-body" + (tab === 'layout' ? ' on' : '')} aria-hidden={tab !== 'layout'}>
-            <Field label="Lines">
-              <Seg value={p.lines} onPick={(n) => set({ lines: n })} label="Lines" options={[[1, '1'], [2, '2'], [3, '3']]} />
-            </Field>
-            <Field label="Align">
-              <Seg value={p.align} onPick={(k) => set({ align: k })} label="Align" options={[['left', 'Left'], ['center', 'Center'], ['right', 'Right']]} />
-            </Field>
-            <Range label="Spacing" value={p.lineGap} min={0} max={24} onChange={(v) => set({ lineGap: v })} fmt={(v) => v + 'px'} />
-            <Toggle on={!!p.roam} onClick={() => set({ roam: !p.roam })} title="The whole screen becomes the stage: words pop up anywhere there's room, land on your windows and slide out from behind them. Drag any word to move it; clicks anywhere else go to your apps.">
-              Whole screen show (experimental)
-            </Toggle>
-            {p.roam && (
-              <Field label="Words go">
-                <Seg value={p.where || 'anywhere'} onPick={(k) => set({ where: k })} label="Where words may go" options={[['anywhere', 'Anywhere calm'], ['empty', 'Only empty space']]} />
-              </Field>
+                <Row label="Motion"><Seg value={p.motion} onPick={(k) => set({ motion: k })} label="Motion" options={[['smooth', 'Full'], ['calm', 'Calm'], ['off', 'Off']]} /></Row>
+                <Row label="Strength"><Seg value={p.fx || 'normal'} onPick={(k) => set({ fx: k })} label="Effect strength" options={[['subtle', 'Less'], ['normal', 'Normal'], ['max', 'More']]} /></Row>
+                <Range label="Text solid" value={Math.round(p.textOpacity * 100)} min={20} max={100} onChange={(v) => set({ textOpacity: v / 100 })} fmt={(v) => v + '%'} />
+              </>
             )}
-            {p.roam && (
-              <Field label="Colours">
-                <Seg value={p.palette || 'screen'} onPick={(k) => set({ palette: k })} label="Word colours" options={[['screen', 'From the app I’m in'], ['song', 'From the song'], ['mine', 'My colours']]} />
-              </Field>
+            {at === 'sync' && (
+              <>
+                <Row label="This song"><SongTiming big /></Row>
+                <DeviceTiming />
+                <TimingNotes />
+              </>
             )}
-            {p.roam && (
-              <Field label="Style">
-                <select className="lyo-select" value={p.style || 'auto'} onChange={(e) => set({ style: e.target.value })} title="Typeface, decoration and motion of the words">
-                  <option value="auto">Match the app I’m in</option>
-                  {Object.entries(LOOKS).map(([k, l]) => (
-                    <option key={k} value={k}>
-                      {l.name}
-                    </option>
-                  ))}
-                  <option value="mine">My own text settings</option>
-                </select>
-              </Field>
-            )}
-            {p.roam && <ScreenAccess />}
-            {p.roam && (p.palette || 'screen') === 'screen' && <StageSees />}
-            {p.roam && <span className="lyo-note">Press Done to start the show.</span>}
-            <button className="ghost" onClick={() => set({ reset: true })} title="Move it back to the bottom of the screen">
-              Default spot
-            </button>
-        </div>
-        <div className={"lyo-body" + (tab === 'fx' ? ' on' : '')} aria-hidden={tab !== 'fx'}>
-            <Toggle on={p.karaoke !== false} onClick={() => set({ karaoke: !(p.karaoke !== false) })} title="Words light up as they're sung">
-              Karaoke
-            </Toggle>
-            <Toggle on={p.glow !== false} onClick={() => set({ glow: !(p.glow !== false) })} title="Soft glow when a line arrives">
-              Glow
-            </Toggle>
-            <Toggle on={p.shadow !== false} onClick={() => set({ shadow: !(p.shadow !== false) })} title="Shadow so text reads on any background">
-              Shadow
-            </Toggle>
-            <Toggle on={p.sparks !== false} onClick={() => set({ sparks: !(p.sparks !== false) })} title="Little sparks fly off words as they're sung">
-              Sparks
-            </Toggle>
-            <Toggle on={p.echo !== false} onClick={() => set({ echo: !(p.echo !== false) })} title="Held notes leave a glowing echo trail. In the whole screen show, ghost letters float around and react to your clicks">
-              Echo
-            </Toggle>
-            <Toggle on={p.pulse !== false} onClick={() => set({ pulse: !(p.pulse !== false) })} title="The line breathes with the beat">
-              Beat pulse
-            </Toggle>
-            <Toggle on={p.rings !== false} onClick={() => set({ rings: !(p.rings !== false) })} title="Rings of light when the song lifts">
-              Rings
-            </Toggle>
-            <Field label="Motion">
-              <Seg value={p.motion} onPick={(k) => set({ motion: k })} label="Motion" options={[['smooth', 'Smooth'], ['calm', 'Calm'], ['off', 'Off']]} />
-            </Field>
-            <Field label="Strength">
-              <Seg value={p.fx || 'normal'} onPick={(k) => set({ fx: k })} label="Effect strength" options={[['subtle', 'Subtle'], ['normal', 'Normal'], ['max', 'Max']]} />
-            </Field>
-        </div>
-        <div className={"lyo-body" + (tab === 'sync' ? ' on' : '')} aria-hidden={tab !== 'sync'}>
-          <SyncTab />
+          </div>
         </div>
       </div>
     </div>
@@ -933,12 +962,27 @@ export function LyricsEditorWindow() {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const report = () => bridge.lyricsEditSize?.(el.offsetWidth, el.offsetHeight);
+    let shrink = 0;
+    let sent = 0;
+    // growing: the window makes room first, then the card glides into it. Shrinking: the other way round.
+    const report = () => {
+      const d = el.querySelector('.ed-drawer');
+      const want = el.offsetHeight - (d ? d.offsetHeight : 0) + (d?.classList.contains('open') ? d.firstElementChild.scrollHeight : 0);
+      clearTimeout(shrink);
+      const go = () => bridge.lyricsEditSize?.(el.offsetWidth, (sent = want));
+      if (want >= sent) go();
+      else shrink = setTimeout(go, 320);
+    };
     const ro = new ResizeObserver(report);
     ro.observe(el);
+    const inner = el.querySelector('.ed-inner');
+    if (inner) ro.observe(inner);
+    const mo = new MutationObserver(report);
+    mo.observe(el, { attributes: true, attributeFilter: ['class'], subtree: true });
     report();
-    return () => ro.disconnect();
+    return () => (ro.disconnect(), mo.disconnect(), clearTimeout(shrink));
   }, [!!prefs]);
+  useEffect(() => void loadLooks(), []);
   useEffect(() => {
     const off = bridge.onLyricsPrefs((p) => setPrefs((x) => ({ ...(x || {}), ...p })));
     bridge.lyricsPrefs().then((p) => p && setPrefs((x) => ({ ...(x || {}), ...p })));
@@ -946,7 +990,7 @@ export function LyricsEditorWindow() {
   }, []);
   if (!prefs) return null;
   return (
-    <div className="lyo-editwin">
+    <div className={'lyo-editwin' + (prefs.editSide === 'above' ? ' above' : '')}>
       <div ref={ref} className="lyo-editwrap">
         <EditBar prefs={prefs} onLocal={(p) => !p.reset && setPrefs((x) => ({ ...x, ...p }))} />
       </div>

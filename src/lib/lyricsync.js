@@ -130,12 +130,36 @@ export function nextChange(timeline, i, lead = 0.12) {
 // what you hear runs a little behind the player (speaker / Bluetooth delay); the lyrics follow what you hear
 let outLat = 0;
 export function setOutputLatency(x) {
-  const v = Math.max(0, Math.min(0.5, Number(x) || 0));
+  const v = Math.max(0, Math.min(0.7, Number(x) || 0));
   outLat = Math.abs(v - outLat) > 0.15 ? v : outLat + (v - outLat) * 0.2; // glide small changes, jump on a device switch
 }
+// your own fine adjustment for this computer's speakers / headphones, for every song (seconds, + = lyrics earlier)
+const DEV_KEY = 'tm.lyrDevice';
+let dev = null;
+export function deviceOffset() {
+  if (dev == null) {
+    try {
+      dev = Number(localStorage.getItem(DEV_KEY)) || 0;
+    } catch {
+      dev = 0;
+    }
+  }
+  return dev;
+}
+export function setDeviceOffset(v) {
+  dev = Math.round(Math.max(-0.5, Math.min(0.5, v)) * 100) / 100;
+  try {
+    localStorage.setItem(DEV_KEY, String(dev));
+  } catch {}
+  window.dispatchEvent(new Event('tm-offsets'));
+}
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('storage', (e) => e.key === DEV_KEY && (dev = null));
 export function outputLatency() {
   return outLat;
 }
+// A picture needs time too: drawn, put together by the system, shown by the screen (2-3 frames). Words that come a
+// touch early feel exactly right, late ones feel wrong, so the lyrics run this far ahead of the sound.
+export const VISUAL = 0.05;
 export function makeClock() {
   let base = { t: 0, at: Date.now(), running: false };
   return {
@@ -157,7 +181,7 @@ export function makeClock() {
       if (Math.abs(e) < 0.25) base.t += e * 0.08;
     },
     now() {
-      return base.t + (base.running ? (Date.now() - base.at) / 1000 - outLat : 0);
+      return base.t + (base.running ? (Date.now() - base.at) / 1000 - outLat + VISUAL + deviceOffset() : 0);
     },
     get running() {
       return base.running;
@@ -181,7 +205,7 @@ export function getOffset(id) {
 export function setOffset(id, v) {
   if (!id) return;
   const all = readAll();
-  const n = Math.round(clamp(v, -10, 10) * 10) / 10;
+  const n = Math.round(clamp(v, -10, 10) * 100) / 100;
   if (n) all[id] = n;
   else delete all[id];
   try {
@@ -190,7 +214,7 @@ export function setOffset(id, v) {
   window.dispatchEvent(new Event('tm-offsets'));
 }
 export function onOffsets(cb) {
-  const f = (e) => (!e.key || e.key === KEY) && cb();
+  const f = (e) => (!e.key || e.key === KEY || e.key === DEV_KEY) && cb();
   window.addEventListener('storage', f);
   window.addEventListener('tm-offsets', f);
   return () => {

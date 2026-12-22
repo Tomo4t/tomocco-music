@@ -491,6 +491,18 @@ function buttonDown() {
   }
 }
 
+/** Is Option (⌥) held? Then, and only then, words can be picked up. */
+let fl = null;
+function optionDown() {
+  if (process.platform !== 'darwin' || mbOff) return false;
+  try {
+    if (!fl) fl = require('koffi').load('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics').func('uint64 CGEventSourceFlagsState(int32 state)');
+    return (Number(fl(0)) & 0x80000) !== 0;
+  } catch {
+    return false;
+  }
+}
+
 function reset() {
   try {
     fs.writeFileSync(guardFile(), '{}');
@@ -501,4 +513,4 @@ function reset() {
 
 module.exports = {
   activeSpace,
-  releaseSticky, applyMode, keepOnTop, status, reset, setSticky, roundWindow, listWindows, buttonDown, frontApp };
+  releaseSticky, applyMode, keepOnTop, status, reset, setSticky, roundWindow, listWindows, buttonDown, optionDown, frontApp };

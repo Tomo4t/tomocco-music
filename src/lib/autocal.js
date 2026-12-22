@@ -61,6 +61,11 @@ export function applyWords(tl, known, off, cache) {
   if (!known) return tl;
   const byText = new Map();
   for (const k of Object.values(known.lines)) if (!byText.has(k.x) || byText.get(k.x).s < k.s) byText.set(k.x, k);
+  // is this file always a bit early or late? What the heard lines agree on also goes for the ones still to come
+  const ds = Object.values(known.lines).filter((k) => k.s >= 0.7).map((k) => k.d).sort((a, b) => a - b);
+  const mid = ds[ds.length >> 1] || 0;
+  const spread = ds.map((d) => Math.abs(d - mid)).sort((a, b) => a - b)[ds.length >> 1];
+  const always = ds.length >= 4 && spread < 0.09 && Math.abs(mid) > 0.03 ? Math.max(-0.35, Math.min(0.35, mid)) : 0;
   return tl.map((e) => {
     if (e.kind !== 'line' || e.real) return e;
     const x = normLine(e.text);
@@ -69,7 +74,15 @@ export function applyWords(tl, known, off, cache) {
     let own = null;
     for (const k of Object.values(known.lines)) if (k.x === x && Math.abs(k.w[0] - start) < 1 && (!own || Math.abs(k.w[0] - start) < Math.abs(own.w[0] - start))) own = k;
     const k = own || byText.get(x);
-    if (!k || k.w.length !== e.words.length) return e;
+    if (!k || k.w.length !== e.words.length) {
+      if (!always) return e;
+      const key = e.t + '|always|' + always;
+      const hit = cache.get(e.t + e.text);
+      if (hit?.key === key) return hit.e;
+      const ne = { ...e, words: e.words.map((w) => ({ ...w, t: Math.min(w.t + always, e.end - 0.05) })) };
+      cache.set(e.t + e.text, { key, e: ne });
+      return ne;
+    }
     const shift = (own ? 0 : start + k.d - k.w[0]) + off;
     const key = e.t + '|' + e.end + '|' + shift.toFixed(3) + '|' + k.w.join();
     const hit = cache.get(e.t + e.text);

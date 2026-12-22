@@ -71,6 +71,10 @@ function appName(pid) {
   names.set(pid, name);
   return name;
 }
+/** Is Alt held? Then, and only then, words can be picked up. */
+function optionDown() {
+  return !!api && (api.key(0x12) & 0x8000) !== 0;
+}
 /** Open windows, front to back, in real screen pixels. */
 function list(ownPid) {
   if (!api) return [];
@@ -96,4 +100,4 @@ function list(ownPid) {
   }
   return out;
 }
-module.exports = { load, buttonDown, list, status: () => ({ on: !!api, error }) };
+module.exports = { load, buttonDown, optionDown, list, status: () => ({ on: !!api, error }) };

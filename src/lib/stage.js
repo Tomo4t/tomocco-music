@@ -5,6 +5,7 @@ import { LOOKS, loadLooks, lookFor, lookReady } from './looks.js';
 import { css, hex, hueOf, lch, oklab, standOut, vivid } from './contrast.js';
 
 const EASE = { out: 'cubic-bezier(0.16, 1, 0.3, 1)', back: 'cubic-bezier(0.3, 1.7, 0.45, 1)', in: 'cubic-bezier(0.6, 0, 0.9, 0.4)' };
+const hypeOf = (energy, entry) => energy + (entry.chorus ? 0.25 : 0);
 const hash = (s) => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
@@ -23,6 +24,24 @@ const joined = /[\u0600-\u06ff\u0750-\u077f\ufb50-\ufeff]/; // Arabic letters co
 const mixn = (a, b, t) => a + (b - a) * t;
 const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180); // distance between two hues
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+/** How long (seconds) after its start each move has the word solid, sharp and in place: that moment lands on the beat. */
+const len = (it) => Math.max(0.15, Math.min(0.34, it.dur * 0.7));
+const HIT = {
+  pop: (d) => d * 0.32,
+  slam: (d) => d * 0.32,
+  rise: (d) => d * 0.34,
+  letters: (d) => d * 0.4,
+  drop: () => 0.15,
+  peek: () => 0.14,
+  whip: (d) => d * 0.22,
+  zoom: (d) => d * 0.2,
+  glitch: () => 0.025,
+  type: () => 0.045,
+  flip: (d) => d * 0.4,
+  step: () => 0.13,
+  flicker: () => 0.06,
+};
 
 export class Stage {
   constructor(root, prefs, { grab, own } = {}) {
@@ -173,7 +192,11 @@ export class Stage {
       this.cursor = cursor;
       this.touch();
     }
-    if (click) this.shock(click.x, click.y);
+    if (click) {
+      // the click itself went to your app; the word under it only feels it
+      for (const it of this.live()) if (click.x > it.box.x && click.x < it.box.x + it.box.w && click.y > it.box.y && click.y < it.box.y + it.box.h) this.bump(it);
+      this.shock(click.x, click.y);
+    }
   }
   live() {
     return this.line ? this.line.items.filter((it) => it.el && !it.gone) : [];
@@ -186,7 +209,12 @@ export class Stage {
   }
 
   // ---------- picking words up ----------
-  /** Is the pointer on a word? Only then does the show take the mouse; everywhere else clicks go to your apps. */
+  /** A word that got clicked: it jumps and throws off its letters. */
+  bump(it) {
+    it.tx.animate([{ transform: 'none' }, { transform: 'scale(0.82)', offset: 0.2 }, { transform: 'scale(1.14) rotate(-3deg)', offset: 0.55 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+    this.shatter(it, 1, 260);
+  }
+  /** Is the pointer on a word? The app only lets it be picked up while Option (Alt) is held; clicks go to your apps. */
   touch() {
     const c = this.cursor;
     const on = !!this.held || (!!c && this.live().some((it) => c.x > it.box.x && c.x < it.box.x + it.box.w && c.y > it.box.y && c.y < it.box.y + it.box.h));
@@ -236,9 +264,7 @@ export class Stage {
       el.classList.remove('held');
       this.held = null;
       if (far <= 4) {
-        // just a click: the word jumps and throws off its letters
-        it.tx.animate([{ transform: 'none' }, { transform: 'scale(0.82)', offset: 0.2 }, { transform: 'scale(1.14) rotate(-3deg)', offset: 0.55 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
-        this.shatter(it, 1, 260);
+        this.bump(it);
         this.shock(m.clientX, m.clientY);
       } else if (m.timeStamp - last > 90) vx = vy = 0; // held still before letting go: it stays right there
       this.settle(it, vx, vy);
@@ -486,7 +512,14 @@ export class Stage {
   // ---------- the show ----------
   /** A new line: decide its look now, words come in when they're sung. */
   show(entry, t) {
-    if (this.line) this.exitLine();
+    const old = this.line;
+    if (old) {
+      // the old line makes room when the first new word lands, not when we start preparing
+      this.line = null;
+      const style = this.exitStyle;
+      for (const it of old.items) if (it.el && !it.gone) this.recent.push({ ...it.box, until: performance.now() + 2600 });
+      setTimeout(() => old.items.forEach((it) => this.exit(it, style)), Math.max(0, Math.min(260, (entry.words[0].t - t - 0.1) * 1000)));
+    }
     this.turn = (this.turn || 0) + 1;
     this.chooseLook();
     const p = this.prefs;
@@ -502,24 +535,36 @@ export class Stage {
     });
     this.last = { mode: plan.mode, before: this.last?.mode, x: plan.x, y: plan.y };
     this.line = { entry, plan, at: -1, items: plan.items.map((it, i) => ({ ...it, rot: (it.rot || 0) * ty.rot, text: words[i], dur: durs[i], t: entry.words[i].t, box: { x: it.x, y: it.y, w: it.w, h: it.h } })) };
+    // every word's move is known up front, so it can start early and land right on time
+    this.moves(entry, hypeOf(this.energy, entry), plan);
     this.exitStyle = p.calm ? 'fade' : pick(plan.mode === 'perch' ? ['fall', 'hop'] : plan.mode === 'peek' ? ['back'] : ['fly', 'shrink', 'letters', 'drift', 'fall']);
-    // edits: most lines get one signature move for all their words, and a big last word
-    const hype = this.energy + (entry.chorus ? 0.25 : 0);
-    // each look has its own moves, so the motion belongs to the style too
-    const moves = LOOKS[this.lookName]?.moves || ['whip', 'zoom', 'glitch', 'type', 'flip'];
-    this.signature = p.calm || plan.mode === 'perch' || plan.mode === 'peek' ? null : pick(moves);
     const main = this.hues()[this.game ? 1 : 0]; // the glow around the screen: always the app's main colour
     this.root.style.setProperty('--accent', css(lch(0.7, Math.min(0.2, main.C), main.h)));
-    const end = this.line.items[this.line.items.length - 1];
-    if (!p.calm && plan.mode !== 'peek' && (end.dur > 0.45 || hype > 0.6)) end.big = true;
     this.root.dataset.mode = plan.mode;
     this.tick(t, true);
+  }
+  /** Each look has its own moves, and the last word of a line can come in big. */
+  moves(entry, hype, plan) {
+    const p = this.prefs;
+    const its = this.line.items;
+    const own = p.calm || plan.mode === 'perch' || plan.mode === 'peek' ? null : pick(LOOKS[this.lookName]?.moves || ['whip', 'zoom', 'glitch', 'type', 'flip']);
+    const end = its[its.length - 1];
+    if (!p.calm && plan.mode !== 'peek' && (end.dur > 0.45 || hype > 0.6)) end.big = true;
+    let last = -9;
+    for (const it of its) {
+      const arab = joined.test(it.text);
+      if (own && !(arab && own === 'type')) it.anim = it.big ? 'zoom' : own;
+      if (it.anim === 'letters' && arab) it.anim = 'pop';
+      it.d = p.calm ? 0.3 : len(it);
+      it.start = Math.max(last + 0.02, it.t - (p.calm ? 0.1 : (HIT[it.anim] || HIT.pop)(it.d)));
+      last = it.start;
+    }
   }
   tick(t, late = false) {
     const l = this.line;
     if (!l) return;
     let at = l.at;
-    while (at + 1 < l.items.length && t >= l.items[at + 1].t - 0.05) {
+    while (at + 1 < l.items.length && t >= l.items[at + 1].start) {
       at++;
       const it = l.items[at];
       if (it.solo && at) this.exit(l.items[at - 1], 'swap');
@@ -537,6 +582,7 @@ export class Stage {
     const el = document.createElement('div');
     const c = this.colours(it.box, it.big);
     el.className = 'st-w k-' + c.kind;
+    el.dataset.move = it.anim + (it.big ? '!' : '');
     el.style.cssText = `left:${it.box.x}px;top:${it.box.y}px;width:${Math.ceil(it.w) + 2}px;height:${it.h}px;font-size:${it.size.toFixed(1)}px;--lc:${c.lc};--hl:${c.hl};--tint:${c.tint};--edge:${c.edge};--fillc:${c.fill};--fillp:${c.fill2};--rot:${(it.rot || 0).toFixed(1)}deg`;
     const r = document.createElement('div');
     r.className = 'st-r';
@@ -546,9 +592,7 @@ export class Stage {
     this.decorate(r, it);
     el.appendChild(r);
     const arab = joined.test(it.text);
-    if (this.signature && !(arab && this.signature === 'type')) it.anim = it.big ? 'zoom' : this.signature;
     const letters = (it.anim === 'letters' || it.anim === 'type') && !p.calm && !arab;
-    if (it.anim === 'letters' && arab) it.anim = 'pop';
     const chars = [...it.text].map((ch) => {
       if (!letters) return null;
       const s = document.createElement('span');
@@ -568,7 +612,7 @@ export class Stage {
     this.root.appendChild(el);
     this.fitIn(it);
     if (still) return;
-    const d = p.calm ? 420 : Math.max(220, Math.min(520, it.dur * 900));
+    const d = it.d * 1000;
     if (p.calm) return void tx.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: d, easing: EASE.out, fill: 'both' });
     if (it.big) setTimeout(() => !it.gone && this.stack(it), d * 0.45);
     const side = Math.random() < 0.5 ? -1 : 1;
@@ -587,12 +631,12 @@ export class Stage {
       flicker: () => el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0.15, offset: 0.24 }, { opacity: 0.95, offset: 0.4 }, { opacity: 0.35, offset: 0.52 }, { opacity: 1 }], { duration: 380, easing: 'steps(12)' }), // a tube switching on
       whip: () => {
         // slides in with motion blur, copies trailing behind
-        tx.animate([{ opacity: 0, transform: `translateX(${side < 0 ? '-' : ''}${em(1.5, free(side))}) skewX(${side * -28 * Math.min(1, free(side))}deg)`, filter: 'blur(0.12em)' }, { opacity: 1, transform: `translateX(${side * -0.06}em) skewX(${side * 6}deg)`, filter: 'blur(0)', offset: 0.6 }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: d * 0.85, easing: EASE.out, fill: 'backwards' });
+        tx.animate([{ opacity: 0, transform: `translateX(${side < 0 ? '-' : ''}${em(1.5, free(side))}) skewX(${side * -28 * Math.min(1, free(side))}deg)`, filter: 'blur(0.12em)' }, { opacity: 1, transform: `translateX(${side * -0.06}em) skewX(${side * 6}deg)`, filter: 'blur(0)', offset: 0.4 }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: d * 0.85, easing: EASE.out, fill: 'backwards' });
         for (const k of [1, 2]) this.copy(it, { x: it.box.x + side * k * it.size * 0.34, op: 0.34 / k, life: 0.5, vx: -side * it.size * 1.1 });
       },
       zoom: () => {
-        tx.animate([{ opacity: 0, transform: `scale(${Math.min(3.4, room).toFixed(2)})`, filter: 'blur(0.16em)' }, { opacity: 1, transform: 'scale(0.9)', filter: 'blur(0)', offset: 0.5 }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: d * 0.8, easing: EASE.out, fill: 'backwards' });
-        setTimeout(() => !it.gone && (this.burst(it, 6), it.big && this.shake()), d * 0.38);
+        tx.animate([{ opacity: 0, transform: `scale(${Math.min(3.4, room).toFixed(2)})`, filter: 'blur(0.16em)' }, { opacity: 1, transform: 'scale(0.92)', filter: 'blur(0)', offset: 0.45 }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: d * 0.8, easing: EASE.out, fill: 'backwards' });
+        setTimeout(() => !it.gone && (this.burst(it, 6), it.big && this.shake()), d * 0.36);
       },
       glitch: () => {
         // jumps between slices for a few frames, colours split apart
@@ -607,18 +651,18 @@ export class Stage {
       flip: () => tx.animate([{ opacity: 0, transform: `perspective(6em) rotateX(${side * 95}deg)` }, { opacity: 1, offset: 0.25 }, { opacity: 1, transform: `perspective(6em) rotateX(${side * -14}deg)`, offset: 0.65 }, { opacity: 1, transform: 'none' }], { duration: d, easing: EASE.out, fill: 'backwards' }),
       pop: () => tx.animate([{ opacity: 0, transform: `scale(0.2) rotate(${(Math.random() - 0.5) * 30}deg)` }, { opacity: 1, offset: 0.3 }, { opacity: 1, transform: 'none' }], { duration: d, easing: EASE.back, fill: 'both' }),
       slam: () => {
-        tx.animate([{ opacity: 0, transform: `scale(${Math.min(2.6, room).toFixed(2)})` }, { opacity: 1, transform: 'scale(0.94)', offset: 0.55 }, { opacity: 1, transform: 'none' }], { duration: d * 0.8, easing: EASE.out, fill: 'both' });
+        tx.animate([{ opacity: 0, transform: `scale(${Math.min(2.6, room).toFixed(2)})` }, { opacity: 1, transform: 'scale(0.95)', offset: 0.42 }, { opacity: 1, transform: 'none' }], { duration: d * 0.8, easing: EASE.out, fill: 'both' });
         setTimeout(() => !it.gone && this.burst(it, 5), d * 0.4);
       },
       rise: () => tx.animate([{ opacity: 0, transform: `translateY(${em(0.7, down)}) rotate(${down > 0.5 ? 4 : 0}deg)` }, { opacity: 1, transform: 'none' }], { duration: d, easing: EASE.out, fill: 'both' }),
       letters: () => chars.forEach((s, i) => s.animate([{ opacity: 0, transform: `translateY(${i % 2 ? 0.6 : -0.6}em) scale(0.5)` }, { opacity: 1, transform: 'none' }], { duration: d, delay: (i * Math.min(260, it.dur * 450)) / chars.length, easing: EASE.back, fill: 'both' })),
-      drop: () => tx.animate([{ opacity: 0, transform: `translateY(-${em(2.4, up)})`, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' }, { opacity: 1, transform: 'translateY(0) scale(1.12, 0.8)', offset: 0.5, easing: 'ease-out' }, { transform: 'translateY(-0.22em) scale(0.97, 1.05)', offset: 0.75, easing: 'ease-in' }, { opacity: 1, transform: 'none' }], { duration: Math.max(380, d), fill: 'both' }),
+      drop: () => tx.animate([{ opacity: 0, transform: `translateY(-${em(2.4, up)})`, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' }, { opacity: 1, transform: 'translateY(0) scale(1.12, 0.8)', offset: 0.5, easing: 'ease-out' }, { transform: 'translateY(-0.22em) scale(0.97, 1.05)', offset: 0.75, easing: 'ease-in' }, { opacity: 1, transform: 'none' }], { duration: 300, fill: 'both' }),
       peek: () => {
         const w = it.near;
         const from = w ? (it.clip > 0 ? it.box.x - (w.x + w.w) : w.x - it.box.x - it.w) : 0;
         // only visible outside the window: it looks like it comes from behind it
         el.style.clipPath = it.clip > 0 ? `inset(-60% -60% -60% ${-Math.max(0, from).toFixed(0)}px)` : `inset(-60% ${-Math.max(0, from).toFixed(0)}px -60% -60%)`;
-        tx.animate([{ transform: `translateX(${-it.clip * (it.w + from + 8)}px)` }, { transform: 'none' }], { duration: Math.max(360, d), easing: EASE.out, fill: 'both' });
+        tx.animate([{ transform: `translateX(${-it.clip * (it.w + from + 8)}px)` }, { transform: 'none' }], { duration: 320, easing: EASE.out, fill: 'both' });
       },
     };
     (A[it.anim] || A.pop)();

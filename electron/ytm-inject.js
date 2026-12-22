@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 10) return 'already';
+  if (window.__tm && window.__tm.version === 11) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -260,6 +260,7 @@
   // ---------- equalizer (Web Audio between the player and your speakers) ----------
   const EQ_FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   const eq = { ctx: null, src: null, el: null, pre: null, bands: [], cfg: { on: false, pre: 0, gains: EQ_FREQS.map(() => 0) }, guard: null };
+  const HOLD = 0.12;
   const dbToGain = (db) => Math.pow(10, db / 20);
   function eqBuild() {
     const v = video();
@@ -289,7 +290,11 @@
         for (const b of eq.bands) node = (node.connect(b), b);
         node.connect(eq.limiter);
         eq.limiter.connect(eq.analyser);
-        eq.analyser.connect(eq.ctx.destination);
+        // you hear everything 0.12 s after the app does: too short to notice, and enough to show beats right on time
+        eq.hold = eq.ctx.createDelay(1);
+        eq.hold.delayTime.value = HOLD;
+        eq.analyser.connect(eq.hold);
+        eq.hold.connect(eq.ctx.destination);
       }
       eq.src = eq.ctx.createMediaElementSource(v);
       eq.src.connect(eq.pre);
@@ -452,7 +457,7 @@
       af.lastLift = now;
     }
     // how long until what we just analysed comes out of the speakers (Bluetooth headphones can be 0.2 s+)
-    const lat = Math.max(0, Math.min(0.5, (eq.ctx.baseLatency || 0) + (eq.ctx.outputLatency || 0)));
+    const lat = HOLD + Math.max(0, Math.min(0.5, (eq.ctx.baseLatency || 0) + (eq.ctx.outputLatency || 0)));
     emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, o, s: sus, bpm: af.bpm, lift, q: fine.out.splice(0), lat: +lat.toFixed(3), t: +v.currentTime.toFixed(3), at: Date.now() });
   }
 
@@ -540,7 +545,7 @@
   };
 
   window.__tm = {
-    version: 10,
+    version: 11,
     accounts,
     api,
     timedLyrics,

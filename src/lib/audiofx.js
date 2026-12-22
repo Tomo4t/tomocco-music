@@ -12,7 +12,8 @@ function ensure() {
   off = bridge.onAudioFeatures((f) => {
     const lat = typeof f.lat === 'number' ? f.lat : 0;
     setOutputLatency(lat);
-    const wait = lat * 1000 - Math.max(0, Date.now() - (f.at || Date.now()));
+    // hearing a beat takes the analyser ~60 ms and showing it ~35 ms more: that comes off the wait, so it lands on the beat
+    const wait = lat * 1000 - 95 - Math.max(0, Date.now() - (f.at || Date.now()));
     if (wait > 8) setTimeout(() => subs.forEach((fn) => fn(f)), wait);
     else subs.forEach((fn) => fn(f));
   });
