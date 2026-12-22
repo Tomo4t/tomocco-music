@@ -100,4 +100,80 @@ function list(ownPid) {
   }
   return out;
 }
-module.exports = { load, buttonDown, optionDown, list, status: () => ({ on: !!api, error }) };
+// ---------- a tiny picture of a screen ----------
+// Electron's own way (desktopCapturer) copies every screen at full size and holds up the whole app for up to half a second
+// each time. This one shrinks the picture while copying, on another thread, so nothing waits for it.
+let gdi = null;
+let gdiOff = process.platform !== 'win32';
+let gdiBusy = false;
+function gdiLoad(guard) {
+  if (gdi || gdiOff) return gdi;
+  let tries = 0;
+  try {
+    tries = JSON.parse(fs.readFileSync(guard, 'utf8')).tries || 0;
+  } catch {}
+  if (tries >= 2) return (gdiOff = true), null; // twice in a row the app never got past the first picture
+  try {
+    fs.writeFileSync(guard, JSON.stringify({ tries: tries + 1 }));
+    const koffi = require('koffi');
+    const u = koffi.load('user32.dll');
+    const g = koffi.load('gdi32.dll');
+    gdi = {
+      guard,
+      getDC: u.func('uintptr_t __stdcall GetDC(uintptr_t h)'),
+      releaseDC: u.func('int __stdcall ReleaseDC(uintptr_t h, uintptr_t dc)'),
+      memDC: g.func('uintptr_t __stdcall CreateCompatibleDC(uintptr_t dc)'),
+      deleteDC: g.func('int __stdcall DeleteDC(uintptr_t dc)'),
+      bitmap: g.func('uintptr_t __stdcall CreateCompatibleBitmap(uintptr_t dc, int w, int h)'),
+      select: g.func('uintptr_t __stdcall SelectObject(uintptr_t dc, uintptr_t o)'),
+      deleteObject: g.func('int __stdcall DeleteObject(uintptr_t o)'),
+      mode: g.func('int __stdcall SetStretchBltMode(uintptr_t dc, int m)'),
+      origin: g.func('int __stdcall SetBrushOrgEx(uintptr_t dc, int x, int y, void *p)'),
+      stretch: g.func('int __stdcall StretchBlt(uintptr_t to, int x, int y, int w, int h, uintptr_t from, int sx, int sy, int sw, int sh, uint32 op)'),
+      bits: g.func('int __stdcall GetDIBits(uintptr_t dc, uintptr_t bmp, uint32 start, uint32 lines, void *out, void *info, uint32 usage)'),
+    };
+  } catch (e) {
+    error = 'picture: ' + String(e?.message || e).slice(0, 160);
+    gdiOff = true;
+    gdi = null;
+  }
+  return gdi;
+}
+/** `r`: the screen in real pixels. Gives BGRA pixels, w x h, top row first; null when this way isn't available. */
+async function picture(r, w, h, guard) {
+  const a = gdiLoad(guard);
+  if (!a || gdiBusy) return null;
+  gdiBusy = true;
+  const from = a.getDC(0);
+  const dc = from ? a.memDC(from) : 0;
+  const bmp = dc ? a.bitmap(from, w, h) : 0;
+  try {
+    if (!bmp) return null;
+    const old = a.select(dc, bmp);
+    a.mode(dc, 4); // HALFTONE: averages, so small text still counts as detail
+    a.origin(dc, 0, 0, null);
+    const ok = await new Promise((done) => a.stretch.async(dc, 0, 0, w, h, from, r.x, r.y, r.width, r.height, 0x00cc0020, (e, v) => done(!e && v)));
+    a.select(dc, old);
+    if (!ok) return null;
+    const info = Buffer.alloc(44);
+    info.writeUInt32LE(40, 0);
+    info.writeInt32LE(w, 4);
+    info.writeInt32LE(-h, 8); // top row first
+    info.writeUInt16LE(1, 12);
+    info.writeUInt16LE(32, 14);
+    const out = Buffer.alloc(w * h * 4);
+    if (a.bits(dc, bmp, 0, h, out, info, 0) !== h) return null;
+    if (a.guard) (fs.writeFileSync(a.guard, '{"ok":true}'), (a.guard = null));
+    return out;
+  } catch (e) {
+    error = 'picture: ' + String(e?.message || e).slice(0, 160);
+    gdiOff = true;
+    return null;
+  } finally {
+    if (bmp) a.deleteObject(bmp);
+    if (dc) a.deleteDC(dc);
+    if (from) a.releaseDC(0, from);
+    gdiBusy = false;
+  }
+}
+module.exports = { picture, load, buttonDown, optionDown, list, status: () => ({ on: !!api, error }) };

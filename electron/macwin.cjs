@@ -132,11 +132,23 @@ function nsWindow(win) {
   return w ? BigInt(w) : null;
 }
 
-function guarded(fn) {
+const proven = new Set(); // native calls that already went well since the app started
+/** The first call of each kind is watched by the guard file. After that the disk is left alone: this runs all the time, and
+ *  being force-quit in the middle of a write looked like a crash (and switched the feature off). */
+function guarded(fn, kind) {
+  if (kind && proven.has(kind)) {
+    try {
+      return fn();
+    } catch (e) {
+      lastError = String(e && e.message ? e.message : e).slice(0, 160);
+      return false;
+    }
+  }
   writeGuard({ inProgress: true });
   try {
     const r = fn();
     writeGuard({ ok: true });
+    if (kind) proven.add(kind);
     return r;
   } catch (e) {
     lastError = String(e && e.message ? e.message : e).slice(0, 160);
@@ -170,11 +182,11 @@ function applyMode(win, mode, onTop = true) {
           a.setBehavior(w2, B.FullScreenAuxiliary | B.IgnoresCycle | B.Managed);
           lastBehavior = Number(a.send0(w2, a.S['collectionBehavior']));
           a.sendL(w2, a.S['setLevel:'], BigInt(onTop ? LEVEL_TOP : 0));
-        });
+        }, 'pin');
       }, 200);
     }
     return true;
-  });
+  }, 'mode');
 }
 
 /** Keep it above everything (some macOS events reset the level). */
@@ -185,7 +197,7 @@ function keepOnTop(win) {
   guarded(() => {
     const w = nsWindow(win);
     if (w) a.sendL(w, a.S['setLevel:'], BigInt(LEVEL_TOP));
-  });
+  }, 'level');
 }
 
 // ---------- fixed-while-swiping ("sticky") ----------
@@ -511,6 +523,10 @@ function reset() {
   lastError = null;
 }
 
+/** Can the native calls be used? (status() also reads the guard file: that's for the menu) */
+const ready = () => process.platform === 'darwin' && !!load() && !disabled;
+
 module.exports = {
+  ready,
   activeSpace,
   releaseSticky, applyMode, keepOnTop, status, reset, setSticky, roundWindow, listWindows, buttonDown, optionDown, frontApp };

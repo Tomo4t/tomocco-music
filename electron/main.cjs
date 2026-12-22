@@ -4,7 +4,7 @@
 //   ytmWin   : hidden music.youtube.com page that does the actual playback with the user's account
 //   miniWin  : floating mini player (always on top, can follow you across macOS Spaces / full-screen apps)
 //   loginWin : visible Google sign-in window (shares the ytm session)
-const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut, desktopCapturer, systemPreferences, protocol, dialog, Tray } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut, desktopCapturer, systemPreferences, protocol, dialog, Tray, crashReporter } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createUpdater } = require('./updater.cjs');
@@ -34,6 +34,25 @@ app.userAgentFallback = app.userAgentFallback
   .replace(/\sElectron\/\S+/, '')
   .replace(new RegExp(`\\s${app.getName().replace(/\s/g, '')}\\/\\S+`, 'i'), '')
   .replace(/\stomocco-music\/\S+/i, '');
+
+// What goes wrong is written down (on this computer only), so a crash that happens "for no reason" leaves a reason behind.
+const troubleLog = () => path.join(app.getPath('userData'), 'trouble.log');
+function trouble(what, detail) {
+  const line = `${new Date().toISOString()} ${APP_VERSION} ${process.platform} ${what}: ${String(detail?.stack || detail || '').slice(0, 1500)}\n`;
+  console.error(line.trim());
+  try {
+    const f = troubleLog();
+    if (fs.existsSync(f) && fs.statSync(f).size > 256 * 1024) fs.renameSync(f, f + '.old');
+    fs.appendFileSync(f, line);
+  } catch {}
+}
+// one slip in the background must not stop the music with an error box
+process.on('uncaughtException', (e) => trouble('error', e));
+process.on('unhandledRejection', (e) => trouble('promise', e));
+app.on('child-process-gone', (_e, d) => d.reason !== 'clean-exit' && trouble('helper gone', JSON.stringify(d)));
+try {
+  crashReporter.start({ uploadToServer: false }); // reports stay in the app's own folder
+} catch {}
 
 let mainWin = null;
 let ytmWin = null;
@@ -236,6 +255,7 @@ const crashes = [];
 app.on('web-contents-created', (_e, wc) => {
   wc.on('render-process-gone', (_x, d) => {
     if (quitting || d.reason === 'clean-exit' || Date.now() - refreshedAt < 4000) return;
+    trouble('page gone', `${wc.getURL().split(/[?#]/)[0].split('/').pop()}${/#[\w-]+$/.exec(wc.getURL())?.[0] || ''} ${d.reason} ${d.exitCode}`);
     const w = allWindows().find((q) => q.webContents === wc);
     if (!w) return;
     const now = Date.now();
@@ -420,7 +440,7 @@ function createMainWindow() {
     },
   });
   if (b.maximized) mainWin.maximize();
-  mainWin.once('ready-to-show', () => mainWin.show());
+  mainWin.once('ready-to-show', () => mainWin && !mainWin.isDestroyed() && mainWin.show());
   mainWin.webContents.once('did-finish-load', () => updater?.markBootOk());
   lockNavigation(mainWin);
   const remember = () => {
@@ -716,7 +736,9 @@ function createMiniWindow() {
   });
   lockNavigation(miniWin);
   miniWin.loadURL(rendererURL('mini'));
+  const me = miniWin;
   miniWin.once('ready-to-show', () => {
+    if (miniWin !== me || me.isDestroyed()) return; // closed again before it was ready
     applyMiniPin({ repinHere: true });
     miniHoverWatch();
     setTimeout(buildMenu, 500);
@@ -1069,9 +1091,10 @@ function raiseFloaters() {
     [lyrEdit, 4],
     [popWin, 5],
   ];
+  const native = isMac && macwin.ready();
   for (const [w, rel] of list) {
     if (!w || w.isDestroyed() || !w.isVisible()) continue;
-    if (isMac && !macwin.status().disabled && macwin.status().available) macwin.keepOnTop(w);
+    if (native) macwin.keepOnTop(w);
     else {
       if (!w.isAlwaysOnTop()) w.setAlwaysOnTop(true, 'screen-saver', rel);
       w.moveTop();
@@ -1224,10 +1247,61 @@ function applyLyricsLook() {
   else lyricsWin.setAlwaysOnTop(true, 'screen-saver', 2);
   sendLyricsPrefs();
   syncLyrPad();
+  syncLyrRest(); // editing brings them back, finishing while paused puts them away again
+}
+
+// Paused (or nothing on): the lyrics, the whole-screen show and the beat show leave your screen, and everything that feeds
+// them rests too. They're back the moment the music is. While you edit the lyrics they stay.
+let lyrResting = false;
+let lyrRestT = null;
+let lyrPeek = 0; // you just switched them on yourself: show them for a moment, even when paused
+const lyrWanted = () => !!lastPlayerState?.playing || !settings.lyrics.locked;
+function lyrPutAway() {
+  lyrRestT = null;
+  if (!lyricsWin || lyricsWin.isDestroyed() || lyrWanted() || !lyrResting) return;
+  if (isMac) lyricsWin.setOpacity(0); // (hiding it would make macOS forget which Space it's on)
+  else lyricsWin.hide();
+}
+function syncLyrRest({ now = false } = {}) {
+  if (!lyricsWin || lyricsWin.isDestroyed()) return;
+  const w = lyricsWin;
+  const tell = () => w.webContents.send('lyrics:prefs', { rest: lyrResting });
+  if (lyrWanted()) {
+    if (lastPlayerState?.playing) lyrPeek = 0; // a pause from here on is a real one
+    clearTimeout(lyrRestT);
+    lyrRestT = null;
+    if (!lyrResting) return;
+    lyrResting = false;
+    sceneAt = 0; // the screen may look different by now
+    spaceSent = '';
+    tell();
+    if (isMac) w.setOpacity(1);
+    else {
+      w.showInactive();
+      w.setAlwaysOnTop(true, 'screen-saver', 2);
+    }
+    return;
+  }
+  if (lyrResting || (lyrRestT && !now)) return;
+  clearTimeout(lyrRestT);
+  const rest = () => {
+    lyrRestT = null;
+    if (w.isDestroyed() || w !== lyricsWin || lyrWanted()) return;
+    lyrResting = true;
+    if (grabbing) setGrab(false);
+    hideLyrBadge(true);
+    tell(); // the page fades out first
+    lyrRestT = setTimeout(lyrPutAway, now ? 0 : 320);
+  };
+  if (now) rest();
+  else lyrRestT = setTimeout(rest, Math.max(120, lyrPeek - Date.now()));
 }
 
 function createLyricsWindow() {
-  if (lyricsWin && !lyricsWin.isDestroyed()) return lyricsWin.showInactive();
+  if (lyricsWin && !lyricsWin.isDestroyed()) return syncLyrRest();
+  clearTimeout(lyrRestT);
+  lyrRestT = null;
+  lyrResting = false;
   const b = lyricsBoundsHere();
   settings.lyrics.locked = true;
   winGlass = false;
@@ -1248,12 +1322,17 @@ function createLyricsWindow() {
     ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true, enableLargerThanScreen: true } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
+  const me = lyricsWin;
   lockNavigation(lyricsWin);
   lyricsWin.loadURL(rendererURL('lyrics'));
   lyricsWin.once('ready-to-show', () => {
+    if (lyricsWin !== me || me.isDestroyed()) return; // closed again before it was ready
     applyLyricsLook();
     applyLyricsGlass();
-    lyricsWin.showInactive();
+    if (lyricsWin !== me) return;
+    if (lyrWanted() || lyrPeek > Date.now()) lyricsWin.showInactive();
+    else if (isMac) (lyricsWin.setOpacity(0), lyricsWin.showInactive());
+    syncLyrRest({ now: !lyrWanted() && lyrPeek <= Date.now() });
     setTimeout(syncAdaptive, 600);
     if (settings.lyrics.roam) {
       setTimeout(setRoam, 900);
@@ -1278,6 +1357,9 @@ function createLyricsWindow() {
   lyricsWin.on('resize', placeSoon);
   lyricsWin.on('closed', () => {
     lyricsWin = null;
+    clearTimeout(lyrRestT);
+    lyrRestT = null;
+    lyrResting = false;
     clearInterval(adaptTimer);
     clearInterval(roamTimer);
     clearInterval(mouseTimer);
@@ -1306,7 +1388,7 @@ function lyricsHoverWatch() {
   clearInterval(lyrHoverTimer);
   lyrHoverTimer = setInterval(() => {
     const open = lyricsWin && !lyricsWin.isDestroyed();
-    if (!open || !settings.lyrics.locked || roaming()) return hideLyrBadge(true); // roaming lyrics step aside instead
+    if (!open || !settings.lyrics.locked || roaming() || lyrResting) return hideLyrBadge(true); // roaming lyrics step aside instead
     const p = screen.getCursorScreenPoint();
     const b = lyrBox();
     const inside = p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
@@ -1417,7 +1499,8 @@ function syncLyricsEditor() {
   lyrEdit.on('closed', () => (lyrEdit = null));
 }
 
-function toggleLyrics(force) {
+function toggleLyrics(force, byHand) {
+  if (byHand) lyrPeek = Date.now() + 5000;
   const open = lyricsWin && !lyricsWin.isDestroyed();
   const want = typeof force === 'boolean' ? force : !open;
   if (want && !open && (!miniWin || miniWin.isDestroyed())) {
@@ -1527,11 +1610,16 @@ let grabbed = { at: 0, id: 0, p: null };
 function grabScreen(d) {
   if (grabbed.p && grabbed.id === d.id && Date.now() - grabbed.at < 700) return grabbed.p;
   const W = 480;
-  const p = desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: W, height: Math.round((d.bounds.height * W) / d.bounds.width) } }).then((sources) => {
-    const src = sources.find((x) => String(x.display_id) === String(d.id)) || sources[0];
-    if (!src || src.thumbnail.isEmpty()) throw new Error('no capture');
-    return src.thumbnail;
-  });
+  const H = Math.round((d.bounds.height * W) / d.bounds.width);
+  const slow = () =>
+    desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: W, height: H } }).then((sources) => {
+      const src = sources.find((x) => String(x.display_id) === String(d.id)) || sources[0];
+      if (!src || src.thumbnail.isEmpty()) throw new Error('no capture');
+      return src.thumbnail;
+    });
+  const p = isWin
+    ? winwin.picture(screen.dipToScreenRect(null, d.bounds), W, H, path.join(app.getPath('userData'), 'picture-guard.json')).then((px) => (px ? { getSize: () => ({ width: W, height: H }), toBitmap: () => px, isEmpty: () => false } : slow()))
+    : slow();
   grabbed = { at: Date.now(), id: d.id, p };
   p.catch(() => (grabbed.p = null));
   return p;
@@ -1629,7 +1717,7 @@ ipcMain.on('stage:grab', (e, on) => {
 });
 /** Follows the pointer for the show, and notices clicks (they still go to whatever you clicked). */
 function mouseTick() {
-  if (!roaming()) return;
+  if (!roaming() || lyrResting) return;
   const down = buttonDown();
   // the show never takes your mouse by itself: every click goes to the app you're in. Only while you hold Option (Alt)
   // on a word does it, so the word can be dragged (never halfway through a drag in another app)
@@ -1677,7 +1765,7 @@ function setRoam() {
   applyLyricsGlass();
 }
 function roamTick() {
-  if (!roaming()) return;
+  if (!roaming() || lyrResting) return;
   const cursor = screen.getCursorScreenPoint();
   const d = roamDisplay();
   const there = screen.getDisplayNearestPoint(cursor);
@@ -1794,7 +1882,7 @@ async function lookAtScreen(d) {
 }
 
 async function sampleBehindLyrics() {
-  if (roaming()) return; // the show works out its own colours, spot by spot
+  if (roaming() || lyrResting) return; // the show works out its own colours, spot by spot
   if (adaptBusy || !lyricsWin || lyricsWin.isDestroyed() || !lyricsWin.isVisible()) return;
   if (isMac && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('screen') === 'denied') {
     sendAdapt({ status: 'needs-permission' });
@@ -1990,6 +2078,7 @@ ipcMain.on('player:state', (e, state) => {
   if (Array.isArray(state?.playlists)) lastPlaylists = state.playlists;
   for (const w of [miniWin, popWin]) if (w && !w.isDestroyed()) w.webContents.send('player:state', state);
   if (lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.webContents.send('player:state', state);
+  syncLyrRest();
 });
 // mini -> main: control commands
 ipcMain.on('mini:cmd', (e, cmd, arg) => {
@@ -2001,7 +2090,7 @@ ipcMain.on('mini:cmd', (e, cmd, arg) => {
   if (cmd === 'open-main') return showMain();
   if (cmd === 'menu') return showMiniMenu();
   if (cmd === 'add-menu') return showAddMenu(miniWin);
-  if (cmd === 'lyrics') return toggleLyrics();
+  if (cmd === 'lyrics') return toggleLyrics(undefined, true);
   if (cmd === 'close') return toggleMini(false);
   sendToMain('mini:cmd', { cmd, arg });
 });
@@ -2011,9 +2100,13 @@ ipcMain.on('mini:list', (e, payload) => {
   if (popWin && !popWin.isDestroyed()) popWin.webContents.send('mini:list', payload);
 });
 ipcMain.handle('mini:toggle', (_e, force) => toggleMini(force));
-ipcMain.handle('lyrics:toggle', (_e, force) => toggleLyrics(force));
+ipcMain.handle('lyrics:toggle', (_e, force) => toggleLyrics(force, true));
 ipcMain.handle('lyrics:set', (_e, p) => setLyricsPref(p || {}));
-ipcMain.handle('lyrics:prefs', () => ({ ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac, canGlass: isMac || process.platform === 'win32', ...(lyricsWin && !lyricsWin.isDestroyed() && lyrPad.l + lyrPad.t + lyrPad.r + lyrPad.b ? { box: lyrBoxInfo(lyrBox(), lyrPad) } : {}) }));
+ipcMain.handle('lyrics:prefs', (e) => {
+  // (the page is listening now: what was sent while it was still loading got lost)
+  if (lyricsWin && !lyricsWin.isDestroyed() && e.sender === lyricsWin.webContents && lastPlayerState) e.sender.send('player:state', lastPlayerState);
+  return { ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac, rest: lyrResting, canGlass: isMac || process.platform === 'win32', ...(lyricsWin && !lyricsWin.isDestroyed() && lyrPad.l + lyrPad.t + lyrPad.r + lyrPad.b ? { box: lyrBoxInfo(lyrBox(), lyrPad) } : {}) };
+});
 ipcMain.on('lbadge:click', (e) => {
   if (!lyrBadge || e.sender !== lyrBadge.webContents) return;
   hideLyrBadge(true);

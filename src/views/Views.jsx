@@ -653,7 +653,7 @@ export function LyricsView() {
   if (!track) return <div className="view lyrics empty-lyrics">Play a song to see its lyrics.</div>;
   return (
     <div className={'view lyrics' + (running ? '' : ' paused')} style={{ background: color }} ref={box}>
-      {!loading && !tl.length && !data?.plain && <BeatPanel track={track} />}
+      {!loading && !tl.length && !data?.plain && <BeatPanel track={track} playing={playing} />}
       <div className="ly-inner">
         {loading && <Loading label="Finding lyrics" />}
         {!loading && tl.length > 0 && (

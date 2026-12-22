@@ -87,6 +87,10 @@ export default function LyricsOverlay() {
   }, [s?.accent]);
 
   const editing = !prefs.locked;
+  // paused: everything leaves the screen (main.cjs then puts the window itself away)
+  useEffect(() => {
+    document.body.classList.toggle('lyr-rest', !!prefs.rest && !editing);
+  }, [prefs.rest, editing]);
   const rootRef = useRef(null);
   useAudioReactive(rootRef, 'lyrics', prefs.glow !== false || prefs.karaoke !== false || !!prefs.box?.roam || prefs.beats !== 'off');
   const auto = useAutoSync(trackId, lyr?.plain, !lyr?.synced && !!lyr?.plain);

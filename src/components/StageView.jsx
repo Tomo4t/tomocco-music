@@ -92,8 +92,12 @@ export function StageView({ rootRef, wordless, entry, epoch, nowFn, running, loo
 }
 
 /** The beat show inside the app: fills its parent, in the colours of the song's cover. */
-export function BeatPanel({ track, dark = true }) {
+export function BeatPanel({ track, dark = true, playing = true }) {
   const ref = useRef(null);
+  const on = useRef(playing);
+  const wake = useRef(null);
+  on.current = playing;
+  useEffect(() => void (playing && wake.current?.()), [playing]);
   const [hues, setHues] = useState([]);
   const h = useRef([]);
   h.current = hues;
@@ -134,9 +138,18 @@ export function BeatPanel({ track, dark = true }) {
     host.addEventListener('pointerdown', down);
     host.addEventListener('pointermove', move);
     let raf = 0;
-    const loop = (t) => ((raf = requestAnimationFrame(loop)), document.hidden || show.frame(t));
+    // paused: it fades (styles.css), then stops drawing until the music goes on
+    let pausedAt = 0;
+    const loop = (t) => {
+      if (on.current) pausedAt = 0;
+      else pausedAt ||= t;
+      raf = pausedAt && t - pausedAt > 600 ? 0 : requestAnimationFrame(loop);
+      if (raf && !document.hidden) show.frame(t);
+    };
     raf = requestAnimationFrame(loop);
+    wake.current = () => (raf ||= requestAnimationFrame(loop));
     return () => {
+      wake.current = null;
       cancelAnimationFrame(raf);
       offs.forEach((f) => f());
       host.removeEventListener('pointerdown', down);
@@ -144,7 +157,7 @@ export function BeatPanel({ track, dark = true }) {
       show.destroy();
     };
   }, [track?.videoId, dark]);
-  return <div className="beatpanel" ref={ref} aria-hidden />;
+  return <div className={'beatpanel' + (playing ? '' : ' rest')} ref={ref} aria-hidden />;
 }
 
 /** A small row of bars that moves with the song, for the lyrics bar when there are no words. */
