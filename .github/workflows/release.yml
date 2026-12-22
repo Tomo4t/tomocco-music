@@ -40,7 +40,10 @@ jobs:
         run: |
           V="${{ steps.v.outputs.version }}"
           git log -1 --pretty=%B > notes.txt
-          gh release create "v$V" "release/tomocco-update-$V.asar" "release/tomocco-update-$V.asar.sha256" \
+          # the download link always points at the newest release: keep the last installers there until the new ones are built
+          # (a few minutes; they update themselves on their first start)
+          mkdir -p keep && gh release download --repo "$GITHUB_REPOSITORY" --pattern 'TomoccoMusic-Windows-*.exe' --dir keep || true
+          gh release create "v$V" "release/tomocco-update-$V.asar" "release/tomocco-update-$V.asar.sha256" $(ls keep/*.exe 2>/dev/null) \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tomocco Music $V" --notes-file notes.txt
   windows:
     needs: publish

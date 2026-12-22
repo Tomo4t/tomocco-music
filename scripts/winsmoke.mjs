@@ -111,7 +111,9 @@ try {
 }
 say('guard', (() => { try { return fs.readFileSync('release/ud/winwin-guard.json', 'utf8'); } catch { return 'none'; } })());
 fs.writeFileSync('release/check/log.txt', log.join('\n') + '\n\n' + out.slice(-6000));
-try { execSync(`taskkill /F /T /PID ${app.pid}`); } catch {}
+// (one of its helpers may be gone before its turn comes: that's fine)
+const kill = (pid) => { try { execSync(`taskkill /F /T /PID ${pid}`, { stdio: 'ignore' }); } catch {} };
+kill(app.pid);
 await W(2500);
 // auto-update, for real: pretend to be an old version, let it fetch the newest release, then start again on what it fetched
 try {
@@ -126,7 +128,7 @@ try {
     if (u.status === 'ready' || u.status === 'error') break;
   }
   ok('update: the newest version is fetched by itself', u.status === 'ready', `${u.status} ${u.latest || ''} ${u.error || ''}`);
-  execSync(`taskkill /F /T /PID ${a.pid}`);
+  kill(a.pid);
   await W(2500);
   const f = ud + '\\updates\\current.json';
   const cur = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -136,7 +138,7 @@ try {
   await W(3000);
   const v = JSON.parse(await m('tm.info().then((x)=>JSON.stringify([x.version,x.shell]))'));
   ok('update: the next start runs the fetched version', v[0] === '99.0.0' && v[1] !== v[0], v.join(' on '));
-  execSync(`taskkill /F /T /PID ${a.pid}`);
+  kill(a.pid);
 } catch (e) {
   ok('update test finished', false, e.stack);
 }
