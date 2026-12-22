@@ -278,7 +278,7 @@ export const mockBridge = {
       if (id === 'FEmusic_liked_playlists') return library('playlists');
       if (id === 'FEmusic_liked_albums') return library('albums');
       if (id.startsWith('FEmusic_library_corpus')) return library('artists');
-      if (id.startsWith('MPLY')) return { contents: { sectionListRenderer: { contents: [{ musicDescriptionShelfRenderer: { description: { runs: [{ text: 'These are mock lyrics\nfor trying the UI\nwithout YouTube Music\n\nla la la' }] }, footer: { runs: [{ text: 'Source: mock' }] } } }] } } };
+      if (id.startsWith('MPLY')) return window.__mockWordless ? {} : { contents: { sectionListRenderer: { contents: [{ musicDescriptionShelfRenderer: { description: { runs: [{ text: 'These are mock lyrics\nfor trying the UI\nwithout YouTube Music\n\nla la la' }] }, footer: { runs: [{ text: 'Source: mock' }] } } }] } } };
       if (id.startsWith('UC')) return artist(id);
       if (id.startsWith('MPRE') || id.startsWith('VL')) return collection(id);
       if (body.continuation) return {};
@@ -313,6 +313,11 @@ export const mockBridge = {
   async login() {},
   async logout() {},
   async reloadPlayer() {},
+  async refreshApp() {},
+  onRefreshing: () => () => {},
+  async takeResume() {
+    return null;
+  },
   onLyricsScene(f) {
     window.__mockScene = f;
     return () => {};
@@ -354,8 +359,10 @@ export const mockBridge = {
   },
   audioWant() {},
   onAudioFeatures(f) {
-    window.__mockAF = f;
-    return () => {};
+    const all = (window.__mockAFs ||= new Set());
+    all.add(f);
+    window.__mockAF = (x) => all.forEach((q) => q(x));
+    return () => all.delete(f);
   },
   async discordGet() {
     return window.__mockDiscord || { on: false, id: '', showPaused: false, status: 'off' };

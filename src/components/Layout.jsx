@@ -114,6 +114,7 @@ export function TopBar() {
             </div>
           )}
         </div>
+        <RefreshButton />
       </div>
       <div className="topbar-right">
         <UpdatePill />
@@ -142,6 +143,21 @@ export function TopBar() {
         </button>
       </div>
     </header>
+  );
+}
+
+/** Everything fresh when the app hangs or acts up; the song goes on where it was. */
+function RefreshButton() {
+  const [busy, setBusy] = useState(false);
+  const go = () => {
+    setBusy(true);
+    setTimeout(() => setBusy(false), 6000);
+    bridge.refreshApp?.();
+  };
+  return (
+    <button className={'home-btn refresh-btn' + (busy ? ' busy' : '')} onClick={go} title="Refresh the app if something lags or breaks. Your song goes on where it was. Press it again right after for a full restart." aria-label="Refresh">
+      <Icon.Refresh size={20} />
+    </button>
   );
 }
 

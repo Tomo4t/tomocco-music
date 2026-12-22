@@ -1801,3 +1801,22 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .ed .ed-chip:hover { color: var(--text); background: var(--hover); }
 .ed .ed-chip.on { background: color-mix(in srgb, var(--accent) 24%, var(--elev2)); color: var(--text); }
 @media (max-width: 670px) { .ed-quick { gap: 6px; } .ed .ed-quick .lyo-range input { width: 60px; min-width: 40px; } .ed-nudge em { min-width: 52px; } .ed-quick .lyo-seg button { padding: 0 9px; } }
+
+/* ===================== the beat show: songs without words (v1.9) ===================== */
+.beatshow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
+.beatpanel { position: absolute; inset: 0; min-height: 420px; overflow: hidden; pointer-events: none; }
+.beatpanel ~ .ly-inner { position: relative; }
+.ly-none { min-height: 46vh; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; text-wrap: balance; }
+.ly-none h2 { margin: 0; font-size: clamp(26px, 4.4vw, 52px); line-height: 1.08; letter-spacing: -0.02em; }
+.ly-none p { margin: 0; color: rgba(255, 255, 255, 0.72); font-size: 14px; font-weight: 500; }
+.beatline { display: flex; align-items: center; justify-content: center; gap: 0.12em; height: 0.95em; margin: 0.12em auto 0; }
+.lyo.align-left .beatline { justify-content: flex-start; }
+.lyo.align-right .beatline { justify-content: flex-end; }
+.beatline i { width: 0.1em; min-width: 2px; height: 100%; border-radius: 1em; background: var(--hl); transform: scaleY(0.09); will-change: transform; }
+
+/* refresh (next to search) */
+.refresh-btn svg { transition: rotate 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.refresh-btn:hover svg { rotate: 40deg; }
+.refresh-btn.busy { pointer-events: none; }
+.refresh-btn.busy svg { animation: tm-spin 0.9s linear infinite; }
+@keyframes tm-spin { to { transform: rotate(360deg); } }

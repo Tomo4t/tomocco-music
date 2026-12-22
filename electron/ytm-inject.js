@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 11) return 'already';
+  if (window.__tm && window.__tm.version === 12) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -350,11 +350,13 @@
     fine.timer = setInterval(fineTick, 20);
     clearInterval(af.timer);
     af.timer = setInterval(afTick, 40);
+    beatStart();
     return 'ok';
   }
   function afStop() {
     clearInterval(fine.timer);
     clearInterval(af.timer);
+    clearInterval(beat.timer);
     af.timer = null;
   }
   function band(lo, hi) {
@@ -393,6 +395,46 @@
     const hiss = Math.log10(sum(4500, 9500) + 1e-9) - Math.log10(sum(250, 3500) + 1e-9);
     fine.out.push([+v.currentTime.toFixed(3), +(up / B).toFixed(4), +hiss.toFixed(2)]);
   }
+  /*EARS: makeEars() from ears.js goes here*/
+  const beat = { deep: null, D: null, P: null, hear: null, timer: null };
+  function beatStart() {
+    if (!beat.deep) {
+      beat.deep = eq.ctx.createAnalyser();
+      beat.deep.fftSize = 2048;
+      beat.deep.smoothingTimeConstant = 0;
+      eq.pre.connect(beat.deep);
+      beat.D = new Float32Array(1024);
+      beat.P = new Float32Array(512);
+      beat.hear = makeEars(eq.ctx.sampleRate, 512, 1024);
+    }
+    clearInterval(beat.timer);
+    beat.timer = setInterval(() => {
+      const v = eq.el;
+      if (!v || v.paused) return;
+      fine.an.getFloatFrequencyData(beat.P);
+      beat.deep.getFloatFrequencyData(beat.D);
+      const now = performance.now();
+      const hits = beat.hear(beat.P, beat.D, now);
+      // hearing one takes ~13 ms: "at" is when it really happened
+      if (hits.length) emit('af', { hits: hits.map((h) => ({ k: h.k, s: h.s })), at: Date.now() - Math.round(now - hits[0].t) - 13, lat: latency(), p: tone() });
+    }, 10);
+  }
+  /** The clearest note right now, 0..1 from low to high (0 = nothing clear). */
+  function tone() {
+    const hz = eq.ctx.sampleRate / af.an.fftSize;
+    const a = Math.ceil(150 / hz);
+    const z = Math.floor(2400 / hz);
+    let best = a;
+    let sum = 0;
+    for (let i = a; i < z; i++) {
+      sum += af.freq[i];
+      if (af.freq[i] - i * 0.03 > af.freq[best] - best * 0.03) best = i;
+    }
+    if (!(af.freq[best] > sum / (z - a) + 9)) return 0;
+    return +(Math.log2((best * hz) / 150) / 4).toFixed(3);
+  }
+  // how long until what we just analysed comes out of the speakers (Bluetooth headphones can be 0.2 s+)
+  const latency = () => +(HOLD + Math.max(0, Math.min(0.5, (eq.ctx.baseLatency || 0) + (eq.ctx.outputLatency || 0)))).toFixed(3);
   function afTick() {
     const v = eq.el;
     if (!v || v.paused || !af.an) return;
@@ -456,9 +498,7 @@
       lift = 1;
       af.lastLift = now;
     }
-    // how long until what we just analysed comes out of the speakers (Bluetooth headphones can be 0.2 s+)
-    const lat = HOLD + Math.max(0, Math.min(0.5, (eq.ctx.baseLatency || 0) + (eq.ctx.outputLatency || 0)));
-    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, o, s: sus, bpm: af.bpm, lift, q: fine.out.splice(0), lat: +lat.toFixed(3), t: +v.currentTime.toFixed(3), at: Date.now() });
+    emit('af', { e: +af.eS.toFixed(3), v: +af.voS.toFixed(3), b, o, s: sus, bpm: af.bpm, lift, q: fine.out.splice(0), lv: beat.hear ? beat.hear.spec() : null, p: tone(), lat: latency(), t: +v.currentTime.toFixed(3), at: Date.now() });
   }
 
   function eqApply(cfg) {
@@ -545,7 +585,7 @@
   };
 
   window.__tm = {
-    version: 11,
+    version: 12,
     accounts,
     api,
     timedLyrics,

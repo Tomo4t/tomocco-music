@@ -77,6 +77,14 @@ try {
   await main(`tm.sendPlayerState({track:{title:'Glass is off again',artists:[{name:'Tomocco'}],videoId:'y'},playing:true,time:0,at:Date.now(),duration:200,volume:1,upNext:[],playlists:[]})`);
   await W(1500);
   pic('7-glass-off');
+  // the Refresh button: every window comes back, the app keeps running
+  await main('window.__old=1; tm.refreshApp(); 1');
+  await W(9000);
+  const again = await page('index.html');
+  ok('refresh: main window is back', (await again('window.__old ? 0 : document.body.innerText.length')) > 20);
+  const ly2 = await page('#lyrics');
+  ok('refresh: the show is back', await ly2("!!document.querySelector('.stage .beatshow')"));
+  pic('8-refreshed');
   ok('still running at the end', exited === null);
 } catch (e) {
   ok('test finished', false, e.stack);

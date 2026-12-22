@@ -4,19 +4,34 @@ import { bridge } from './api.js';
 import { setOutputLatency } from './lyricsync.js';
 
 const subs = new Set();
+const hitSubs = new Set();
 let off = null;
 // The player analyses sound a moment before you hear it (speaker / Bluetooth delay).
 // Hold each reading back by that much, so beats and words land exactly when you hear them.
 function ensure() {
   if (off || !bridge.onAudioFeatures) return;
-  off = bridge.onAudioFeatures((f) => {
-    const lat = typeof f.lat === 'number' ? f.lat : 0;
-    setOutputLatency(lat);
-    // hearing a beat takes the analyser ~60 ms and showing it ~35 ms more: that comes off the wait, so it lands on the beat
-    const wait = lat * 1000 - 95 - Math.max(0, Date.now() - (f.at || Date.now()));
-    if (wait > 8) setTimeout(() => subs.forEach((fn) => fn(f)), wait);
-    else subs.forEach((fn) => fn(f));
-  });
+  off = bridge.onAudioFeatures(feed);
+}
+/** One reading (from the hidden player, or from your own files). */
+export function feed(f) {
+  const lat = typeof f.lat === 'number' ? f.lat : 0;
+  setOutputLatency(lat);
+  if (f.hits) {
+    // single hits carry the exact moment they happened; ~35 ms is what the screen needs to show something
+    const go = () => hitSubs.forEach((fn) => fn(f));
+    const left = lat * 1000 - 35 - (Date.now() - f.at);
+    return void (left > 4 ? setTimeout(go, left) : go());
+  }
+  // hearing a beat takes the analyser ~60 ms and showing it ~35 ms more: that comes off the wait, so it lands on the beat
+  const wait = lat * 1000 - 95 - Math.max(0, Date.now() - (f.at || Date.now()));
+  if (wait > 8) setTimeout(() => subs.forEach((fn) => fn(f)), wait);
+  else subs.forEach((fn) => fn(f));
+}
+/** Single hits, right when you hear them: { hits: [{ k: 'k' kick | 's' snare | 'h' hi-hat | 'n' note, s: strength 0..1 }], p: pitch 0..1 }. */
+export function onHits(fn) {
+  ensure();
+  hitSubs.add(fn);
+  return () => hitSubs.delete(fn);
 }
 /** Raw features: {e, v, b, t, at} about 25 times a second while something shows lyrics. */
 export function onFeatures(fn) {

@@ -62,9 +62,21 @@ function persistPrefs() {
   saveJSON('tm.player.prefs', { volume: s.volume, muted: s.muted, shuffle: s.shuffle, smart: s.smartWanted, smartLevel: s.smartLevel, repeat: s.repeat, autoplay: s.autoplay });
 }
 let sessionTimer = null;
-function persistSession() {
+/** Write down the queue right now (before a refresh). */
+export function flushSession() {
+  persistPrefs();
+  persistSession(0);
+}
+/** After a refresh: on with the song, at the second where it was. */
+export function resumeAt(r) {
+  const s = player.get();
+  if (!r || !s.current || s.current.videoId !== r.videoId) return;
+  player.set({ status: { ...s.status, state: 5, time: r.time || 0, at: Date.now() } });
+  if (r.playing) play();
+}
+function persistSession(wait = 1000) {
   clearTimeout(sessionTimer);
-  sessionTimer = setTimeout(() => {
+  const go = () => {
     const s = player.get();
     if (!s.current) return;
     saveJSON('tm.player.session', {
@@ -77,7 +89,8 @@ function persistSession() {
       userQueue: s.userQueue.slice(0, 200),
       time: s.status.time || 0,
     });
-  }, 1000);
+  };
+  wait ? (sessionTimer = setTimeout(go, wait)) : go();
 }
 
 function shuffled(n, first) {

@@ -8,7 +8,7 @@ import { useSlidePill } from './lib/slide.js';
 import { ColorPicker } from './components/ColorPicker.jsx';
 import { useAudioReactive, useFakeGroove, onFeatures } from './lib/audiofx.js';
 import { useRetimed, useLearnedWords, readWords } from './lib/autocal.js';
-import { StageView } from './components/StageView.jsx';
+import { StageView, BeatLine } from './components/StageView.jsx';
 import { coverHues } from './lib/color.js';
 import { sizedThumb } from './lib/parse.js';
 import { LOOKS, loadLooks } from './lib/looks.js';
@@ -88,7 +88,7 @@ export default function LyricsOverlay() {
 
   const editing = !prefs.locked;
   const rootRef = useRef(null);
-  useAudioReactive(rootRef, 'lyrics', prefs.glow !== false || prefs.karaoke !== false);
+  useAudioReactive(rootRef, 'lyrics', prefs.glow !== false || prefs.karaoke !== false || !!prefs.box?.roam || prefs.beats !== 'off');
   const auto = useAutoSync(trackId, lyr?.plain, !lyr?.synced && !!lyr?.plain);
   const retimed = useRetimed(trackId, lyr?.synced || null, /timed/.test(lyr?.source || ''));
   const baseTl = useMemo(
@@ -248,7 +248,7 @@ export default function LyricsOverlay() {
           : { key: 'sn', role: 'next', kind: 'blank' }
       );
   } else if (s?.track) {
-    shown = [{ key: 'title', role: 'now', kind: 'text', text: lyr?.loading ? '…' : `♪  ${title}` }];
+    shown = [{ key: 'title', role: 'now', kind: 'text', text: lyr?.loading ? '…' : title, beat: !lyr?.loading && prefs.beats !== 'off' && prefs.motion !== 'off' }];
     if ((prefs.lines ?? 2) > 1 && !lyr?.loading) shown.push({ key: 'sub', role: 'next', kind: 'text', text: lyr?.plain ? 'Listening to sync the lyrics…' : artist });
   }
 
@@ -258,6 +258,7 @@ export default function LyricsOverlay() {
       return (
         <div key={l.key} className={'lyo-line ' + l.role}>
           {l.text}
+          {l.beat && <BeatLine />}
         </div>
       );
     if (l.kind === 'end')
@@ -410,6 +411,7 @@ export default function LyricsOverlay() {
         key="stage"
         rootRef={rootRef}
         entry={entry}
+        wordless={!!s?.track && !!lyr && !lyr.loading && !tl.length}
         epoch={epoch}
         nowFn={now}
         running={running}
@@ -430,6 +432,7 @@ export default function LyricsOverlay() {
           lower: caps === 'lower',
           opacity: prefs.textOpacity ?? 1,
           where: prefs.where || 'anywhere',
+          beats: motion === 'off' ? 'off' : prefs.beats || 'auto',
           calm: motion !== 'smooth',
           power: fxk,
           glow: prefs.glow !== false,
@@ -542,7 +545,7 @@ function StageSees() {
     </span>
   );
 }
-const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', adapt: 'off', textCase: 'normal', tracking: -1, radius: 18, lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, sparks: true, echo: true, pulse: true, rings: true, fx: 'normal', motion: 'smooth' };
+const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', adapt: 'off', textCase: 'normal', tracking: -1, radius: 18, lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, sparks: true, echo: true, pulse: true, rings: true, beats: 'auto', fx: 'normal', motion: 'smooth' };
 
 // Sends at most once per frame; the last value always lands.
 let pend = null;
@@ -927,6 +930,11 @@ export function EditBar({ prefs, onLocal }) {
                   {flag('pulse', 'Beat', 'Moves with the beat')}
                   {flag('rings', 'Rings', 'Rings of light when the song lifts')}
                 </div>
+                {full ? (
+                  <Row label="Beat show"><Seg value={p.beats || 'auto'} onPick={(k) => set({ beats: k })} label="Beat show" options={[['auto', 'No vocals'], ['always', 'Always'], ['off', 'Off']]} /></Row>
+                ) : (
+                  <Row label="Songs without lyrics"><Seg value={p.beats === 'off' ? 'off' : 'auto'} onPick={(k) => set({ beats: k })} label="Songs without lyrics" options={[['auto', 'Show the beat'], ['off', 'Just the title']]} /></Row>
+                )}
                 <Row label="Motion"><Seg value={p.motion} onPick={(k) => set({ motion: k })} label="Motion" options={[['smooth', 'Full'], ['calm', 'Calm'], ['off', 'Off']]} /></Row>
                 <Row label="Strength"><Seg value={p.fx || 'normal'} onPick={(k) => set({ fx: k })} label="Effect strength" options={[['subtle', 'Less'], ['normal', 'Normal'], ['max', 'More']]} /></Row>
                 <Range label="Text solid" value={Math.round(p.textOpacity * 100)} min={20} max={100} onChange={(v) => set({ textOpacity: v / 100 })} fmt={(v) => v + '%'} />

@@ -13,6 +13,7 @@ import { dominantColor, fallbackColor } from '../lib/color.js';
 import { getLyrics } from '../lib/lyrics.js';
 import { buildTimeline, entryAt, getOffset, nextChange, onOffsets, setOffset } from '../lib/lyricsync.js';
 import { useAudioReactive } from '../lib/audiofx.js';
+import { BeatPanel } from '../components/StageView.jsx';
 import { useAutoSync, plainToLines } from '../lib/autosync.js';
 import { local, addFolder, removeFolder, rescan } from '../lib/local.js';
 import { useRetimed, useLearnedWords } from '../lib/autocal.js';
@@ -652,6 +653,7 @@ export function LyricsView() {
   if (!track) return <div className="view lyrics empty-lyrics">Play a song to see its lyrics.</div>;
   return (
     <div className={'view lyrics' + (running ? '' : ' paused')} style={{ background: color }} ref={box}>
+      {!loading && !tl.length && !data?.plain && <BeatPanel track={track} />}
       <div className="ly-inner">
         {loading && <Loading label="Finding lyrics" />}
         {!loading && tl.length > 0 && (
@@ -689,7 +691,8 @@ export function LyricsView() {
         )}
         {!loading && !tl.length && !data?.plain && (
           <div className="ly-none">
-            <h2>Looks like we don’t have the lyrics for this song.</h2>
+            <h2>{track.title}</h2>
+            <p>No lyrics for this one, so here’s the beat.</p>
           </div>
         )}
         {data?.source && (

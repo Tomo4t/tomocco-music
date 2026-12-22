@@ -1,5 +1,7 @@
 // Plays your own files with a plain <audio> element, and reports to the app exactly like the hidden
 // YouTube Music player does, so the queue, pop-out player and lyrics don't need to know the difference.
+import { listenTo } from './locallisten.js';
+
 let el = null;
 let id = null;
 let report = () => {};
@@ -16,6 +18,8 @@ function make() {
   if (el) return;
   el = new Audio();
   el.preload = 'auto';
+  el.crossOrigin = 'anonymous'; // (or its sound may not be listened to)
+  el.addEventListener('playing', () => listenTo(el));
   for (const ev of ['play', 'playing', 'pause', 'seeked', 'waiting', 'loadedmetadata']) el.addEventListener(ev, () => status());
   el.addEventListener('ended', () => (status(0), report({ type: 'ended', data: { videoId: id } })));
   el.addEventListener('error', () => id && report({ type: 'error', data: { videoId: id } }));

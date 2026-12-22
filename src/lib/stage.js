@@ -2,6 +2,7 @@
 // It knows the screen from the app: a coarse map of detail / movement / colours, the open windows, the pointer.
 import { costMap, layoutLine, freeRects, outer, safeArea } from './stagelayout.js';
 import { LOOKS, loadLooks, lookFor, lookReady } from './looks.js';
+import { BeatShow, plainSpots } from './beatshow.js';
 import { css, hex, hueOf, lch, oklab, standOut, vivid } from './contrast.js';
 
 const EASE = { out: 'cubic-bezier(0.16, 1, 0.3, 1)', back: 'cubic-bezier(0.3, 1.7, 0.45, 1)', in: 'cubic-bezier(0.6, 0, 0.9, 0.4)' };
@@ -66,6 +67,58 @@ export class Stage {
     this.energy = 0.5;
     this.bits = 0;
     this.ctx = document.createElement('canvas').getContext('2d');
+    // songs (and parts) without words: the beat show, in the same colours and style
+    this.beat = new BeatShow(root, {
+      size: () => ({ w: this.w, h: this.h }),
+      hues: () => this.hues(),
+      dark: () => this.dark,
+      look: () => this.lookName || 'sticker',
+      spots: () => this.spots(),
+      room: (n, H) => this.room(n, H),
+    });
+  }
+  /** How tall the bars at the bottom may get, for n columns: small over text, buttons and the mini player, tall over nothing. */
+  room(n, H) {
+    const s = this.scene;
+    if (!s) return null;
+    const map = costMap(s, { w: this.w, h: this.h, avoid: this.avoid, inset: { l: 0, t: 0, r: 0, b: 0 }, art: this.game });
+    const rows = Math.max(2, Math.round((H / this.h) * s.rows));
+    const raw = Array.from({ length: n }, (_, i) => {
+      const a = Math.floor((i / n) * s.cols);
+      const b = Math.max(a + 1, Math.ceil(((i + 1) / n) * s.cols));
+      // going up from the edge: free until something is in the way
+      for (let k = 1; k <= rows; k++) {
+        let v = 0;
+        for (let x = a; x < b; x++) v = Math.max(v, map.v[(s.rows - k) * s.cols + x]);
+        if (v > 0.3) return (k - 1) / rows;
+      }
+      return 1;
+    });
+    // no lonely tall bars between small ones
+    return raw.map((v, i) => Math.max(0.16, (v * 2 + Math.min(v, raw[i - 1] ?? v, raw[i + 1] ?? v) * 2 + (raw[i - 2] ?? v) + (raw[i + 2] ?? v)) / 6));
+  }
+  /** Three places for the drums: calm spots on your screen, far apart from each other. */
+  spots() {
+    if (!this.line) this.chooseLook();
+    const s = this.scene;
+    const back = plainSpots(this.w, this.h);
+    if (!s) return back;
+    const far = Math.min(this.w, this.h) * 0.42;
+    const a = this.area();
+    const R = Math.min(this.w, this.h) * 0.15;
+    const free = freeRects(costMap(s, { w: this.w, h: this.h, avoid: this.avoid, inset: s.inset, art: this.game }), 0.24, { minW: R * 1.5, minH: R * 1.3, max: 14 }).sort((p, q) => q.w * q.h - p.w * p.h);
+    const out = [];
+    for (const r of free) {
+      // big calm areas can take more than one, anywhere inside them
+      for (let i = 0; i < 4 && out.length < 3; i++) {
+        const x = Math.max(a.l + R, Math.min(a.r - R, r.x + Math.min(r.w / 2, R) + Math.random() * Math.max(0, r.w - R * 2)));
+        const y = Math.max(a.t + R, Math.min(a.b - R * 1.4, r.y + Math.min(r.h / 2, R) + Math.random() * Math.max(0, r.h - R * 2)));
+        if (out.every((o) => Math.hypot(o.x - x, o.y - y) > far)) out.push({ x, y, calm: true });
+      }
+    }
+    for (const b of back) if (out.length < 3 && out.every((o) => Math.hypot(o.x - b.x, o.y - b.y) > far * 0.7)) out.push({ ...b, calm: false });
+    while (out.length < 3) out.push({ ...back[out.length], calm: false });
+    return out;
   }
   get w() {
     return this.root.clientWidth || window.innerWidth;
@@ -75,6 +128,7 @@ export class Stage {
   }
   setPrefs(p) {
     this.prefs = p;
+    Object.assign(this.beat.opts, { power: p.power, calm: p.calm, opacity: Math.max(0.35, p.opacity ?? 1) });
     this.widths = null;
     this.lookName = null;
   }
@@ -120,7 +174,8 @@ export class Stage {
     const now = performance.now();
     this.recent = this.recent.filter((r) => r.until > now);
     if (s.look) this.read(s.look, s);
-    this.own?.(this.live().map((it) => it.box).concat(this.ghosts, this.recent).map((r) => [r.x, r.y, r.w, r.h].map(Math.round)));
+    const show = this.beat.awake ? this.beat.boxes.map(([x, y, w, h]) => ({ x, y, w, h })) : [];
+    this.own?.(this.live().map((it) => it.box).concat(show, this.ghosts, this.recent).map((r) => [r.x, r.y, r.w, r.h].map(Math.round)));
     const old = this.scene;
     if (!old || old.cols !== s.cols || old.rows !== s.rows) {
       this.scene = { ...s, d: Uint8Array.from(s.d), m: Uint8Array.from(s.m), rgb: Uint8Array.from(s.rgb) };
@@ -128,7 +183,7 @@ export class Stage {
     }
     const cw = this.w / s.cols;
     const ch = this.h / s.rows;
-    const mine = this.recent.concat(this.live().map((it) => it.box), this.ghosts);
+    const mine = this.recent.concat(this.live().map((it) => it.box), this.ghosts, show);
     for (let y = 0; y < s.rows; y++)
       for (let x = 0; x < s.cols; x++) {
         const i = y * s.cols + x;
@@ -188,7 +243,7 @@ export class Stage {
     }
     if (cursor) {
       const c = this.cursor;
-      if (c) this.wind(cursor, cursor.x - c.x, cursor.y - c.y);
+      if (c) (this.wind(cursor, cursor.x - c.x, cursor.y - c.y), this.beat.pointer(cursor.x, cursor.y, cursor.x - c.x, cursor.y - c.y));
       this.cursor = cursor;
       this.touch();
     }
@@ -196,6 +251,7 @@ export class Stage {
       // the click itself went to your app; the word under it only feels it
       for (const it of this.live()) if (click.x > it.box.x && click.x < it.box.x + it.box.w && click.y > it.box.y && click.y < it.box.y + it.box.h) this.bump(it);
       this.shock(click.x, click.y);
+      this.beat.click(click.x, click.y);
     }
   }
   live() {
@@ -760,6 +816,7 @@ export class Stage {
 
   destroy() {
     this.clear();
+    this.beat.destroy();
     cancelAnimationFrame(this.raf);
     this.root.removeEventListener('pointerdown', this.onDown);
   }
@@ -781,6 +838,7 @@ export class Stage {
   }
   /** Listening data: energy, beats, held notes, big moments. */
   feel(f) {
+    this.beat.level(f);
     this.energy += (f.e - this.energy) * 0.03;
     const l = this.line;
     const it = l && l.items[l.at];
@@ -809,7 +867,7 @@ export class Stage {
       this.root.appendChild(r);
       r.animate([{ opacity: 0.9, transform: 'translate(-50%,-50%) scale(0.05)' }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 1500, easing: EASE.out }).onfinish = () => r.remove();
     }
-    if (f.b && !this.line && this.prefs.sparks && this.bits < 10) this.note();
+    if (f.b && !this.line && !this.beat.awake && this.prefs.sparks && this.bits < 10) this.note();
   }
   /** Instrumental parts: little notes float up from empty places. */
   note() {

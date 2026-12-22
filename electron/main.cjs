@@ -78,7 +78,9 @@ function newReady() {
   ytmReady = { promise, resolve, done: false };
 }
 
-const injectSource = fs.readFileSync(path.join(__dirname, 'ytm-inject.js'), 'utf8');
+const injectSource = fs
+  .readFileSync(path.join(__dirname, 'ytm-inject.js'), 'utf8')
+  .replace(/\/\*EARS[^*]*\*\//, () => fs.readFileSync(path.join(__dirname, 'ears.js'), 'utf8').replace('export function', 'function'));
 
 function createYtmWindow() {
   hookLoginHeaders();
@@ -165,9 +167,76 @@ function createYtmWindow() {
     setTimeout(() => ytmWin && !ytmWin.isDestroyed() && ytmWin.loadURL(YTM_URL), 1000);
   });
   ytmWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  ytmWin.on('closed', () => (ytmWin = null));
+  const me = ytmWin;
+  ytmWin.on('closed', () => {
+    clearTimeout(soon);
+    clearTimeout(watch);
+    if (ytmWin === me) ytmWin = null;
+  });
   ytmWin.loadURL(YTM_URL);
 }
+
+// ---------------- refresh: everything fresh, same song, same second ----------------
+const allWindows = () => [mainWin, miniWin, popWin, badgeWin, lyricsWin, lyrBadge, lyrEdit].filter((w) => w && !w.isDestroyed());
+let refreshedAt = 0;
+let askingHung = false;
+let resume = null; // what to go on with after a refresh: { videoId, time, playing, at }
+/** Reload one of our windows, even one that doesn't answer any more. */
+async function reloadWindow(w) {
+  const wc = w.webContents;
+  const alive = await Promise.race([wc.executeJavaScript('1', true).catch(() => 0), new Promise((r) => setTimeout(() => r(0), 1200))]);
+  if (w.isDestroyed()) return;
+  if (!alive && !wc.isCrashed()) wc.forcefullyCrashRenderer();
+  wc.reload();
+}
+/**
+ * The Refresh button: a brand-new hidden player and every window loaded again, then on with the song where it was.
+ * Pressed again within 25 s (so that didn't help): the whole app restarts.
+ */
+async function refreshApp() {
+  const now = Date.now();
+  const again = now - refreshedAt < 25000;
+  if (!again && now - refreshedAt < 1500) return;
+  refreshedAt = now;
+  const s = lastPlayerState;
+  // (asked for a second time before the song was back? then the first answer still counts)
+  if (s?.track && !(resume?.playing && now - resume.asked < 25000)) resume = { videoId: s.track.videoId, time: (s.time || 0) + (s.playing && !s.buffering ? Math.max(0, now - (s.at || now)) / 1000 : 0), playing: !!s.playing, asked: now };
+  sendToMain('app:refreshing');
+  await new Promise((r) => setTimeout(r, 250)); // the window writes down its queue and page
+  if (again) {
+    settings.resume = resume;
+    saveSettingsNow();
+    quitting = true;
+    session.defaultSession.flushStorageData(); // (the queue it just wrote down)
+    await new Promise((r) => setTimeout(r, 400));
+    app.relaunch();
+    return app.exit(0);
+  }
+  if (ytmWin && !ytmWin.isDestroyed()) ytmWin.destroy();
+  ytmWin = null;
+  createYtmWindow();
+  await Promise.all(allWindows().map((w) => reloadWindow(w).catch(() => {})));
+}
+ipcMain.handle('app:refresh', (e) => (fromMain(e) ? void refreshApp() : null));
+ipcMain.handle('app:resume', (e) => {
+  if (!fromMain(e)) return null;
+  const r = resume || settings.resume;
+  resume = null;
+  if (settings.resume) ((settings.resume = null), saveSettings());
+  return r && Date.now() - r.asked < 120000 ? r : null;
+});
+// a window that crashed comes back by itself (but not over and over)
+const crashes = [];
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('render-process-gone', (_x, d) => {
+    if (quitting || d.reason === 'clean-exit' || Date.now() - refreshedAt < 4000) return;
+    const w = allWindows().find((q) => q.webContents === wc);
+    if (!w) return;
+    const now = Date.now();
+    crashes.push(now);
+    if (crashes.filter((t) => now - t < 60000).length <= 4) setTimeout(() => !w.isDestroyed() && w.webContents.reload(), 500);
+  });
+});
 
 async function ytmExec(code) {
   if (!ytmWin || ytmWin.isDestroyed()) throw new Error('player window missing');
@@ -315,6 +384,14 @@ function createMainWindow() {
     settings.main = { ...mainWin.getNormalBounds(), maximized: mainWin.isMaximized() };
     saveSettings();
   };
+  // frozen for a while: offer to refresh (the button itself can't be pressed then)
+  mainWin.on('unresponsive', async () => {
+    if (askingHung) return;
+    askingHung = true;
+    const r = await dialog.showMessageBox({ type: 'warning', message: 'Tomocco Music isn’t responding', detail: 'Refreshing brings it back, and your song goes on where it was.', buttons: ['Refresh', 'Wait'], defaultId: 0, cancelId: 1 }).catch(() => ({ response: 1 }));
+    askingHung = false;
+    if (r.response === 0) refreshApp();
+  });
   mainWin.on('resize', remember);
   for (const ev of ['show', 'restore', 'focus', 'enter-full-screen', 'leave-full-screen']) mainWin.on(ev, () => setTimeout(raiseFloaters, ev.includes('full') ? 400 : 60));
   mainWin.on('move', remember);
@@ -1727,6 +1804,7 @@ function setLyricsPref(p) {
   if (p.tracking != null) clean.tracking = num(p.tracking, -4, 12);
   if (p.radius != null) clean.radius = num(p.radius, 0, 40);
   if (['subtle', 'normal', 'max'].includes(p.fx)) clean.fx = p.fx;
+  if (['auto', 'always', 'off'].includes(p.beats)) clean.beats = p.beats;
   for (const k of ['sparks', 'echo', 'pulse', 'rings']) if (typeof p[k] === 'boolean') clean[k] = p[k];
   if (['system', 'rounded', 'serif', 'mono'].includes(p.font)) clean.font = p.font;
   if (['smooth', 'calm', 'off'].includes(p.motion)) clean.motion = p.motion;
@@ -1819,6 +1897,10 @@ ipcMain.on('audio:want', (e, who, on) => {
   if (on) listeners.add(key);
   else listeners.delete(key);
   syncListening();
+});
+// your own files play in our window, so what's heard in them comes from there
+ipcMain.on('local:af', (e, data) => {
+  if (fromMain(e) && lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.webContents.send('audio:features', data);
 });
 ipcMain.on('ytm:event', (e, type, data) => {
   if (!ytmWin || e.sender !== ytmWin.webContents) return;
@@ -1949,7 +2031,8 @@ function buildMenu() {
             ]
           : []),
         { type: 'separator' },
-        { role: 'reload' },
+        { label: 'Refresh', accelerator: 'CmdOrCtrl+Shift+R', click: () => refreshApp() },
+        { label: 'Refresh', accelerator: 'F5', visible: false, acceleratorWorksWhenHidden: true, click: () => refreshApp() },
         { role: 'toggleDevTools' },
         { label: 'Show hidden YouTube Music window', click: () => ytmWin && (ytmWin.isVisible() ? ytmWin.hide() : ytmWin.show()) },
         { type: 'separator' },

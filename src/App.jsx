@@ -3,10 +3,11 @@ import { TopBar, Sidebar, PlayerBar, RightPanel, ContextMenu, Toasts, Modal } fr
 import { HomeView, CollectionView, ArtistView, SearchView, BrowseView, LyricsView, ExploreView, ImportView, LocalView } from './views/Views.jsx';
 import { resumeIfNeeded } from './lib/importer.js';
 import { ownedPlaylists } from './lib/library.js';
-import { openModal } from './lib/ui.js';
+import { openModal, toast } from './lib/ui.js';
+import { isLocal } from './lib/localplayer.js';
 import * as Icon from './components/Icons.jsx';
 import { useStore } from './lib/store.js';
-import { nav, back, forward, go } from './lib/nav.js';
+import { nav, back, forward, go, keepPlace } from './lib/nav.js';
 import { ui } from './lib/ui.js';
 import { bridge, isMock } from './lib/api.js';
 import * as P from './lib/player.js';
@@ -295,8 +296,12 @@ function setUpPlayer() {
   bridge.cmd('dataSaver', ui.get().settings.dataSaver !== false).catch(() => {});
 }
 
+// "Just play my own files": a refresh keeps you there
+const OWN_FILES = { loggedIn: false, offline: true, choice: true };
+const onFiles = () => !!sessionStorage.getItem('tm.files');
+
 export default function App() {
-  const [auth, setAuth] = useState({ loggedIn: isMock ? true : null });
+  const [auth, setAuth] = useState(isMock ? { loggedIn: true } : onFiles() ? OWN_FILES : { loggedIn: null });
   const settings = useStore(ui, (s) => s.settings);
   const panel = useStore(ui, (s) => s.panel);
   const collapsed = useStore(ui, (s) => s.sidebarCollapsed);
@@ -310,7 +315,7 @@ export default function App() {
   useEffect(() => {
     let was = null;
     const off = bridge.onAuth((a) => {
-      setAuth(a);
+      setAuth(a.loggedIn || !onFiles() ? a : OWN_FILES);
       // the hidden player reloaded (maybe as another account): set it up again and refresh
       if (a.loggedIn && was) {
         const before = library.get().accounts.find((x) => x.main)?.key;
@@ -322,10 +327,12 @@ export default function App() {
         }).catch(() => {});
       }
       if (a.loggedIn) was = true;
+      if (a.loggedIn) sessionStorage.removeItem('tm.files');
     });
     const off2 = bridge.onAccountsChanged?.(() => refreshOthers());
-    bridge.authState().then((a) => a && a.loggedIn !== null && (setAuth(a), a.loggedIn && (was = true)));
-    return () => (off(), off2?.());
+    const off3 = bridge.onRefreshing?.(() => (P.flushSession(), keepPlace()));
+    bridge.authState().then((a) => a && a.loggedIn !== null && (a.loggedIn || !onFiles()) && (setAuth(a), a.loggedIn && (was = true)));
+    return () => (off(), off2?.(), off3?.());
   }, []);
 
   useEffect(() => {
@@ -335,13 +342,25 @@ export default function App() {
     setTimeout(resumeIfNeeded, 4000);
   }, [auth.loggedIn]);
 
+  const ownFiles = () => (sessionStorage.setItem('tm.files', '1'), setAuth(OWN_FILES));
+  // after a refresh: the song goes on (without internet only if it's one of your own files)
+  const known = auth.loggedIn || auth.offline;
+  useEffect(() => {
+    if (!known) return;
+    bridge.takeResume?.().then((r) => {
+      if (!r) return;
+      P.resumeAt(auth.loggedIn || isLocal(r.videoId) ? r : { ...r, playing: false });
+      toast('Refreshed');
+    }).catch(() => {});
+  }, [!!known]);
+
   useEffect(() => void loadLocal(), []);
   // no internet: open anyway, on your own files; reconnect by itself when it's back
   const offline = !!auth.offline;
   useEffect(() => {
     if (!offline) return;
     library.set({ loaded: true });
-    go({ name: 'local' });
+    if (nav.get().stack[nav.get().index].name !== 'local') go({ name: 'local' });
     if (auth.choice) return; // signed out on purpose: nothing to reconnect
     const retry = () => bridge.reloadPlayer();
     window.addEventListener('online', retry);
@@ -358,13 +377,13 @@ export default function App() {
         <p className="muted">Connecting to YouTube Music…</p>
       </div>
     );
-  if (!auth.loggedIn && !offline) return <SignIn state={auth} onFiles={() => setAuth({ loggedIn: false, offline: true, choice: true })} />;
+  if (!auth.loggedIn && !offline) return <SignIn state={auth} onFiles={ownFiles} />;
 
   return (
     <div className={'app' + (panel ? ' with-panel' : '') + (collapsed ? ' sidebar-collapsed' : '')}>
       <TopBar />
       <Sidebar />
-      {offline && <div className="offline-pill">{auth.choice ? <button onClick={() => setAuth({ loggedIn: false })}>Sign in to YouTube Music</button> : 'No internet · playing from this computer'}</div>}
+      {offline && <div className="offline-pill">{auth.choice ? <button onClick={() => (sessionStorage.removeItem('tm.files'), setAuth({ loggedIn: false }))}>Sign in to YouTube Music</button> : 'No internet · playing from this computer'}</div>}
       <Router />
       <RightPanel />
       <PlayerBar />
