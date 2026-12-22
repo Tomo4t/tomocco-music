@@ -91,6 +91,9 @@ Open it with the mini-player button (top right or in the player bar) or **Ctrl/�
 ## Refresh
 The round arrows next to search (⌘/Ctrl+Shift+R, or F5) rebuild the hidden player and every window and go on with your song where it was. Pressed again within 25 seconds, the whole app restarts. Windows that crash come back by themselves.
 
+## Closing the window
+While music plays, closing the window keeps it playing: on Windows the app moves to the icons next to the clock (click to open, right-click for play / next / quit). With nothing playing it quits. On a Mac it always stays in the Dock until you quit it.
+
 ## Desktop lyrics
 Synced lyrics floating over every app, living with the mini player (pinned or following). Words light up as they're sung, instrumental breaks show breathing dots, and each song's timing can be nudged in **Edit → Sync**. Toggle with **⌘/Ctrl+Shift+L**; press **Edit** next to the lyrics button (mini player or player bar) to change size, font, colours (with a built-in colour picker), effects and motion.
 

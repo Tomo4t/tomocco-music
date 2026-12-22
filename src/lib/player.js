@@ -27,6 +27,12 @@ async function out(name, ...a) {
 }
 
 const prefs = { volume: 70, muted: false, shuffle: false, smart: false, smartLevel: 3, repeat: 'off', autoplay: true, ...loadJSON('tm.player.prefs', {}) };
+// 1.9.3 gave the volume a curve: move the slider so your music sounds exactly as loud as before
+if (!prefs.curve) {
+  if (loadJSON('tm.player.prefs', null)) prefs.volume = Math.round(Math.sqrt(prefs.volume / 100) * 100);
+  prefs.curve = 2;
+  saveJSON('tm.player.prefs', prefs);
+}
 
 export const player = createStore({
   current: null, // track
@@ -59,7 +65,7 @@ const tag = (t) => ({ ...t, _uid: uid++ });
 
 function persistPrefs() {
   const s = player.get();
-  saveJSON('tm.player.prefs', { volume: s.volume, muted: s.muted, shuffle: s.shuffle, smart: s.smartWanted, smartLevel: s.smartLevel, repeat: s.repeat, autoplay: s.autoplay });
+  saveJSON('tm.player.prefs', { curve: 2, volume: s.volume, muted: s.muted, shuffle: s.shuffle, smart: s.smartWanted, smartLevel: s.smartLevel, repeat: s.repeat, autoplay: s.autoplay });
 }
 let sessionTimer = null;
 /** Write down the queue right now (before a refresh). */
@@ -470,7 +476,7 @@ export function setSleep(v, fadeMs = 8000) {
     sleepFade = setInterval(() => {
       const k = (Date.now() - t0) / fadeMs;
       const vol = player.get().volume; // the real setting never changes, only what the player is told
-      if (k < 1 && player.get().playing) return out('volume', Math.round(vol * (1 - k))).catch(() => {});
+      if (k < 1 && player.get().playing) return out('volume', vol * (1 - k)).catch(() => {});
       clearInterval(sleepFade);
       sleepFade = null;
       pause();

@@ -70,16 +70,24 @@ function MiniLyric({ s }) {
   );
 }
 
+let resizedAt = -1e9;
+let dragging = false; // the window is being resized by hand (many steps in a row), not set to a size once
 function useWinSize() {
   const [s, set] = useState({ w: window.innerWidth, h: window.innerHeight });
   useEffect(() => {
-    let raf;
+    let done = 0;
+    const root = document.documentElement.classList;
     const f = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => set({ w: window.innerWidth, h: window.innerHeight }));
+      const now = performance.now();
+      if (now - resizedAt < 180) ((dragging = true), root.add('is-resizing'));
+      resizedAt = now;
+      clearTimeout(done);
+      done = setTimeout(() => ((dragging = false), root.remove('is-resizing')), 200);
+      // in the same frame as the window itself, so nothing lags behind its edge
+      flushSync(() => set({ w: window.innerWidth, h: window.innerHeight }));
     };
     window.addEventListener('resize', f);
-    return () => window.removeEventListener('resize', f);
+    return () => (window.removeEventListener('resize', f), clearTimeout(done));
   }, []);
   return s;
 }
@@ -153,7 +161,8 @@ export default function Mini() {
   useLayoutEffect(() => {
     if (target === layout) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!document.startViewTransition || reduce) return setLayout(target);
+    // (a glide needs the window to hold still; while you drag its edge the new layout is simply there)
+    if (!document.startViewTransition || reduce || dragging) return setLayout(target);
     try {
       vtRef.current?.skipTransition();
     } catch {}

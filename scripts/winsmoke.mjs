@@ -88,6 +88,24 @@ try {
   ok('refresh: the show is back', await ly2("!!document.querySelector('.stage .beatshow')"));
   pic('8-refreshed');
   ok('still running at the end', exited === null);
+  // closing the window: goes on while music plays, really quits when nothing does
+  const state = (playing) => again(`tm.sendPlayerState({track:{title:'Background song',artists:[{name:'Tomocco'}],videoId:'z'},playing:${playing},time:0,at:Date.now(),duration:200,volume:1,upNext:[],playlists:[]})`);
+  // (what the X button sends; window.close() in the page takes another way)
+  const pressX = (close = true) => ps(`Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public class X { delegate bool P(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); public static int Go(uint pid, bool close) { int n = 0; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var t = new StringBuilder(99); GetWindowText(h, t, 99); if (p == pid && t.ToString() == "Tomocco Music" && (GetWindowLong(h, -16) & 0x00020000) != 0) { if (IsWindowVisible(h)) n++; if (close) PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); } return true; }, IntPtr.Zero); return n; } }'; [X]::Go(${app.pid}, $${close})`).trim();
+  await again('tm.toggleLyrics(false)');
+  await W(1500);
+  await state(true);
+  await W(300);
+  say('windows told to close', pressX());
+  await W(2500);
+  ok('closed while playing: still running', exited === null);
+  ok('closed while playing: the window is gone', pressX(false) === '0');
+  pic('9-background');
+  await state(false);
+  await W(300);
+  pressX();
+  await W(4000);
+  ok('closed with nothing playing: really quits', exited !== null);
 } catch (e) {
   ok('test finished', false, e.stack);
 }

@@ -126,7 +126,16 @@ export function TopBar() {
           title={account?.name || 'Account'}
           onClick={(e) =>
             openMenu(e, [
-              { label: account?.name || 'Signed in', disabled: true },
+              // every account, with the one you're in marked; another one: click to switch to it
+              ...(accounts.length
+                ? accounts.map((a) => ({
+                    label: a.name,
+                    note: a.main ? 'You’re here' : a.handle || '',
+                    on: a.main,
+                    icon: a.photo ? <img className="ctx-pic" src={a.photo} alt="" /> : <Icon.User />,
+                    onClick: () => (a.main || !a.signin ? openModal({ type: 'accounts' }) : switchTo(a)),
+                  }))
+                : [{ label: account?.name || 'Signed in', on: true }]),
               { label: 'Accounts…', icon: <Icon.User />, onClick: () => openModal({ type: 'accounts' }) },
               { sep: true },
               { label: 'Settings', icon: <Icon.Settings />, onClick: () => openModal({ type: 'settings' }) },
@@ -371,7 +380,8 @@ export function Sidebar() {
 }
 
 // ---------------- player bar ----------------
-function ProgressBar({ value, max, onSeek, buffered = 0, className = '' }) {
+/** live: takes effect while you drag (volume), instead of when you let go (seeking). */
+function ProgressBar({ value, max, onSeek, buffered = 0, className = '', live = false }) {
   const ref = useRef();
   const [drag, setDrag] = useState(null);
   const pct = max ? ((drag ?? value) / max) * 100 : 0;
@@ -383,8 +393,19 @@ function ProgressBar({ value, max, onSeek, buffered = 0, className = '' }) {
     if (!max) return;
     const v = posFrom(e);
     setDrag(v);
-    const move = (ev) => setDrag(posFrom(ev));
+    let last = 0;
+    let later = 0;
+    const now = (x) => {
+      if (!live) return;
+      clearTimeout(later);
+      const wait = 30 - (performance.now() - last);
+      if (wait <= 0) ((last = performance.now()), onSeek(x));
+      else later = setTimeout(() => ((last = performance.now()), onSeek(x)), wait);
+    };
+    now(v);
+    const move = (ev) => (setDrag(posFrom(ev)), now(posFrom(ev)));
     const up = (ev) => {
+      clearTimeout(later);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       onSeek(posFrom(ev));
@@ -511,7 +532,7 @@ export function PlayerBar() {
         <button className="icon-btn" title={vol === 0 ? 'Unmute' : 'Mute'} onClick={P.toggleMute}>
           <Icon.Volume size={18} level={vol === 0 ? 0 : vol < 50 ? 1 : 2} />
         </button>
-        <ProgressBar className="volume" value={vol} max={100} onSeek={P.setVolume} />
+        <ProgressBar className="volume" value={vol} max={100} onSeek={P.setVolume} live />
         <button className="icon-btn" title="Mini player (⌃⌥M / Ctrl+Alt+M from anywhere)" onClick={() => bridge.toggleMini()}>
           <Icon.Mini size={18} />
         </button>
@@ -748,12 +769,13 @@ export function ContextMenu() {
         ) : (
           <div
             key={i}
-            className={'ctx-item' + (it.disabled ? ' disabled' : '')}
+            className={'ctx-item' + (it.disabled ? ' disabled' : '') + (it.on ? ' on' : '')}
             onMouseEnter={(e) => setSub(it.submenu?.length ? { i, top: e.currentTarget.offsetTop } : null)}
             onClick={() => run(it)}
           >
             <span className="ctx-icon">{it.icon}</span>
             <span className="ctx-label">{it.label}</span>
+            {it.note && <span className="ctx-note">{it.note}</span>}
             {it.submenu?.length ? <Icon.Fwd size={14} /> : null}
             {sub?.i === i && it.submenu?.length > 0 && (
               <div className={'ctx sub' + (pos.x > window.innerWidth - 480 ? ' left' : '')} style={{ top: -4 }}>
@@ -958,6 +980,13 @@ function DiscordSettings() {
 
 const ACCENTS = ['#D9553F', '#E8A33D', '#66C08C', '#4F9BD9', '#9B7BD9', '#D95C9B', '#1ed760', '#ECECF0'];
 
+/** Make this account the main one (it reloads the player, so the music stops for a moment). */
+function switchTo(a) {
+  P.pause();
+  bridge.switchAccount(a.signin);
+  toast(`Switching to ${a.name}…`);
+}
+
 /** Signed-in accounts: add more, choose which one plays, hide a library. */
 function AccountsModal() {
   const accounts = useStore(library, (s) => s.accounts);
@@ -967,12 +996,16 @@ function AccountsModal() {
       <h2>Accounts</h2>
       <p className="muted small">Every account's library gets its own group in the sidebar. The main account plays the music, so make it the one with Premium.</p>
       {accounts.map((a) => (
-        <div className="setting acct-row" key={a.key}>
-          <Thumb src={a.photo} size={40} round />
+        <div className={'setting acct-row' + (a.main ? ' on' : '')} key={a.key} aria-current={a.main || undefined}>
+          <span className="acct-pic">
+            <Thumb src={a.photo} size={40} round />
+            {a.main && <i><Icon.Check size={11} /></i>}
+          </span>
           <div className="acct-name">
             <b>{a.name}</b>
-            <div className="muted small">{a.main ? 'Main account · plays the music' : a.handle || 'Library only'}</div>
+            <div className="muted small">{a.main ? a.handle || 'Plays the music' : a.handle || 'Library only'}</div>
           </div>
+          {a.main && <span className="acct-you">You’re here</span>}
           {!a.main && (
             <div className="col-gap row">
               <button className="pill-btn ghost small" onClick={() => hideAccount(a.key, !a.hidden)}>
@@ -982,12 +1015,7 @@ function AccountsModal() {
                 <button
                   className="pill-btn ghost small"
                   title="Reloads the player, so the music stops for a moment"
-                  onClick={() => {
-                    P.pause();
-                    bridge.switchAccount(a.signin);
-                    closeModal();
-                    toast(`Switching to ${a.name}…`);
-                  }}
+                  onClick={() => (closeModal(), switchTo(a))}
                 >
                   Make main
                 </button>

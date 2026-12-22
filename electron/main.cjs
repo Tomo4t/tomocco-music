@@ -4,7 +4,7 @@
 //   ytmWin   : hidden music.youtube.com page that does the actual playback with the user's account
 //   miniWin  : floating mini player (always on top, can follow you across macOS Spaces / full-screen apps)
 //   loginWin : visible Google sign-in window (shares the ytm session)
-const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut, desktopCapturer, systemPreferences, protocol, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut, desktopCapturer, systemPreferences, protocol, dialog, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createUpdater } = require('./updater.cjs');
@@ -220,7 +220,7 @@ async function refreshApp() {
   // drawn at once, even while the window is on another Space or behind something
   const main = mainWin && !mainWin.isDestroyed() ? mainWin.webContents : null;
   main?.setBackgroundThrottling(false);
-  setTimeout(() => main && !main.isDestroyed() && main.setBackgroundThrottling(true), 9000);
+  setTimeout(() => mainWin && !mainWin.isDestroyed() && fullSpeed(!mainWin.isVisible()), 9000);
   await Promise.all(allWindows().map((w) => reloadWindow(w).catch(() => {})));
 }
 ipcMain.handle('app:refresh', (e) => (fromMain(e) ? void refreshApp() : null));
@@ -359,6 +359,44 @@ function rendererURL(hash = '') {
   return 'file://' + path.join(__dirname, '..', 'dist', 'index.html').replace(/\\/g, '/') + (hash ? '#' + hash : '');
 }
 
+// ---------------- playing on with the window closed ----------------
+let tray = null;
+const fullSpeed = (on) => mainWin && !mainWin.isDestroyed() && mainWin.webContents.setBackgroundThrottling(!on);
+function toBackground() {
+  fullSpeed(true); // it still runs the queue: the next song must start on time
+  if (mainWin.isFullScreen()) (mainWin.once('leave-full-screen', () => mainWin.hide()), mainWin.setFullScreen(false));
+  else mainWin.hide();
+  if (isMac || tray) return;
+  const img = require('electron').nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png'));
+  tray = new Tray(img.resize({ width: 32, height: 32, quality: 'best' }));
+  tray.setToolTip('Tomocco Music');
+  tray.on('click', () => showMain());
+  tray.on('double-click', () => showMain());
+  // (built when you open it, so it always says the right thing)
+  tray.on('right-click', () => tray.popUpContextMenu(trayMenu()));
+  if (!settings.toldTray) {
+    settings.toldTray = true;
+    saveSettings();
+    tray.displayBalloon?.({ title: 'Still playing', content: 'Tomocco Music goes on in the background. Click its icon down here to open it, right-click it to quit.', iconType: 'none' });
+  }
+}
+const trayMenu = () => {
+  const t = lastPlayerState?.track;
+  return Menu.buildFromTemplate([
+    ...(t ? [{ label: `${t.title}`.slice(0, 50).replace(/&/g, '&&'), enabled: false }, { type: 'separator' }] : []),
+    { label: lastPlayerState?.playing ? 'Pause' : 'Play', click: () => sendToMain('mini:cmd', { cmd: 'toggle' }) },
+    { label: 'Next', click: () => sendToMain('mini:cmd', { cmd: 'next' }) },
+    { label: 'Previous', click: () => sendToMain('mini:cmd', { cmd: 'prev' }) },
+    { type: 'separator' },
+    { label: 'Open Tomocco Music', click: () => showMain() },
+    { label: 'Quit', click: () => app.quit() },
+  ]);
+};
+function dropTray() {
+  tray?.destroy();
+  tray = null;
+}
+
 function createMainWindow() {
   const b = settings.main || { width: 1280, height: 820 };
   mainWin = new BrowserWindow({
@@ -405,10 +443,18 @@ function createMainWindow() {
     mainWin = null;
     if (!isMac) app.quit();
   });
-  mainWin.on('close', () => {
-    if (isMac) return;
+  // closing the window doesn't stop the music: the app goes on in the background (a Mac app always does)
+  mainWin.on('close', (e) => {
+    if (quitting) return;
+    if (isMac || lastPlayerState?.playing) {
+      e.preventDefault();
+      return toBackground();
+    }
     miniWin?.destroy();
   });
+  mainWin.on('show', () => (fullSpeed(false), dropTray()));
+  // Windows is shutting down or you sign out: don't hold it up
+  mainWin.on('query-session-end', () => (quitting = true));
   mainWin.loadURL(rendererURL());
 }
 
@@ -2152,6 +2198,7 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('before-quit', () => {
   quitting = true;
+  dropTray();
   saveSettingsNow();
   try {
     ytmWin?.destroy();

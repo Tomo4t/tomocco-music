@@ -1820,3 +1820,20 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .refresh-btn.busy { pointer-events: none; }
 .refresh-btn.busy svg { animation: tm-spin 0.9s linear infinite; }
 @keyframes tm-spin { to { transform: rotate(360deg); } }
+
+/* accounts: the one you're in */
+.acct-row { border-radius: 14px; padding: 10px 12px; margin: 0 -12px; border: 0; }
+.acct-row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+.acct-pic { position: relative; flex: none; display: grid; }
+.acct-pic > i { position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink, #fff); box-shadow: 0 0 0 2.5px var(--panel); }
+.acct-you { flex: none; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--accent-ink, #fff); }
+
+/* mini player: while its size is being dragged, everything follows at once */
+.is-resizing .mini, .is-resizing .mini * { transition: none !important; animation-duration: 0s !important; }
+.is-resizing .mini .m-glass, .is-resizing .mini .m-win { backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+.ctx-item.on { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); font-weight: 600; margin-bottom: 2px; }
+.ctx-item.on:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.ctx-pic { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; margin: 0 -3px; }
+.ctx-note { flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--sub); }
+.ctx-item.on .ctx-note { color: var(--accent); }

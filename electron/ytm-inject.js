@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 12) return 'already';
+  if (window.__tm && window.__tm.version === 13) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -252,10 +252,44 @@
   setInterval(() => {
     hook();
     push(false);
+    keepLevel();
     const v = eq.cfg.on || af.on ? video() : null;
     if (v && v !== eq.el) (eqApply(), af.on && afStart()); // the player swapped its <video>: re-attach
   }, 250);
   setInterval(setMediaSession, 2000);
+
+  // ---------- volume ----------
+  // Ears hear loudness by ratio, so the slider follows a curve: half way sounds about half as loud, and the low end gets
+  // really quiet. It's set on the <video> itself (YouTube's own volume only has whole steps), and kept there: the page
+  // likes to put its own volume back when the song changes.
+  const level = { v: null, el: null, at: 0 };
+  function wanted() {
+    let db = 0;
+    try {
+      const r = player()?.getPlayerResponse?.();
+      db = r?.playerConfig?.audioConfig?.loudnessDb ?? r?.streamingData?.adaptiveFormats?.find((f) => f.loudnessDb != null)?.loudnessDb ?? 0;
+    } catch {}
+    return (level.v / 100) ** 2 * (db > 0 ? Math.pow(10, -db / 20) : 1); // loud masters are turned down, like YouTube does
+  }
+  function keepLevel() {
+    const el = level.v == null ? null : video();
+    if (!el) return;
+    if (level.el !== el) {
+      level.el = el;
+      el.addEventListener('volumechange', () => performance.now() - level.at > 60 && keepLevel()); // (never a tug-of-war)
+    }
+    const to = Math.max(0, Math.min(1, wanted()));
+    if (Math.abs(el.volume - to) > 0.00002) ((level.at = performance.now()), (el.volume = to));
+  }
+  /** What the listening parts hear, as if the volume were all the way up. */
+  function listen(an, into) {
+    an.getFloatFrequencyData(into);
+    const k = eq.el && eq.el.volume;
+    if (k > 0 && k < 0.95) {
+      const up = -20 * Math.log10(k);
+      for (let i = 0; i < into.length; i++) into[i] += up;
+    }
+  }
 
   // ---------- equalizer (Web Audio between the player and your speakers) ----------
   const EQ_FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -315,7 +349,7 @@
     const buf = new Uint8Array(256);
     eq.guard = setInterval(() => {
       const v = eq.el;
-      if (!v || v.paused || v.muted || v.volume === 0 || !eq.analyser) return (silentFor = 0);
+      if (!v || v.paused || v.muted || v.volume < 0.06 || !eq.analyser) return (silentFor = 0); // (very low volume isn't a fault)
       eq.analyser.getByteTimeDomainData(buf);
       let peak = 0;
       for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
@@ -371,7 +405,7 @@
   function fineTick() {
     const v = eq.el;
     if (!v || v.paused || !fine.an) return void (fine.hist = []);
-    fine.an.getFloatFrequencyData(fine.f);
+    listen(fine.an, fine.f);
     const hz = eq.ctx.sampleRate / fine.an.fftSize;
     const sum = (lo, hi) => {
       let s = 0;
@@ -411,8 +445,8 @@
     beat.timer = setInterval(() => {
       const v = eq.el;
       if (!v || v.paused) return;
-      fine.an.getFloatFrequencyData(beat.P);
-      beat.deep.getFloatFrequencyData(beat.D);
+      listen(fine.an, beat.P);
+      listen(beat.deep, beat.D);
       const now = performance.now();
       const hits = beat.hear(beat.P, beat.D, now);
       // hearing one takes ~13 ms: "at" is when it really happened
@@ -438,11 +472,11 @@
   function afTick() {
     const v = eq.el;
     if (!v || v.paused || !af.an) return;
-    af.an.getFloatFrequencyData(af.freq);
+    listen(af.an, af.freq);
     af.an.getFloatTimeDomainData(af.time);
     let rms = 0;
     for (let i = 0; i < af.time.length; i++) rms += af.time[i] * af.time[i];
-    rms = Math.sqrt(rms / af.time.length);
+    rms = Math.sqrt(rms / af.time.length) / Math.max(1e-4, v.volume);
     const lo = band(35, 160);
     const vo = band(280, 3400);
     const hi = band(4500, 12000);
@@ -558,10 +592,10 @@
       player()?.seekTo(Math.max(0, t), true);
     },
     volume(v) {
+      level.v = Math.max(0, Math.min(100, Number(v) || 0));
       const p = player();
-      if (!p) return;
-      p.setVolume(Math.max(0, Math.min(100, Math.round(v))));
-      if (v > 0) p.unMute?.();
+      if (p && level.v > 0) p.unMute?.();
+      keepLevel();
     },
     mute(on) {
       const p = player();
@@ -585,7 +619,7 @@
   };
 
   window.__tm = {
-    version: 12,
+    version: 13,
     accounts,
     api,
     timedLyrics,

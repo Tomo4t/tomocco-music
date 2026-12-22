@@ -58,6 +58,11 @@ export function listenTo(el) {
       if (el.paused || !el.src) return;
       quick.getFloatFrequencyData(P);
       deep.getFloatFrequencyData(D);
+      // as if the volume were all the way up
+      const k = Math.max(1e-4, el.volume);
+      const up = -20 * Math.log10(k);
+      for (let i = 0; i < P.length; i++) P[i] += up;
+      for (let i = 0; i < D.length; i++) D[i] += up;
       const now = performance.now();
       const hits = hear(P, D, now);
       if (hits.length) {
@@ -69,7 +74,7 @@ export function listenTo(el) {
       deep.getFloatTimeDomainData(wave);
       let r = 0;
       for (const x of wave) r += x * x;
-      r = Math.sqrt(r / wave.length);
+      r = Math.sqrt(r / wave.length) / k;
       peak = Math.max(r, peak * 0.997);
       const q = Math.min(1, r / peak);
       e = e * 0.7 + q * 0.3;
