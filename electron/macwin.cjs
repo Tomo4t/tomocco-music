@@ -340,6 +340,108 @@ function roundWindow(win, radius) {
   });
 }
 
+// ---------- which windows are open, and where (positions only, no titles or contents) ----------
+let wl = null;
+let wlOff = false;
+let wlLast = { at: 0, list: [] };
+const wlGuard = () => path.join(app.getPath('userData'), 'winlist-guard.json');
+function listWindows(ownPid) {
+  if (process.platform !== 'darwin' || wlOff) return [];
+  if (Date.now() - wlLast.at < 200) return wlLast.list;
+  wlLast.at = Date.now();
+  try {
+    let first = false;
+    if (!wl) {
+      // its own crash guard: if this ever takes the app down, it stays off next time
+      try {
+        if (JSON.parse(fs.readFileSync(wlGuard(), 'utf8')).busy) {
+          wlOff = true;
+          return [];
+        }
+      } catch {}
+      fs.writeFileSync(wlGuard(), '{"busy":true}');
+      first = true;
+      const koffi = require('koffi');
+      const cg = koffi.load('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics');
+      const cf = koffi.load('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation');
+      const str = cf.func('uint64 CFStringCreateWithCString(uint64 alloc, const char *s, uint32 enc)');
+      wl = {
+        copy: cg.func('uint64 CGWindowListCopyWindowInfo(uint32 option, uint32 rel)'),
+        rect: cg.func('CGRectMakeWithDictionaryRepresentation', 'bool', ['uint64', 'void *']),
+        count: cf.func('int64 CFArrayGetCount(uint64 a)'),
+        at: cf.func('uint64 CFArrayGetValueAtIndex(uint64 a, int64 i)'),
+        get: cf.func('uint64 CFDictionaryGetValue(uint64 d, uint64 k)'),
+        num: cf.func('CFNumberGetValue', 'bool', ['uint64', 'int64', 'void *']),
+        release: cf.func('void CFRelease(uint64 r)'),
+        text: cf.func('CFStringGetCString', 'bool', ['uint64', 'void *', 'int64', 'uint32']),
+        K: Object.fromEntries(['Bounds', 'Layer', 'OwnerPID', 'OwnerName', 'Number', 'Alpha'].map((k) => [k, str(0, 'kCGWindow' + k, 0x08000100)])),
+      };
+    }
+    const out = [];
+    const arr = wl.copy(1 | 16, 0); // on screen only, without the desktop
+    if (arr) {
+      const buf = Buffer.alloc(32);
+      const num = (d, k) => {
+        const v = wl.get(d, wl.K[k]);
+        return v && wl.num(v, 13, buf) ? buf.readDoubleLE(0) : 0;
+      };
+      const n = Math.min(80, Number(wl.count(arr)));
+      for (let i = 0; i < n && out.length < 14; i++) {
+        const d = wl.at(arr, i);
+        if (!d || num(d, 'Layer') !== 0 || num(d, 'OwnerPID') === ownPid || num(d, 'Alpha') < 0.1) continue;
+        const b = wl.get(d, wl.K.Bounds);
+        if (!b || !wl.rect(b, buf)) continue;
+        const r = { id: num(d, 'Number'), x: Math.round(buf.readDoubleLE(0)), y: Math.round(buf.readDoubleLE(8)), width: Math.round(buf.readDoubleLE(16)), height: Math.round(buf.readDoubleLE(24)) };
+        if (!(r.width > 120 && r.height > 80)) continue;
+        if (!out.length) {
+          // the app in front: its name decides the style of the lyrics (names of apps only, never of documents)
+          const n = wl.get(d, wl.K.OwnerName);
+          const tb = Buffer.alloc(256);
+          if (n && wl.text(n, tb, 256, 0x08000100)) r.app = tb.toString('utf8', 0, Math.max(0, tb.indexOf(0)));
+        }
+        out.push(r);
+      }
+      wl.release(arr);
+    }
+    if (first) fs.writeFileSync(wlGuard(), JSON.stringify({ ok: true, found: out.length }));
+    wlLast.list = out;
+    return out;
+  } catch (e) {
+    wlOff = true;
+    lastError = 'windows: ' + String(e && e.message ? e.message : e).slice(0, 140);
+    try {
+      fs.writeFileSync(wlGuard(), JSON.stringify({ ok: false, error: lastError }));
+    } catch {}
+    return [];
+  }
+}
+
+// ---------- is the mouse button down? (the whole-screen lyrics react to clicks; they never catch them) ----------
+let mb = null;
+let mbOff = false;
+function buttonDown() {
+  if (process.platform !== 'darwin' || mbOff) return false;
+  const guard = path.join(app.getPath('userData'), 'mouse-guard.json');
+  try {
+    let first = false;
+    if (!mb) {
+      try {
+        if (JSON.parse(fs.readFileSync(guard, 'utf8')).busy) return (mbOff = true), false;
+      } catch {}
+      fs.writeFileSync(guard, '{"busy":true}');
+      first = true;
+      mb = require('koffi').load('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics').func('bool CGEventSourceButtonState(int32 state, uint32 button)');
+    }
+    const on = !!mb(0, 0);
+    if (first) fs.writeFileSync(guard, '{"ok":true}');
+    return on;
+  } catch (e) {
+    mbOff = true;
+    lastError = 'mouse: ' + String(e && e.message ? e.message : e).slice(0, 140);
+    return false;
+  }
+}
+
 function reset() {
   try {
     fs.writeFileSync(guardFile(), '{}');
@@ -350,4 +452,4 @@ function reset() {
 
 module.exports = {
   activeSpace,
-  releaseSticky, applyMode, keepOnTop, status, reset, setSticky, roundWindow };
+  releaseSticky, applyMode, keepOnTop, status, reset, setSticky, roundWindow, listWindows, buttonDown };

@@ -7,6 +7,7 @@ import { useStore, loadJSON, saveJSON } from '../lib/store.js';
 import { local } from '../lib/local.js';
 import { nav, go, back, forward, route, openItem } from '../lib/nav.js';
 import { library } from '../lib/library.js';
+import { usePerms } from '../lib/perms.js';
 import { ui, openMenu, closeMenu, setPanel, toggleSidebar, openModal, closeModal, toast, setSettings } from '../lib/ui.js';
 import * as P from '../lib/player.js';
 import { player } from '../lib/player.js';
@@ -29,7 +30,7 @@ export function TopBar() {
   const inputRef = useRef();
 
   useEffect(() => {
-    if (n.r.name === 'search') setQ(n.r.q || '');
+    setQ(n.r.name === 'search' ? n.r.q || '' : '');
   }, [n.r]);
 
   useEffect(() => {
@@ -873,6 +874,25 @@ function DesktopLyricsSettings() {
   );
 }
 
+function PermissionSettings() {
+  const screen = usePerms()?.find((x) => x.id === 'screen');
+  if (!screen) return null;
+  return (
+    <div className="setting">
+      <div>
+        <b>Permissions: see your screen</b>
+        <div className="muted small">
+          Lets the lyrics find empty space and fitting colours. macOS calls it Screen Recording. Nothing is saved or sent. It’s the only permission the app needs.
+        </div>
+        <div className="small" style={{ marginTop: 6, color: screen.on ? 'var(--ok, #6fcf97)' : 'var(--accent)' }}>{screen.on ? 'Allowed' : 'Not allowed yet'}</div>
+      </div>
+      <button className={'pill-btn small' + (screen.on ? ' ghost' : '')} onClick={() => bridge.askPerm('screen')}>
+        {screen.on ? 'Manage…' : 'Allow…'}
+      </button>
+    </div>
+  );
+}
+
 const DISCORD_STATUS = {
   off: ['Off', ''],
   'needs-id': ['Needs the app ID below', 'warn'],
@@ -1092,6 +1112,7 @@ function SettingsModal() {
         </div>
       </div>
       <DesktopLyricsSettings />
+      <PermissionSettings />
       <div className="setting">
         <div>
           <b>Equalizer</b>

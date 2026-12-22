@@ -10,7 +10,7 @@ const fs = require('fs');
 const { createUpdater } = require('./updater.cjs');
 const discord = require('./discord.cjs');
 const macwin = require('./macwin.cjs');
-const { createRoamer } = require('./roam.cjs');
+const winwin = require('./winwin.cjs');
 const { createLocalMusic } = require('./localmusic.cjs');
 const APP_VERSION = process.env.TM_BUNDLE_VERSION || app.getVersion();
 
@@ -98,28 +98,63 @@ function createYtmWindow() {
   });
   ytmWin.webContents.setAudioMuted(false);
   ytmWin.webContents.setUserAgent(FIREFOX_UA);
-  ytmWin.webContents.on('did-finish-load', async () => {
-    const url = ytmWin.webContents.getURL();
+  // The page is usable long before its very last file has arrived, and one file that hangs must never leave the app on
+  // "Connecting…": go on when it has finished, or 7 s after its text is there; if that didn't work either, load it again.
+  const wc = ytmWin.webContents;
+  const within = (ms, p, other) => Promise.race([p, new Promise((r) => setTimeout(() => r(other), ms))]);
+  let visit = 0; // which page load we're in
+  let done = 0; // the last one that got connected
+  let retries = 0;
+  let soon = null;
+  let watch = null;
+  const connect = async (n) => {
+    if (n !== visit || done === n || wc.isDestroyed()) return;
+    const url = wc.getURL();
     if (!url.startsWith('http')) return; // the browser's own "no internet" page
+    done = n;
     // YouTube Music keeps a copy of its page and shows it even without internet, so ask the network itself
-    const online = await ytmWin.webContents.executeJavaScript("fetch('/generate_204?' + Date.now(), { cache: 'no-store' }).then((r) => r.status < 500, () => false)", true).catch(() => false);
+    // (no answer in time = slow, not offline). mainFrame.executeJavaScript, because the one on webContents waits for the whole page
+    const online = await within(5000, wc.mainFrame.executeJavaScript("fetch('/generate_204?' + Date.now(), { cache: 'no-store' }).then((r) => r.status < 500, () => false)", true).catch(() => false), true);
+    if (n !== visit) return;
     offline = !online;
-    if (offline) return sendToMain('ytm:auth', { loggedIn: false, offline: true });
+    if (offline) return (clearTimeout(watch), sendToMain('ytm:auth', { loggedIn: false, offline: true }));
     if (!url.startsWith('https://music.youtube.com')) {
       // consent pages etc. -> show auth state to the UI
+      clearTimeout(watch);
       sendToMain('ytm:auth', { loggedIn: false, url });
       return;
     }
     try {
-      await ytmWin.webContents.executeJavaScript(injectSource, true);
-      const loggedIn = await ytmWin.webContents.executeJavaScript('window.__tm.cmd("loggedIn")', true);
+      const loggedIn = await within(8000, wc.mainFrame.executeJavaScript(injectSource, true).then(() => wc.mainFrame.executeJavaScript('window.__tm.cmd("loggedIn")', true)), 'slow');
+      if (n !== visit) return;
+      if (loggedIn === 'slow') return; // the watch below loads it again
+      clearTimeout(watch);
+      retries = 0;
       ytmReady.done = true;
       ytmReady.resolve(true);
       sendToMain('ytm:auth', { loggedIn, url });
     } catch (e) {
+      clearTimeout(watch);
       sendToMain('ytm:auth', { loggedIn: false, error: String(e) });
     }
+  };
+  wc.on('did-start-navigation', (d) => {
+    if (!d.isMainFrame || d.isSameDocument) return;
+    visit++;
+    clearTimeout(soon);
+    clearTimeout(watch);
+    watch = setTimeout(() => {
+      if (wc.isDestroyed() || ytmReady.done || offline || retries >= 3) return;
+      retries++;
+      wc.loadURL(YTM_URL);
+    }, 25000);
   });
+  wc.on('dom-ready', () => {
+    const n = visit;
+    clearTimeout(soon);
+    soon = setTimeout(() => connect(n), 7000);
+  });
+  wc.on('did-finish-load', () => connect(visit));
   ytmWin.webContents.on('did-fail-load', (_e, code, _d, _u, isMainFrame) => {
     // no internet: the app still opens, with the music that's on this computer
     if (isMainFrame && code !== -3) ((offline = true), sendToMain('ytm:auth', { loggedIn: false, offline: true }));
@@ -136,7 +171,7 @@ function createYtmWindow() {
 async function ytmExec(code) {
   if (!ytmWin || ytmWin.isDestroyed()) throw new Error('player window missing');
   await Promise.race([ytmReady.promise, new Promise((_, rej) => setTimeout(() => rej(new Error('YouTube Music did not load')), 30000))]);
-  return ytmWin.webContents.executeJavaScript(code, true);
+  return ytmWin.webContents.mainFrame.executeJavaScript(code, true);
 }
 
 // Google refuses sign-in from Electron ("This browser or app may not be secure").
@@ -947,14 +982,17 @@ function lyrBox() {
 }
 function lyrPadFor(b) {
   if (roaming()) {
-    // whole-screen mode: the window covers the display and the box glides around inside it
-    const s = roamDisplay().bounds;
+    // whole-screen show: the window covers the display (your lyrics box stays remembered)
+    // (macOS never lets a window start above the menu bar, so the stage begins right below it)
+    const D = roamDisplay().bounds;
+    const top = isMac ? roamDisplay().workArea.y : D.y;
+    const s = { x: D.x, y: top, width: D.width, height: D.y + D.height - top };
     return { l: b.x - s.x, t: b.y - s.y, r: s.x + s.width - b.x - b.width, b: s.y + s.height - b.y - b.height };
   }
   if (!settings.lyrics.locked || settings.lyrics.bgStyle === 'glass') return { l: 0, t: 0, r: 0, b: 0 }; // glass frosts the whole window
   const d = screen.getDisplayMatching(b).bounds; // never past the screen: macOS may push the window back
   const c = (v) => Math.max(0, Math.min(LYR_BLEED, Math.round(v)));
-  return { l: c(b.x - d.x), t: c(b.y - d.y), r: c(d.x + d.width - b.x - b.width), b: c(d.y + d.height - b.y - b.height) };
+  return { l: c(b.x - d.x), t: c(b.y - screen.getDisplayMatching(b).workArea.y), r: c(d.x + d.width - b.x - b.width), b: c(d.y + d.height - b.y - b.height) };
 }
 function setLyrBox(b, animate = false) {
   lyrPad = lyrPadFor(b);
@@ -963,7 +1001,7 @@ function setLyrBox(b, animate = false) {
 }
 /** The page centres the box by these shares, so growing the window never moves the words. */
 function lyrBoxInfo(b, p) {
-  return { roam: roaming() && (roamGlide || 'still'), w: b.width, h: b.height, fx: p.l + p.r ? p.l / (p.l + p.r) : 0.5, fy: p.t + p.b ? p.t / (p.t + p.b) : 0.5 };
+  return { roam: roaming(), w: b.width, h: b.height, fx: p.l + p.r ? p.l / (p.l + p.r) : 0.5, fy: p.t + p.b ? p.t / (p.t + p.b) : 0.5 };
 }
 /** Grow / shrink the window around the box. The page is told first when growing, last when shrinking. */
 function syncLyrPad(to) {
@@ -1010,7 +1048,7 @@ function applyLyricsLook() {
   if (!lyricsWin || lyricsWin.isDestroyed()) return;
   const L = settings.lyrics;
   syncLyricsEditor();
-  lyricsWin.setIgnoreMouseEvents(!!L.locked);
+  lyricsWin.setIgnoreMouseEvents(!!L.locked && !grabbing);
   lyricsWin.setResizable(!L.locked);
   lyricsWin.setMovable(!L.locked);
   if (isMac) setTimeout(() => syncLyricsSpace(lyricsWin), 120);
@@ -1023,6 +1061,7 @@ function createLyricsWindow() {
   if (lyricsWin && !lyricsWin.isDestroyed()) return lyricsWin.showInactive();
   const b = lyricsBoundsHere();
   settings.lyrics.locked = true;
+  winGlass = false;
   lyrPad = { l: 0, t: 0, r: 0, b: 0 };
   lyricsWin = new BrowserWindow({
     ...b,
@@ -1047,7 +1086,10 @@ function createLyricsWindow() {
     applyLyricsGlass();
     lyricsWin.showInactive();
     setTimeout(syncAdaptive, 600);
-    if (settings.lyrics.roam) setTimeout(setRoam, 900);
+    if (settings.lyrics.roam) {
+      setTimeout(setRoam, 900);
+      setTimeout(() => askScreenAccess('The whole screen show'), 4000); // only if it's missing
+    }
     if (lastPlayerState) lyricsWin.webContents.send('player:state', lastPlayerState);
   });
   const remember = () => {
@@ -1069,6 +1111,9 @@ function createLyricsWindow() {
     lyricsWin = null;
     clearInterval(adaptTimer);
     clearInterval(roamTimer);
+    clearInterval(mouseTimer);
+    grabWant = grabbing = false;
+    roamOn = false;
     if (listeners.delete('lyrics')) syncListening();
     syncLyricsEditor();
     clearInterval(lyrHoverTimer);
@@ -1211,6 +1256,17 @@ function toggleLyrics(force) {
   sendLyricsPrefs();
 }
 
+let winGlass = false;
+function renewLyricsWindow() {
+  const locked = settings.lyrics.locked;
+  lyricsWin.once('closed', () =>
+    setTimeout(() => {
+      createLyricsWindow();
+      if (!locked) setTimeout(() => setLyricsPref({ locked: false }), 900);
+    }, 60),
+  );
+  lyricsWin.close();
+}
 // Frosted glass behind the lyrics: the OS blurs whatever is behind the window.
 function applyLyricsGlass() {
   if (!lyricsWin || lyricsWin.isDestroyed()) return;
@@ -1220,7 +1276,12 @@ function applyLyricsGlass() {
       lyricsWin.setVibrancy(on ? 'hud' : null);
       macwin.roundWindow(lyricsWin, on ? settings.lyrics.radius ?? 18 : 0);
     }
-    else if (process.platform === 'win32' && lyricsWin.setBackgroundMaterial) lyricsWin.setBackgroundMaterial(on ? 'acrylic' : 'none');
+    else if (process.platform === 'win32' && lyricsWin.setBackgroundMaterial && on !== winGlass) {
+      // switching glass off leaves the window solid instead of see-through: start with a fresh one
+      if (on) lyricsWin.setBackgroundMaterial('acrylic');
+      else renewLyricsWindow();
+      winGlass = on;
+    }
   } catch {}
 }
 
@@ -1243,6 +1304,48 @@ function syncAdaptive() {
   adaptTimer = setInterval(sampleBehindLyrics, 1500);
   sampleBehindLyrics();
 }
+// ---------- asking for Screen Recording (macOS) ----------
+const canSeeScreen = () => !isMac || systemPreferences.getMediaAccessStatus('screen') === 'granted';
+let askingScreen = false;
+/** Explain, send the person to the right switch, notice when it's on, and offer the restart macOS needs. */
+async function askScreenAccess(what) {
+  if (canSeeScreen() || askingScreen) return;
+  askingScreen = true;
+  try {
+    const over = mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized() ? [mainWin] : [];
+    const r = await dialog.showMessageBox(...over, {
+      type: 'info',
+      message: `${what} needs to see your screen`,
+      detail: 'macOS calls this “Screen Recording”. Tomocco Music looks at a tiny copy of your screen to find empty space and matching colours. Nothing is saved or sent anywhere.\n\nIn the settings window, switch on Tomocco Music.',
+      buttons: ['Allow…', 'Not now'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (r.response !== 0) return;
+    // asking for a picture once puts the app on macOS's list (and shows its own question the first time)
+    await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 16, height: 16 } }).catch(() => {});
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+    for (let i = 0; i < 150 && !canSeeScreen(); i++) await new Promise((f) => setTimeout(f, 2000));
+    if (!canSeeScreen()) return;
+    const again = await dialog.showMessageBox({ type: 'info', message: 'Access is on', detail: 'Tomocco Music needs to restart once to use it. Your song and place are kept.', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1 });
+    if (again.response === 0) {
+      saveSettingsNow();
+      app.relaunch();
+      app.quit();
+    }
+  } catch {
+  } finally {
+    askingScreen = false;
+  }
+}
+// what the app may do on this computer, shown under Settings > Permissions and next to the show's switch
+ipcMain.handle('perm:list', () => (isMac ? [{ id: 'screen', on: canSeeScreen() }] : []));
+ipcMain.handle('perm:ask', (_e, id) => {
+  if (id !== 'screen' || !isMac) return;
+  if (canSeeScreen()) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+  else askScreenAccess('The whole screen show and matching colours');
+});
+
 // one small screenshot shared by the adaptive colours and the whole-screen mode
 let grabbed = { at: 0, id: 0, p: null };
 function grabScreen(d) {
@@ -1259,110 +1362,219 @@ function grabScreen(d) {
 }
 
 // ---------- whole-screen lyrics (experimental) ----------
+// The page runs the show (src/lib/stage.js). This part is its eyes: a coarse map of the screen (where
+// there's detail, what moves, colours), the open windows and the pointer. All of it stays in memory.
 let roamTimer = null;
-let roamer = null;
+let roamOn = false;
 let roamDisplayId = null;
-let roamMovedAt = 0;
-let roamBad = 0;
-let roamLooked = 0;
-let roamBusy = false;
 let roamQuiet = 0;
-let roamGlide = false; // the first placement is instant, later ones glide
-const roaming = () => !!(settings.lyrics.roam && settings.lyrics.locked && lyricsWin && !lyricsWin.isDestroyed() && roamer);
-const roamDisplay = () => screen.getAllDisplays().find((d) => d.id === roamDisplayId) || screen.getDisplayMatching(settings.lyrics.bounds || lyricsWin.getBounds());
-/** Turn roaming on / off to match the settings (it rests while you edit the lyrics). */
+let roamAway = 0;
+let sceneAt = 0;
+let sceneBusy = false;
+let scenePrev = null;
+let spaceSent = '';
+let spaceAt = 0;
+let mouseTimer = null;
+let mouseAt = '';
+let mouseDown = false;
+let grabWant = false; // the pointer is on a word
+let grabbing = false; // ...and the show has the mouse, so the word can be dragged
+let winsAt = 0;
+let winsLast = [];
+const buttonDown = () => (isMac ? macwin.buttonDown() : winwin.buttonDown());
+/** Open windows in screen points, front to back. */
+function openWindows() {
+  if (isMac) return macwin.listWindows(process.pid);
+  if (Date.now() - winsAt < 200) return winsLast;
+  winsAt = Date.now();
+  try {
+    winsLast = winwin.list(process.pid).map((w) => ({ id: w.id, app: w.app, ...screen.screenToDipRect(null, w) }));
+  } catch {
+    winsLast = [];
+  }
+  return winsLast;
+}
+function setGrab(on) {
+  if (on === grabbing || !lyricsWin || lyricsWin.isDestroyed()) return;
+  grabbing = on;
+  lyricsWin.setIgnoreMouseEvents(!on);
+}
+let ownRects = []; // where our own words are, so their colours aren't mistaken for the app's
+ipcMain.on('stage:own', (e, l) => {
+  if (lyricsWin && !lyricsWin.isDestroyed() && e.sender === lyricsWin.webContents && Array.isArray(l)) ownRects = l.slice(0, 80);
+});
+/** The strongest colours of the window in front (what gives the app its look), most present first. */
+function screenPalette(bmp, w, h, k, S) {
+  const front = openWindows()[0];
+  const box = front ? [front.x - S.x, front.y - S.y, front.x - S.x + front.width, front.y - S.y + front.height] : [0, 0, S.width, S.height];
+  const x0 = Math.max(4, Math.round(box[0] * k)), y0 = Math.max(4, Math.round(box[1] * k));
+  const x1 = Math.min(w - 4, Math.round(box[2] * k)), y1 = Math.min(h - 4, Math.round(box[3] * k));
+  if (x1 - x0 < 20 || y1 - y0 < 20) return null;
+  const skip = new Uint8Array(w * h);
+  for (const r of ownRects) for (let y = Math.max(0, Math.floor((r[1] - 24) * k)); y < Math.min(h, (r[1] + r[3] + 24) * k); y++) skip.fill(1, y * w + Math.max(0, Math.floor((r[0] - 24) * k)), y * w + Math.min(w, Math.ceil((r[0] + r[2] + 24) * k)));
+  const bins = Array.from({ length: 24 }, () => [0, 0, 0, 0]);
+  let n = 0, lum = 0, col = 0;
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = y * w + x;
+      if (skip[i]) continue;
+      const b = bmp[i * 4], g = bmp[i * 4 + 1], r = bmp[i * 4 + 2];
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn;
+      n++;
+      lum += r * 0.2126 + g * 0.7152 + b * 0.0722;
+      col += c;
+      if (c < 34) continue;
+      const hue = mx === r ? ((g - b) / c + 6) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
+      const q = bins[Math.floor(hue * 4) % 24];
+      q[0] += r * c; q[1] += g * c; q[2] += b * c; q[3] += c;
+    }
+  if (n < 400) return null;
+  const colours = bins.filter((q) => q[3] > n * 0.12).sort((a, b) => b[3] - a[3]).slice(0, 5).map((q) => [q[0] / q[3], q[1] / q[3], q[2] / q[3], q[3] / n]);
+  return { app: front?.app || '', light: lum / n / 255, colour: Math.min(1, col / n / 90), colours, box: [x0 / w, y0 / h, x1 / w, y1 / h] };
+}
+ipcMain.on('stage:grab', (e, on) => {
+  if (!lyricsWin || lyricsWin.isDestroyed() || e.sender !== lyricsWin.webContents) return;
+  grabWant = on;
+  if (roaming()) mouseTick();
+});
+/** Follows the pointer for the show, and notices clicks (they still go to whatever you clicked). */
+function mouseTick() {
+  if (!roaming()) return;
+  const down = buttonDown();
+  // never take over halfway through a drag or selection in another app, nor let go of a word being dragged
+  if (!down) setGrab(grabWant);
+  const c = screen.getCursorScreenPoint();
+  const at = c.x + ',' + c.y;
+  const clicked = down && !mouseDown && !grabbing;
+  mouseDown = down;
+  if (at === mouseAt && !clicked) return;
+  mouseAt = at;
+  const D = lyricsWin.getBounds();
+  const p = { x: c.x - D.x, y: c.y - D.y };
+  lyricsWin.webContents.send('lyrics:space', clicked ? { cursor: p, click: p } : { cursor: p });
+}
+const roaming = () => !!(roamOn && settings.lyrics.roam && settings.lyrics.locked && lyricsWin && !lyricsWin.isDestroyed());
+const roamDisplay = () => screen.getAllDisplays().find((d) => d.id === roamDisplayId) || screen.getPrimaryDisplay();
+/** Start / stop the show to match the settings (it rests while you edit the lyrics). */
 function setRoam() {
   if (!lyricsWin || lyricsWin.isDestroyed()) return;
   const want = !!(settings.lyrics.roam && settings.lyrics.locked);
-  if (want === !!roamer) return;
+  if (want === roamOn) return;
   const home = lyrBox();
   roamQuiet = Date.now() + 1500;
   clearInterval(roamTimer);
+  scenePrev = null;
+  spaceSent = '';
   if (want) {
     if (!settings.lyrics.bounds) settings.lyrics.bounds = home;
     roamDisplayId = screen.getDisplayMatching(home).id;
-    roamer = createRoamer();
-    roamGlide = false;
-    roamBad = 0;
-    roamMovedAt = Date.now();
-    syncLyrPad(home);
-    applyLyricsGlass();
-    roamTimer = setInterval(roamTick, 250);
+    roamOn = true;
+    sceneAt = 0;
+    roamTimer = setInterval(roamTick, 70);
+    if (!isMac) winwin.load(path.join(app.getPath('userData'), 'winwin-guard.json'));
+    clearInterval(mouseTimer);
+    mouseTimer = setInterval(mouseTick, 30);
+    if (!isMac) lyricsWin.setFocusable(false); // picking up a word must not take the keyboard from your game or app
   } else {
-    roamer = null;
-    syncLyrPad(settings.lyrics.bounds || home);
-    applyLyricsGlass();
+    roamOn = false;
+    clearInterval(mouseTimer);
+    grabWant = grabbing = false;
+    if (!isMac) lyricsWin.setFocusable(true);
+    lyricsWin.setIgnoreMouseEvents(!!settings.lyrics.locked);
   }
+  syncLyrPad(want ? home : settings.lyrics.bounds || home);
+  applyLyricsGlass();
 }
-async function roamTick() {
-  if (!roaming() || roamBusy) return;
+function roamTick() {
+  if (!roaming()) return;
   const cursor = screen.getCursorScreenPoint();
   const d = roamDisplay();
-  const D = d.bounds;
-  const wa = d.workArea;
-  const rel = (b) => ({ x: (b.x - D.x) / D.width, y: (b.y - D.y) / D.height, w: b.width / D.width, h: b.height / D.height });
-  const box = lyrBox();
-  // working on another screen? go there
   const there = screen.getDisplayNearestPoint(cursor);
-  if (there.id !== d.id) {
-    if (++roamBad > 10) {
-      roamBad = 0;
-      const w = Math.min(box.width, there.workArea.width - 40);
-      roamDisplayId = there.id;
-      roamGlide = false;
-      roamer = createRoamer();
-      roamMovedAt = 0;
-      lyricsWin.webContents.send('lyrics:prefs', { away: true });
-      setTimeout(() => {
-        if (!roaming()) return;
-        syncLyrPad({ x: there.workArea.x + Math.round((there.workArea.width - w) / 2), y: there.workArea.y + there.workArea.height - box.height - 40, width: w, height: box.height });
-        setTimeout(() => lyricsWin && !lyricsWin.isDestroyed() && lyricsWin.webContents.send('lyrics:prefs', { away: false }), 260);
-      }, 280);
-    }
-    return;
+  // working on another screen for a while? the show moves there
+  roamAway = there.id !== d.id ? roamAway + 1 : 0;
+  if (roamAway > 40) {
+    roamAway = 0;
+    roamDisplayId = there.id;
+    scenePrev = null;
+    sceneAt = 0;
+    const w = Math.min(lyrBox().width, there.bounds.width - 40);
+    return syncLyrPad({ x: there.bounds.x + 20, y: there.bounds.y + 40, width: w, height: 170 });
   }
-  const now = Date.now();
-  if (now - roamLooked > 1500) {
-    roamLooked = now;
-    roamBusy = true;
-    try {
-      const img = await grabScreen(d);
-      if (!roaming()) return;
-      const { width: w, height: h } = img.getSize();
-      const bmp = img.toBitmap();
-      const grey = new Uint8Array(w * h);
-      for (let i = 0; i < grey.length; i++) grey[i] = (bmp[i * 4] * 29 + bmp[i * 4 + 1] * 150 + bmp[i * 4 + 2] * 77) >> 8;
-      const own = rel({ x: box.x - 70, y: box.y - 44, width: box.width + 140, height: box.height + 88 });
-      roamer.look(grey, w, h, [own]);
-    } catch {
-      // no Screen Recording permission: still keep out of the pointer's way
-    } finally {
-      roamBusy = false;
-    }
+  const D = { ...lyricsWin.getBounds() }; // where the stage really is
+  const rel = (b) => ({ x: b.x - D.x, y: b.y - D.y, w: b.width, h: b.height });
+  const ours = [miniWin, badgeWin, pop.kind ? popWin : null].filter((w) => w && !w.isDestroyed() && w.isVisible());
+  const space = { avoid: ours.map((w) => rel(w.getBounds())), windows: openWindows().map((w) => ({ id: w.id, app: w.app, ...rel(w) })).filter((w) => w.x < D.width && w.y < D.height && w.x + w.w > 0 && w.y + w.h > 0) };
+  const key = JSON.stringify(space);
+  // (repeated now and then, in case the page wasn't ready for the first one)
+  if (key !== spaceSent || Date.now() - spaceAt > 2500) {
+    spaceSent = key;
+    spaceAt = Date.now();
+    lyricsWin.webContents.send('lyrics:space', space);
   }
-  if (!roaming()) return;
-  const busy = [miniWin, pop.kind ? popWin : null].filter((w) => w && !w.isDestroyed() && w.isVisible()).map((w) => rel(w.getBounds()));
-  const me = rel(box);
-  const c = { x: (cursor.x - D.x) / D.width, y: (cursor.y - D.y) / D.height };
-  const spot = roamer.pick({ w: me.w, h: me.h, cur: me, cursor: c, busy, margin: { x: 0.012, t: (wa.y - D.y) / D.height + 0.015, b: (D.y + D.height - wa.y - wa.height) / D.height + 0.02 } });
-  // move only for a good reason: right away if you point at the lyrics, otherwise once it's clearly
-  // better somewhere else for a while, and never restlessly
-  const pointed = c.x > me.x - 0.01 && c.x < me.x + me.w + 0.01 && c.y > me.y - 0.02 && c.y < me.y + me.h + 0.02;
-  const better = spot.now - spot.cost;
-  roamBad = better > 0.3 ? roamBad + 1 : 0;
-  const since = now - roamMovedAt;
-  if ((pointed && better > 0.3 && since > 1300) || (roamBad > 8 && since > 6000)) {
-    roamBad = 0;
-    roamMovedAt = now;
-    const b = { x: Math.round(D.x + spot.x * D.width), y: Math.round(D.y + spot.y * D.height), width: box.width, height: box.height };
-    roamGlide = true;
-    lyrPad = lyrPadFor(b); // the window stays put; the page glides the box there
-    lyricsWin.webContents.send('lyrics:prefs', { box: lyrBoxInfo(b, lyrPad) });
-    setTimeout(() => settings.lyrics.adapt === 'match' && sampleBehindLyrics(), 900);
+  if (lastPlayerState?.playing && !sceneBusy && Date.now() - sceneAt > 1100) lookAtScreen(d);
+}
+async function lookAtScreen(d) {
+  sceneBusy = true;
+  sceneAt = Date.now();
+  try {
+    const img = await grabScreen(d);
+    if (!roaming()) return;
+    const { width: w, height: fullH } = img.getSize();
+    // the part of the screen the stage covers
+    const D = d.bounds;
+    const S = lyricsWin.getBounds();
+    const k = w / D.width;
+    const skip = Math.max(0, Math.min(fullH - 40, Math.round((S.y - D.y) * k)));
+    const h = Math.min(fullH - skip, Math.round(S.height * k));
+    const bmp = img.toBitmap().subarray(skip * w * 4); // BGRA
+    const C = 8;
+    const cols = Math.floor(w / C);
+    const rows = Math.floor(h / C);
+    const grey = new Uint8Array(w * h);
+    for (let i = 0; i < grey.length; i++) grey[i] = (bmp[i * 4] * 29 + bmp[i * 4 + 1] * 150 + bmp[i * 4 + 2] * 77) >> 8;
+    const dd = new Uint8Array(cols * rows);
+    const mm = new Uint8Array(cols * rows);
+    const rgb = new Uint8Array(cols * rows * 3);
+    const prev = scenePrev && scenePrev.length === grey.length ? scenePrev : null;
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < cols; x++) {
+        let e = 0;
+        let mv = 0;
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        for (let py = y * C; py < (y + 1) * C; py++)
+          for (let px = x * C; px < (x + 1) * C; px++) {
+            const q = py * w + px;
+            if (px + 1 < w) e += Math.abs(grey[q] - grey[q + 1]);
+            if (py + 1 < h) e += Math.abs(grey[q] - grey[q + w]);
+            if (prev) mv += Math.abs(grey[q] - prev[q]);
+            b += bmp[q * 4];
+            g += bmp[q * 4 + 1];
+            r += bmp[q * 4 + 2];
+          }
+        const i = y * cols + x;
+        const n = C * C;
+        dd[i] = Math.min(255, (e / n / 26) * 255);
+        mm[i] = Math.min(255, (mv / n / 12) * 255);
+        rgb[i * 3] = r / n;
+        rgb[i * 3 + 1] = g / n;
+        rgb[i * 3 + 2] = b / n;
+      }
+    scenePrev = grey;
+    // an all-black picture means macOS hasn't given permission: say nothing rather than guess
+    if (!process.env.TM_BLACK_OK && !grey.some((v) => v > 4) && !(isMac && systemPreferences.getMediaAccessStatus('screen') === 'granted')) return;
+    const wa = d.workArea;
+    lyricsWin.webContents.send('lyrics:scene', { cols, rows, d: dd, m: mm, rgb, look: screenPalette(bmp, w, h, k, S), inset: { l: Math.max(0, wa.x - S.x), t: Math.max(0, wa.y - S.y), r: Math.max(0, S.x + S.width - wa.x - wa.width), b: Math.max(0, S.y + S.height - wa.y - wa.height) } });
+  } catch (e) {
+    if (process.env.TM_DEBUG) console.log('scene:', e);
+  } finally {
+    sceneBusy = false;
   }
 }
 
 async function sampleBehindLyrics() {
+  if (roaming()) return; // the show works out its own colours, spot by spot
   if (adaptBusy || !lyricsWin || lyricsWin.isDestroyed() || !lyricsWin.isVisible()) return;
   if (isMac && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('screen') === 'denied') {
     sendAdapt({ status: 'needs-permission' });
@@ -1411,7 +1623,7 @@ async function sampleBehindLyrics() {
   }
 }
 ipcMain.on('lyrics:openScreenPrefs', () => {
-  if (isMac) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+  askScreenAccess('This lyrics feature');
 });
 
 function setLyricsPref(p) {
@@ -1433,6 +1645,9 @@ function setLyricsPref(p) {
   if (['shadow', 'faded', 'box', 'glass', 'bar', 'outline', 'none'].includes(p.bgStyle)) clean.bgStyle = p.bgStyle;
   if (['off', 'match'].includes(p.adapt)) clean.adapt = p.adapt;
   if (typeof p.roam === 'boolean') clean.roam = p.roam;
+  if (['anywhere', 'empty'].includes(p.where)) clean.where = p.where;
+  if (['screen', 'song', 'mine'].includes(p.palette)) clean.palette = p.palette;
+  if (typeof p.style === 'string' && /^[a-z]{2,12}$/.test(p.style)) clean.style = p.style;
   if (['normal', 'upper', 'lower'].includes(p.textCase)) clean.textCase = p.textCase;
   if (p.tracking != null) clean.tracking = num(p.tracking, -4, 12);
   if (p.radius != null) clean.radius = num(p.radius, 0, 40);
@@ -1450,6 +1665,8 @@ function setLyricsPref(p) {
   settings.lyrics = { ...L, ...clean };
   saveSettings();
   if ('roam' in clean || 'locked' in clean) setRoam();
+  if (clean.roam && !L.roam) askScreenAccess('The whole screen show');
+  else if (clean.adapt === 'match' && L.adapt !== 'match') askScreenAccess('Matching what’s behind the lyrics');
   if (glassChange) syncLyrPad();
   if (glassChange || ('radius' in clean && settings.lyrics.bgStyle === 'glass')) applyLyricsGlass();
   if (adaptChange) syncAdaptive();

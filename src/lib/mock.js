@@ -313,10 +313,22 @@ export const mockBridge = {
   async login() {},
   async logout() {},
   async reloadPlayer() {},
+  onLyricsScene(f) {
+    window.__mockScene = f;
+    return () => {};
+  },
+  onLyricsSpace(f) {
+    window.__mockSpace = f;
+    return () => {};
+  },
   onLyricsAdapt(f) {
     window.__mockAdapt = f;
     return () => {};
   },
+  stageOwn() {},
+  stageGrab: (on) => (window.__mockGrab = on),
+  perms: async () => [{ id: 'screen', on: !!window.__mockPerm }],
+  askPerm: async () => {},
   openScreenPrefs() {},
   sendMiniList() {},
   onMiniPop(f) {

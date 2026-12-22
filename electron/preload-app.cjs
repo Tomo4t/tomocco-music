@@ -57,7 +57,13 @@ contextBridge.exposeInMainWorld('tm', {
   lyricsBadgeClick: () => ipcRenderer.send('lbadge:click'),
   lyricsEditSize: (w, h) => ipcRenderer.send('lyrics:editsize', w, h),
   onLyricsAdapt: on('lyrics:adapt'),
+  onLyricsScene: on('lyrics:scene'),
+  onLyricsSpace: on('lyrics:space'),
   sleepDone: () => ipcRenderer.send('sleep:done'),
+  stageOwn: (l) => ipcRenderer.send('stage:own', l),
+  stageGrab: (on) => ipcRenderer.send('stage:grab', !!on),
+  perms: () => ipcRenderer.invoke('perm:list'),
+  askPerm: (id) => ipcRenderer.invoke('perm:ask', id),
   openScreenPrefs: () => ipcRenderer.send('lyrics:openScreenPrefs'),
   // updates
   checkUpdate: () => ipcRenderer.invoke('update:check'),

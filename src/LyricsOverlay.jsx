@@ -8,6 +8,11 @@ import { useSlidePill } from './lib/slide.js';
 import { ColorPicker } from './components/ColorPicker.jsx';
 import { useAudioReactive, useFakeGroove, onFeatures } from './lib/audiofx.js';
 import { useRetimed, useLearnedWords, readWords } from './lib/autocal.js';
+import { StageView } from './components/StageView.jsx';
+import { coverHues } from './lib/color.js';
+import { sizedThumb } from './lib/parse.js';
+import { LOOKS } from './lib/looks.js';
+import { usePerms } from './lib/perms.js';
 import { SungLine } from './components/SungLine.jsx';
 import { useAutoSync, plainToLines } from './lib/autosync.js';
 import { getLyrics } from './lib/lyrics.js';
@@ -208,6 +213,13 @@ export default function LyricsOverlay() {
 
   let shown = [];
   const title = s?.track?.title;
+  const thumb = s?.track?.thumb;
+  const [hues, setHues] = useState([]);
+  useEffect(() => {
+    let live = true;
+    coverHues(thumb ? sizedThumb(thumb, 120) : null).then((h) => live && setHues(h));
+    return () => (live = false);
+  }, [thumb]);
   const artist = (s?.track?.artists || []).map((a) => a.name).join(', ');
   if (tl.length) {
     const nowSlot =
@@ -356,7 +368,7 @@ export default function LyricsOverlay() {
   const ad = prefs.adapt === 'match' && adapt?.status === 'ok' ? adapt : null;
   if (ad) {
     const cover = { shadow: (a) => a * 1.4, faded: (a) => a * 1.3, glass: (a) => 0.45 + a * 0.45 }[bgStyle] || ((a) => a);
-    const r = readable({ behind: ad.rgb, busy: ad.busy, dark: adaptDark, text: rgbOf(color), sung: rgbOf(hl), alpha: bga, cover });
+    const r = readable({ behind: ad.rgb, busy: ad.busy, dark: adaptDark, text: rgbOf(color), sung: rgbOf(hl), accent: hex(accentHex), alpha: bga, cover });
     bgc = css(r.shade);
     lcEff = css(r.lc);
     hlEff = css(r.hl);
@@ -386,9 +398,47 @@ export default function LyricsOverlay() {
     prefs.pulse === false ? 'no-pulse' : '',
     ad && !adaptDark ? 'on-light' : '',
     box ? 'bleed' : '',
-    box?.roam === true ? 'roam' : '',
-    prefs.away ? 'away' : '',
+
   ].join(' ');
+
+  if (box?.roam && prefs.locked) {
+    const caps = prefs.textCase;
+    return (
+      <StageView
+        key="stage"
+        rootRef={rootRef}
+        entry={entry}
+        epoch={epoch}
+        nowFn={now}
+        running={running}
+        title={title}
+        artist={artist}
+        look={{
+          size: prefs.fontSize ?? 34,
+          weight: prefs.weight ?? 800,
+          font: FONTS[prefs.font] || FONTS.system,
+          track: (prefs.tracking ?? -1) * 0.01,
+          palette: prefs.palette || 'screen',
+          style: prefs.style || 'auto',
+          hues,
+          accent: accentHex,
+          color: /^#/.test(color) ? color : accentHex,
+          hl: /^#/.test(hl) ? hl : accentHex,
+          upper: caps === 'upper',
+          lower: caps === 'lower',
+          opacity: prefs.textOpacity ?? 1,
+          where: prefs.where || 'anywhere',
+          calm: motion !== 'smooth',
+          power: fxk,
+          glow: prefs.glow !== false,
+          sparks: prefs.sparks !== false && prefs.glow !== false && motion !== 'off',
+          echo: prefs.echo !== false && motion !== 'off',
+          rings: prefs.rings !== false && motion !== 'off',
+          pulse: prefs.pulse !== false && motion !== 'off',
+        }}
+      />
+    );
+  }
 
   return (
     <div
@@ -455,6 +505,21 @@ const SWATCHES = [
   ['mint', '#8BE3B5'],
   ['lilac', '#B9A6F5'],
 ];
+/** Whether macOS lets the app see the screen, and the way to change it. */
+function ScreenAccess() {
+  const on = usePerms()?.find((x) => x.id === 'screen')?.on;
+  if (on == null) return null;
+  return (
+    <span className={'lyo-note' + (on ? ' ok' : '')}>
+      {on ? 'Screen access is on' : 'Can’t see your screen yet'}{' '}
+      {!on && (
+        <button className="ghost" onClick={() => bridge.askPerm('screen')}>
+          Allow…
+        </button>
+      )}
+    </span>
+  );
+}
 const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', adapt: 'off', textCase: 'normal', tracking: -1, radius: 18, lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, sparks: true, echo: true, pulse: true, rings: true, fx: 'normal', motion: 'smooth' };
 
 // Sends at most once per frame; the last value always lands.
@@ -762,10 +827,34 @@ export function EditBar({ prefs, onLocal }) {
               <Seg value={p.align} onPick={(k) => set({ align: k })} label="Align" options={[['left', 'Left'], ['center', 'Center'], ['right', 'Right']]} />
             </Field>
             <Range label="Spacing" value={p.lineGap} min={0} max={24} onChange={(v) => set({ lineGap: v })} fmt={(v) => v + 'px'} />
-            <Toggle on={!!p.roam} onClick={() => set({ roam: !p.roam })} title="The lyrics use the whole screen and glide to a calm spot, away from your pointer and what you're working on. Starts when you press Done.">
-              Whole screen (experimental)
+            <Toggle on={!!p.roam} onClick={() => set({ roam: !p.roam })} title="The whole screen becomes the stage: words pop up anywhere there's room, land on your windows and slide out from behind them. Drag any word to move it; clicks anywhere else go to your apps.">
+              Whole screen show (experimental)
             </Toggle>
-            {p.roam && <span className="lyo-note">Starts when you press Done. Finding calm spots needs Screen Recording access; without it, it only avoids your pointer.</span>}
+            {p.roam && (
+              <Field label="Words go">
+                <Seg value={p.where || 'anywhere'} onPick={(k) => set({ where: k })} label="Where words may go" options={[['anywhere', 'Anywhere calm'], ['empty', 'Only empty space']]} />
+              </Field>
+            )}
+            {p.roam && (
+              <Field label="Colours">
+                <Seg value={p.palette || 'screen'} onPick={(k) => set({ palette: k })} label="Word colours" options={[['screen', 'From the app I’m in'], ['song', 'From the song'], ['mine', 'My colours']]} />
+              </Field>
+            )}
+            {p.roam && (
+              <Field label="Style">
+                <select className="lyo-select" value={p.style || 'auto'} onChange={(e) => set({ style: e.target.value })} title="Typeface, decoration and motion of the words">
+                  <option value="auto">Match the app I’m in</option>
+                  {Object.entries(LOOKS).map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l.name}
+                    </option>
+                  ))}
+                  <option value="mine">My own text settings</option>
+                </select>
+              </Field>
+            )}
+            {p.roam && <ScreenAccess />}
+            {p.roam && <span className="lyo-note">Press Done to start the show.</span>}
             <button className="ghost" onClick={() => set({ reset: true })} title="Move it back to the bottom of the screen">
               Default spot
             </button>
@@ -783,7 +872,7 @@ export function EditBar({ prefs, onLocal }) {
             <Toggle on={p.sparks !== false} onClick={() => set({ sparks: !(p.sparks !== false) })} title="Little sparks fly off words as they're sung">
               Sparks
             </Toggle>
-            <Toggle on={p.echo !== false} onClick={() => set({ echo: !(p.echo !== false) })} title="Held notes leave a glowing echo trail">
+            <Toggle on={p.echo !== false} onClick={() => set({ echo: !(p.echo !== false) })} title="Held notes leave a glowing echo trail. In the whole screen show, ghost letters float around and react to your clicks">
               Echo
             </Toggle>
             <Toggle on={p.pulse !== false} onClick={() => set({ pulse: !(p.pulse !== false) })} title="The line breathes with the beat">

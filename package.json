@@ -1,7 +1,7 @@
 {
   "name": "tomocco-music",
   "productName": "Tomocco Music",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "A Spotify-style desktop player for your YouTube Music account (Windows + macOS).",
   "author": "AMR (Tomo)",
   "license": "MIT",
@@ -48,7 +48,8 @@
       "node_modules/koffi/index.cjs",
       "node_modules/koffi/package.json",
       "node_modules/koffi/src/**",
-      "node_modules/koffi/build/koffi/darwin_*/**"
+      "node_modules/koffi/build/koffi/darwin_*/**",
+      "node_modules/koffi/build/koffi/win32_*/**"
     ],
     "mac": {
       "category": "public.app-category.music",

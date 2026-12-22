@@ -19,12 +19,12 @@ fs.cpSync('electron', path.join(stage, 'electron'), { recursive: true });
 fs.copyFileSync('package.json', path.join(stage, 'package.json'));
 fs.mkdirSync(path.join(stage, 'build'), { recursive: true });
 fs.copyFileSync('build/icon.png', path.join(stage, 'build', 'icon.png'));
-// koffi (macOS window flags): JS + the macOS binaries only
+// koffi (native window helpers): JS + the macOS and Windows binaries
 execSync('node scripts/prep-koffi.mjs', { stdio: 'inherit' });
 const kdst = path.join(stage, 'node_modules', 'koffi');
 fs.mkdirSync(kdst, { recursive: true });
 for (const f of ['index.cjs', 'package.json']) fs.copyFileSync(path.join('node_modules/koffi', f), path.join(kdst, f));
-for (const d of ['src', 'lib', 'build/koffi/darwin_arm64', 'build/koffi/darwin_x64']) if (fs.existsSync(path.join('node_modules/koffi', d))) fs.cpSync(path.join('node_modules/koffi', d), path.join(kdst, d), { recursive: true });
+for (const d of ['src', 'lib', 'build/koffi/darwin_arm64', 'build/koffi/darwin_x64', 'build/koffi/win32_x64']) if (fs.existsSync(path.join('node_modules/koffi', d))) fs.cpSync(path.join('node_modules/koffi', d), path.join(kdst, d), { recursive: true });
 fs.mkdirSync(path.join(stage, 'vendor-koffi'), { recursive: true });
 fs.mkdirSync('release', { recursive: true });
 const out = path.resolve(`release/tomocco-update-${v}.asar`);

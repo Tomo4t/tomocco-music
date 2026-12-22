@@ -16,6 +16,7 @@ import { loadLocal } from './lib/local.js';
 import { library, refreshLibrary, refreshOthers, resetForNewMain } from './lib/library.js';
 
 initPlayer();
+if (isMock) window.__dev = { go, ui, player, openModal, P }; // only in a plain browser: lets the layout check (scripts/uicheck.js) walk through the app
 
 function Router() {
   const r = useStore(nav, (s) => s.stack[s.index]);
