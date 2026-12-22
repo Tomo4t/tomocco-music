@@ -325,6 +325,7 @@ export const mockBridge = {
     window.__mockAdapt = f;
     return () => {};
   },
+  stageOwn() {},
   stageGrab: (on) => (window.__mockGrab = on),
   perms: async () => [{ id: 'screen', on: !!window.__mockPerm }],
   askPerm: async () => {},

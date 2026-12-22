@@ -373,7 +373,8 @@ function listWindows(ownPid) {
         get: cf.func('uint64 CFDictionaryGetValue(uint64 d, uint64 k)'),
         num: cf.func('CFNumberGetValue', 'bool', ['uint64', 'int64', 'void *']),
         release: cf.func('void CFRelease(uint64 r)'),
-        K: Object.fromEntries(['Bounds', 'Layer', 'OwnerPID', 'Number', 'Alpha'].map((k) => [k, str(0, 'kCGWindow' + k, 0x08000100)])),
+        text: cf.func('CFStringGetCString', 'bool', ['uint64', 'void *', 'int64', 'uint32']),
+        K: Object.fromEntries(['Bounds', 'Layer', 'OwnerPID', 'OwnerName', 'Number', 'Alpha'].map((k) => [k, str(0, 'kCGWindow' + k, 0x08000100)])),
       };
     }
     const out = [];
@@ -391,7 +392,14 @@ function listWindows(ownPid) {
         const b = wl.get(d, wl.K.Bounds);
         if (!b || !wl.rect(b, buf)) continue;
         const r = { id: num(d, 'Number'), x: Math.round(buf.readDoubleLE(0)), y: Math.round(buf.readDoubleLE(8)), width: Math.round(buf.readDoubleLE(16)), height: Math.round(buf.readDoubleLE(24)) };
-        if (r.width > 120 && r.height > 80) out.push(r);
+        if (!(r.width > 120 && r.height > 80)) continue;
+        if (!out.length) {
+          // the app in front: its name decides the style of the lyrics (names of apps only, never of documents)
+          const n = wl.get(d, wl.K.OwnerName);
+          const tb = Buffer.alloc(256);
+          if (n && wl.text(n, tb, 256, 0x08000100)) r.app = tb.toString('utf8', 0, Math.max(0, tb.indexOf(0)));
+        }
+        out.push(r);
       }
       wl.release(arr);
     }

@@ -1026,6 +1026,7 @@ function createLyricsWindow() {
   if (lyricsWin && !lyricsWin.isDestroyed()) return lyricsWin.showInactive();
   const b = lyricsBoundsHere();
   settings.lyrics.locked = true;
+  winGlass = false;
   lyrPad = { l: 0, t: 0, r: 0, b: 0 };
   lyricsWin = new BrowserWindow({
     ...b,
@@ -1220,6 +1221,17 @@ function toggleLyrics(force) {
   sendLyricsPrefs();
 }
 
+let winGlass = false;
+function renewLyricsWindow() {
+  const locked = settings.lyrics.locked;
+  lyricsWin.once('closed', () =>
+    setTimeout(() => {
+      createLyricsWindow();
+      if (!locked) setTimeout(() => setLyricsPref({ locked: false }), 900);
+    }, 60),
+  );
+  lyricsWin.close();
+}
 // Frosted glass behind the lyrics: the OS blurs whatever is behind the window.
 function applyLyricsGlass() {
   if (!lyricsWin || lyricsWin.isDestroyed()) return;
@@ -1229,7 +1241,12 @@ function applyLyricsGlass() {
       lyricsWin.setVibrancy(on ? 'hud' : null);
       macwin.roundWindow(lyricsWin, on ? settings.lyrics.radius ?? 18 : 0);
     }
-    else if (process.platform === 'win32' && lyricsWin.setBackgroundMaterial) lyricsWin.setBackgroundMaterial(on ? 'acrylic' : 'none');
+    else if (process.platform === 'win32' && lyricsWin.setBackgroundMaterial && on !== winGlass) {
+      // switching glass off leaves the window solid instead of see-through: start with a fresh one
+      if (on) lyricsWin.setBackgroundMaterial('acrylic');
+      else renewLyricsWindow();
+      winGlass = on;
+    }
   } catch {}
 }
 
@@ -1336,7 +1353,7 @@ function openWindows() {
   if (Date.now() - winsAt < 200) return winsLast;
   winsAt = Date.now();
   try {
-    winsLast = winwin.list(process.pid).map((w) => ({ id: w.id, ...screen.screenToDipRect(null, w) }));
+    winsLast = winwin.list(process.pid).map((w) => ({ id: w.id, app: w.app, ...screen.screenToDipRect(null, w) }));
   } catch {
     winsLast = [];
   }
@@ -1346,6 +1363,39 @@ function setGrab(on) {
   if (on === grabbing || !lyricsWin || lyricsWin.isDestroyed()) return;
   grabbing = on;
   lyricsWin.setIgnoreMouseEvents(!on);
+}
+let ownRects = []; // where our own words are, so their colours aren't mistaken for the app's
+ipcMain.on('stage:own', (e, l) => {
+  if (lyricsWin && !lyricsWin.isDestroyed() && e.sender === lyricsWin.webContents && Array.isArray(l)) ownRects = l.slice(0, 80);
+});
+/** The strongest colours of the window in front (what gives the app its look), most present first. */
+function screenPalette(bmp, w, h, k, S) {
+  const front = openWindows()[0];
+  const box = front ? [front.x - S.x, front.y - S.y, front.x - S.x + front.width, front.y - S.y + front.height] : [0, 0, S.width, S.height];
+  const x0 = Math.max(4, Math.round(box[0] * k)), y0 = Math.max(4, Math.round(box[1] * k));
+  const x1 = Math.min(w - 4, Math.round(box[2] * k)), y1 = Math.min(h - 4, Math.round(box[3] * k));
+  if (x1 - x0 < 20 || y1 - y0 < 20) return null;
+  const skip = new Uint8Array(w * h);
+  for (const r of ownRects) for (let y = Math.max(0, Math.floor((r[1] - 24) * k)); y < Math.min(h, (r[1] + r[3] + 24) * k); y++) skip.fill(1, y * w + Math.max(0, Math.floor((r[0] - 24) * k)), y * w + Math.min(w, Math.ceil((r[0] + r[2] + 24) * k)));
+  const bins = Array.from({ length: 24 }, () => [0, 0, 0, 0]);
+  let n = 0, lum = 0, col = 0;
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = y * w + x;
+      if (skip[i]) continue;
+      const b = bmp[i * 4], g = bmp[i * 4 + 1], r = bmp[i * 4 + 2];
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn;
+      n++;
+      lum += r * 0.2126 + g * 0.7152 + b * 0.0722;
+      col += c;
+      if (c < 34) continue;
+      const hue = mx === r ? ((g - b) / c + 6) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
+      const q = bins[Math.floor(hue * 4) % 24];
+      q[0] += r * c; q[1] += g * c; q[2] += b * c; q[3] += c;
+    }
+  if (n < 400) return null;
+  const colours = bins.filter((q) => q[3] > n * 0.12).sort((a, b) => b[3] - a[3]).slice(0, 5).map((q) => [q[0] / q[3], q[1] / q[3], q[2] / q[3], q[3] / n]);
+  return { app: front?.app || '', light: lum / n / 255, colour: Math.min(1, col / n / 90), colours, box: [x0 / w, y0 / h, x1 / w, y1 / h] };
 }
 ipcMain.on('stage:grab', (e, on) => {
   if (!lyricsWin || lyricsWin.isDestroyed() || e.sender !== lyricsWin.webContents) return;
@@ -1418,7 +1468,7 @@ function roamTick() {
   const D = { ...lyricsWin.getBounds() }; // where the stage really is
   const rel = (b) => ({ x: b.x - D.x, y: b.y - D.y, w: b.width, h: b.height });
   const ours = [miniWin, badgeWin, pop.kind ? popWin : null].filter((w) => w && !w.isDestroyed() && w.isVisible());
-  const space = { avoid: ours.map((w) => rel(w.getBounds())), windows: openWindows().map((w) => ({ id: w.id, ...rel(w) })).filter((w) => w.x < D.width && w.y < D.height && w.x + w.w > 0 && w.y + w.h > 0) };
+  const space = { avoid: ours.map((w) => rel(w.getBounds())), windows: openWindows().map((w) => ({ id: w.id, app: w.app, ...rel(w) })).filter((w) => w.x < D.width && w.y < D.height && w.x + w.w > 0 && w.y + w.h > 0) };
   const key = JSON.stringify(space);
   // (repeated now and then, in case the page wasn't ready for the first one)
   if (key !== spaceSent || Date.now() - spaceAt > 2500) {
@@ -1480,7 +1530,7 @@ async function lookAtScreen(d) {
     // an all-black picture means macOS hasn't given permission: say nothing rather than guess
     if (!process.env.TM_BLACK_OK && !grey.some((v) => v > 4) && !(isMac && systemPreferences.getMediaAccessStatus('screen') === 'granted')) return;
     const wa = d.workArea;
-    lyricsWin.webContents.send('lyrics:scene', { cols, rows, d: dd, m: mm, rgb, inset: { l: Math.max(0, wa.x - S.x), t: Math.max(0, wa.y - S.y), r: Math.max(0, S.x + S.width - wa.x - wa.width), b: Math.max(0, S.y + S.height - wa.y - wa.height) } });
+    lyricsWin.webContents.send('lyrics:scene', { cols, rows, d: dd, m: mm, rgb, look: screenPalette(bmp, w, h, k, S), inset: { l: Math.max(0, wa.x - S.x), t: Math.max(0, wa.y - S.y), r: Math.max(0, S.x + S.width - wa.x - wa.width), b: Math.max(0, S.y + S.height - wa.y - wa.height) } });
   } catch (e) {
     if (process.env.TM_DEBUG) console.log('scene:', e);
   } finally {
@@ -1561,7 +1611,8 @@ function setLyricsPref(p) {
   if (['off', 'match'].includes(p.adapt)) clean.adapt = p.adapt;
   if (typeof p.roam === 'boolean') clean.roam = p.roam;
   if (['anywhere', 'empty'].includes(p.where)) clean.where = p.where;
-  if (['song', 'mine'].includes(p.palette)) clean.palette = p.palette;
+  if (['screen', 'song', 'mine'].includes(p.palette)) clean.palette = p.palette;
+  if (typeof p.style === 'string' && /^[a-z]{2,12}$/.test(p.style)) clean.style = p.style;
   if (['normal', 'upper', 'lower'].includes(p.textCase)) clean.textCase = p.textCase;
   if (p.tracking != null) clean.tracking = num(p.tracking, -4, 12);
   if (p.radius != null) clean.radius = num(p.radius, 0, 40);

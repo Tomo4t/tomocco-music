@@ -11,6 +11,7 @@ import { useRetimed, useLearnedWords, readWords } from './lib/autocal.js';
 import { StageView } from './components/StageView.jsx';
 import { coverHues } from './lib/color.js';
 import { sizedThumb } from './lib/parse.js';
+import { LOOKS } from './lib/looks.js';
 import { usePerms } from './lib/perms.js';
 import { SungLine } from './components/SungLine.jsx';
 import { useAutoSync, plainToLines } from './lib/autosync.js';
@@ -417,7 +418,8 @@ export default function LyricsOverlay() {
           weight: prefs.weight ?? 800,
           font: FONTS[prefs.font] || FONTS.system,
           track: (prefs.tracking ?? -1) * 0.01,
-          palette: prefs.palette || 'song',
+          palette: prefs.palette || 'screen',
+          style: prefs.style || 'auto',
           hues,
           accent: accentHex,
           color: /^#/.test(color) ? color : accentHex,
@@ -835,7 +837,20 @@ export function EditBar({ prefs, onLocal }) {
             )}
             {p.roam && (
               <Field label="Colours">
-                <Seg value={p.palette || 'song'} onPick={(k) => set({ palette: k })} label="Word colours" options={[['song', 'From the song'], ['mine', 'My colours']]} />
+                <Seg value={p.palette || 'screen'} onPick={(k) => set({ palette: k })} label="Word colours" options={[['screen', 'From the app I’m in'], ['song', 'From the song'], ['mine', 'My colours']]} />
+              </Field>
+            )}
+            {p.roam && (
+              <Field label="Style">
+                <select className="lyo-select" value={p.style || 'auto'} onChange={(e) => set({ style: e.target.value })} title="Typeface, decoration and motion of the words">
+                  <option value="auto">Match the app I’m in</option>
+                  {Object.entries(LOOKS).map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l.name}
+                    </option>
+                  ))}
+                  <option value="mine">My own text settings</option>
+                </select>
               </Field>
             )}
             {p.roam && <ScreenAccess />}

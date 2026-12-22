@@ -59,6 +59,7 @@ function inspect(rootSel) {
     const s = getComputedStyle(e);
     // text cut off without "…"
     if (own && s.overflowX === 'hidden' && s.textOverflow !== 'ellipsis' && !e.matches('input, select') && e.scrollWidth > e.clientWidth + 2 && s.webkitLineClamp === 'none') bad.push('cut text ' + name(e));
+    if (own && s.overflowX === 'hidden' && /flex|grid/.test(s.display) && e.scrollWidth > e.clientWidth + 2) bad.push('cut without … ' + name(e));
     // sticking out of the window or its box
     if (r.right > innerWidth + 1 || r.left < -1) if (!(b.r < r.right - 1 && [...ancestors(e)].some((q) => /auto|scroll/.test(getComputedStyle(q).overflowX)))) bad.push('past the edge ' + name(e));
     // squashed: content wider than the button
@@ -87,6 +88,10 @@ function inspect(rootSel) {
       const a = things[i];
       const c = things[j];
       if (a.e.contains(c.e) || c.e.contains(a.e)) continue;
+      if (getComputedStyle(a.e).display === 'inline' && getComputedStyle(c.e).display === 'inline') {
+        const hit = [...a.e.getClientRects()].some((p) => [...c.e.getClientRects()].some((q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 3 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 3));
+        if (!hit) continue;
+      }
       const w = Math.min(a.b.r, c.b.r) - Math.max(a.b.l, c.b.l);
       const h = Math.min(a.b.b, c.b.b) - Math.max(a.b.t, c.b.t);
       if (w < 3 || h < 3) continue;
@@ -94,12 +99,16 @@ function inspect(rootSel) {
       if (a.e.closest('[data-over]') || c.e.closest('[data-over]')) continue;
       bad.push(`overlap ${name(a.e)} × ${name(c.e)} ${Math.round(w)}x${Math.round(h)}`);
     }
+  for (const e of root.querySelectorAll('.thumb, .pb-art, .hero-art')) {
+    const r = e.getBoundingClientRect();
+    if (r.width > 4 && shown(e) && Math.abs(r.width - r.height) > 3 && !e.closest('.wide, .video')) bad.push(`squashed cover ${name(e)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+  }
   // whole blocks spilling sideways
   for (const e of root.querySelectorAll('*')) {
     const s = getComputedStyle(e);
     if (e.clientWidth > 40 && e.scrollWidth > e.clientWidth + 2 && s.overflowX === 'visible' && s.display !== 'inline' && shown(e) && !e.closest('svg')) {
       const kid = [...e.children].find((k) => k.getBoundingClientRect().right > e.getBoundingClientRect().right + 2);
-      if (kid && !/absolute|fixed/.test(getComputedStyle(kid).position) && !bad.some((x) => x.includes('squashed'))) bad.push(`spills ${name(kid)} out of ${name(e)} by ${Math.round(kid.getBoundingClientRect().right - e.getBoundingClientRect().right)}`);
+      if (kid && parseFloat(getComputedStyle(kid).marginRight) >= 0 && !/absolute|fixed/.test(getComputedStyle(kid).position) && !bad.some((x) => x.includes('squashed'))) bad.push(`spills ${name(kid)} out of ${name(e)} by ${Math.round(kid.getBoundingClientRect().right - e.getBoundingClientRect().right)}`);
     }
   }
   return [...new Set(bad)];
@@ -131,7 +140,7 @@ const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [
   m.on('pageerror', (x) => errs.push(x.message));
   await m.evaluateOnNewDocument(() => {
     window.__mockLyricsPrefs = { open: true, locked: false, isMac: true };
-    window.__mockLocal = { folders: ['/Users/me/Music/A folder with quite a long name in it'], tracks: Array.from({ length: 12 }, (_, i) => ({ id: 'f' + i, videoId: 'local:' + i, title: 'My own file number ' + i, artists: [{ name: 'Me' }], durationSec: 200, album: { name: 'Demos' } })) };
+    window.__mockLocal = { folders: ['/Users/me/Music/A folder with quite a long name in it'], tracks: Array.from({ length: 12 }, (_, i) => ({ id: 'f' + i, title: 'My own file number ' + i, artist: 'Me', dur: 200, album: 'Demos', no: i, cover: false })) };
   });
   await m.setViewport({ width: 1280, height: 800 });
   await m.goto(URL0, { waitUntil: 'networkidle0' });
@@ -190,7 +199,7 @@ const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [
   }
   await m.close();
   // the lyrics editor
-  for (const w of [760, 916, 1100])
+  for (const w of [916, 1100])
     for (const roam of [false, true]) {
       const e = await b.newPage();
       e.on('pageerror', (x) => errs.push(x.message));

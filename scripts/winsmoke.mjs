@@ -44,7 +44,7 @@ try {
   await main('tm.toggleLyrics(true)');
   const ly = await page('#lyrics');
   await W(1500);
-  await ly('window.__w=0;window.__c=0;window.__p=0;window.__sc=0;tm.onLyricsSpace(s=>{if(s.windows)window.__w=s.windows.length;if(s.cursor)window.__p++;if(s.click)window.__c++});tm.onLyricsScene(()=>window.__sc++);1');
+  await ly('window.__w=0;window.__c=0;window.__p=0;window.__sc=0;tm.onLyricsSpace(s=>{if(s.windows)(window.__w=s.windows.length,window.__a=s.windows.map(x=>x.app).filter(Boolean)[0]);if(s.cursor)window.__p++;if(s.click)window.__c++});tm.onLyricsScene(()=>window.__sc++);1');
   pic('2-lyrics-box');
   say('main bg', await main('getComputedStyle(document.body).backgroundColor+" / "+document.body.innerText.slice(0,80)'));
   await main('tm.setLyrics({roam:true,locked:true})');
@@ -54,18 +54,27 @@ try {
   await main(`tm.sendPlayerState({track:{title:'Hello from Windows',artists:[{name:'Tomocco'}],videoId:'x'},playing:true,time:0,at:Date.now(),duration:200,volume:1,upNext:[],playlists:[]})`);
   await W(3500);
   pic('4-show');
+  const kb = (n) => fs.statSync(`release/check/${n}.png`).size / 1024;
+  ok('you can see your desktop through the show', kb('4-show') > kb('1-app') * 0.4, Math.round(kb('4-show')) + ' KB');
   ps(`Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);' -Name U -Namespace W; [W.U]::SetCursorPos(400,500); Start-Sleep -m 300; [W.U]::SetCursorPos(30,300); Start-Sleep -m 300; [W.U]::mouse_event(2,0,0,0,0); Start-Sleep -m 120; [W.U]::mouse_event(4,0,0,0,0)`);
   await W(500);
-  const r = JSON.parse(await ly('JSON.stringify({stage:!!document.querySelector(".stage"),size:innerWidth+"x"+innerHeight,screen:screen.width+"x"+screen.height,wins:__w,clicks:__c,pointer:__p,scenes:__sc,words:document.querySelectorAll(".st-w").length})'));
+  const r = JSON.parse(await ly('JSON.stringify({stage:!!document.querySelector(".stage"),size:innerWidth+"x"+innerHeight,screen:screen.width+"x"+screen.height,wins:__w,app:window.__a,look:document.querySelector(".stage")?.dataset.look,clicks:__c,pointer:__p,scenes:__sc,words:document.querySelectorAll(".st-w").length})'));
   say(JSON.stringify(r));
   ok('show covers the screen', r.stage && r.size === r.screen, r.size);
   ok('sees open windows', r.wins > 0, r.wins);
+  ok('knows the app in front', !!r.app, r.app);
   ok('follows the pointer', r.pointer > 0);
   ok('notices a click', r.clicks > 0);
   ok('sees the screen', r.scenes > 0, r.scenes);
   await main('tm.setLyrics({roam:false})');
   await W(1200);
   pic('5-after');
+  await main("tm.setLyrics({bgStyle:'glass'})");
+  await W(1500);
+  pic('6-glass');
+  await main("tm.setLyrics({bgStyle:'shadow'})");
+  await W(3500);
+  pic('7-glass-off');
   ok('still running at the end', exited === null);
 } catch (e) {
   ok('test finished', false, e.stack);
