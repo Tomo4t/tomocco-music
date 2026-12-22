@@ -1,0 +1,53 @@
+name: Windows download
+# Builds the Windows installer and puts it on the release of the current version.
+on:
+  push:
+    branches: [windows-build]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/prep-koffi.mjs && npx vite build && npx electron-builder --win --publish never
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Does it start?
+        shell: pwsh
+        run: |
+          Get-ChildItem release | Format-Table Name, Length
+          $p = Start-Process -PassThru "release/win-unpacked/Tomocco Music.exe"
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $i.Save("$pwd/release/started.png")
+          $n = @(Get-Process "Tomocco Music" -ErrorAction SilentlyContinue)
+          "running processes: $($n.Count); windows: $(($n | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle) -join ', ')" | Tee-Object release/started.txt
+          $n | Stop-Process -Force
+          if ($n.Count -eq 0) { exit 1 }
+      - name: Put it on the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir up && cp release/*Setup*.exe up/TomoccoMusic-Windows-Setup.exe && cp release/*Portable*.exe up/TomoccoMusic-Windows-Portable.exe
+          gh release upload "v$V" up/*.exe --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Keep the check for review
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p chk && cp release/started.* chk/ 2>/dev/null || true
+          cd chk && git init -q -b windows-check && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Windows start check" --allow-empty
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" windows-check
