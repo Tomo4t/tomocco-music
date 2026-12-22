@@ -164,7 +164,8 @@ function createYtmWindow() {
   });
   ytmWin.webContents.on('render-process-gone', () => {
     newReady();
-    setTimeout(() => ytmWin && !ytmWin.isDestroyed() && ytmWin.loadURL(YTM_URL), 1000);
+    retries = 0;
+    setTimeout(() => ytmWin && !ytmWin.isDestroyed() && ytmWin.loadURL(YTM_URL), Date.now() - refreshedAt < 3000 ? 60 : 1000);
   });
   ytmWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const me = ytmWin;
@@ -212,9 +213,14 @@ async function refreshApp() {
     app.relaunch();
     return app.exit(0);
   }
-  if (ytmWin && !ytmWin.isDestroyed()) ytmWin.destroy();
-  ytmWin = null;
-  createYtmWindow();
+  // the hidden player gets a brand-new process and loads again (see render-process-gone above)
+  if (!ytmWin || ytmWin.isDestroyed()) createYtmWindow();
+  else if (ytmWin.webContents.isCrashed()) (newReady(), ytmWin.loadURL(YTM_URL));
+  else ytmWin.webContents.forcefullyCrashRenderer();
+  // drawn at once, even while the window is on another Space or behind something
+  const main = mainWin && !mainWin.isDestroyed() ? mainWin.webContents : null;
+  main?.setBackgroundThrottling(false);
+  setTimeout(() => main && !main.isDestroyed() && main.setBackgroundThrottling(true), 9000);
   await Promise.all(allWindows().map((w) => reloadWindow(w).catch(() => {})));
 }
 ipcMain.handle('app:refresh', (e) => (fromMain(e) ? void refreshApp() : null));
@@ -2114,7 +2120,11 @@ app.whenReady().then(() => {
   buildMenu();
   updater = createUpdater({ currentVersion: APP_VERSION, onState: (st) => sendToMain('update:state', st) });
   setTimeout(() => updater.check(), 8000);
-  setInterval(() => updater.check(), 3 * 60 * 60 * 1000);
+  // new versions arrive quickly: looked for every 20 minutes, and when you come back to the app
+  let looked = Date.now();
+  const look = () => ((looked = Date.now()), updater.check());
+  setInterval(look, 20 * 60 * 1000);
+  app.on('browser-window-focus', () => Date.now() - looked > 5 * 60 * 1000 && look());
   createYtmWindow();
   createMainWindow();
   if (settings.mini.open) setTimeout(() => toggleMini(true), 1500);

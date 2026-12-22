@@ -44,7 +44,7 @@ xattr -cr "/Applications/Tomocco Music.app" && codesign --force --deep --sign - 
 
 ## Auto-updates
 
-The app checks GitHub Releases on `Tomo4t/tomocco-music` at start-up and every 3 hours. New versions download in the background, and a red **Update ready · Restart** pill appears at the top. Updates replace the app's code (UI + logic) without reinstalling, so they don't need Apple signing. If an update ever fails to start, the app falls back to the built-in version by itself.
+The app checks GitHub Releases on `Tomo4t/tomocco-music` at start-up, every 20 minutes and when you come back to the app. New versions download in the background, and a red **Update ready · Restart** pill appears at the top. Updates replace the app's code (UI + logic) without reinstalling, so they don't need Apple signing. If an update ever fails to start, the app falls back to the built-in version by itself.
 
 **Publishing an update:**
 

@@ -78,6 +78,8 @@ try {
   await W(1500);
   pic('7-glass-off');
   // the Refresh button: every window comes back, the app keeps running
+  await main('tm.setLyrics({roam:true,locked:true})');
+  await W(1500);
   await main('window.__old=1; tm.refreshApp(); 1');
   await W(9000);
   const again = await page('index.html');
@@ -92,4 +94,33 @@ try {
 say('guard', (() => { try { return fs.readFileSync('release/ud/winwin-guard.json', 'utf8'); } catch { return 'none'; } })());
 fs.writeFileSync('release/check/log.txt', log.join('\n') + '\n\n' + out.slice(-6000));
 try { execSync(`taskkill /F /T /PID ${app.pid}`); } catch {}
+await W(2500);
+// auto-update, for real: pretend to be an old version, let it fetch the newest release, then start again on what it fetched
+try {
+  const ud = process.cwd() + '\\release\\ud2';
+  const start = (env) => spawn('release/win-unpacked/Tomocco Music.exe', ['--remote-debugging-port=9333', '--user-data-dir=' + ud], { stdio: 'ignore', env: { ...process.env, ...env } });
+  let a = start({ TM_BUNDLE_VERSION: '1.0.0' });
+  let m = await page('index.html');
+  let u = null;
+  for (let i = 0; i < 60; i++) {
+    await W(2000);
+    u = JSON.parse(await m('tm.info().then((x)=>JSON.stringify(x.update||{}))'));
+    if (u.status === 'ready' || u.status === 'error') break;
+  }
+  ok('update: the newest version is fetched by itself', u.status === 'ready', `${u.status} ${u.latest || ''} ${u.error || ''}`);
+  execSync(`taskkill /F /T /PID ${a.pid}`);
+  await W(2500);
+  const f = ud + '\\updates\\current.json';
+  const cur = JSON.parse(fs.readFileSync(f, 'utf8'));
+  fs.writeFileSync(f, JSON.stringify({ ...cur, version: '99.0.0' })); // (newer than the installed one)
+  a = start({});
+  m = await page('index.html');
+  await W(3000);
+  const v = JSON.parse(await m('tm.info().then((x)=>JSON.stringify([x.version,x.shell]))'));
+  ok('update: the next start runs the fetched version', v[0] === '99.0.0' && v[1] !== v[0], v.join(' on '));
+  execSync(`taskkill /F /T /PID ${a.pid}`);
+} catch (e) {
+  ok('update test finished', false, e.stack);
+}
+fs.writeFileSync('release/check/log.txt', log.join('\n') + '\n\n' + out.slice(-6000));
 process.exit(fails.length ? 1 : 0);
