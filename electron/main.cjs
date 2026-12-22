@@ -7,7 +7,7 @@
 const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut, desktopCapturer, systemPreferences, protocol, dialog, Tray, crashReporter } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { createUpdater } = require('./updater.cjs');
+const { createUpdater, notStarting, cleanEnv } = require('./updater.cjs');
 const discord = require('./discord.cjs');
 const macwin = require('./macwin.cjs');
 const winwin = require('./winwin.cjs');
@@ -186,6 +186,7 @@ function createYtmWindow() {
     retries = 0;
     setTimeout(() => ytmWin && !ytmWin.isDestroyed() && ytmWin.loadURL(YTM_URL), Date.now() - refreshedAt < 3000 ? 60 : 1000);
   });
+  ytmWin.webContents.on('will-prevent-unload', (e) => e.preventDefault()); // ("leave this page?" while a song plays: yes)
   ytmWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const me = ytmWin;
   ytmWin.on('closed', () => {
@@ -229,6 +230,7 @@ async function refreshApp() {
     quitting = true;
     session.defaultSession.flushStorageData(); // (the queue it just wrote down)
     await new Promise((r) => setTimeout(r, 400));
+    cleanEnv();
     app.relaunch();
     return app.exit(0);
   }
@@ -477,7 +479,15 @@ function createMainWindow() {
   const mainSize = keepSize(mainWin, b);
   if (b.maximized) mainWin.maximize();
   mainWin.once('ready-to-show', () => mainWin && !mainWin.isDestroyed() && mainWin.show());
-  mainWin.webContents.once('did-finish-load', () => updater?.markBootOk());
+  // this version works once its page really shows something
+  let looks = 0;
+  const w0 = mainWin;
+  const drawn = async () => {
+    if (w0.isDestroyed() || looks++ > 100) return;
+    const n = await w0.webContents.executeJavaScript("document.getElementById('root')?.childElementCount || 0").catch(() => 0);
+    n ? updater?.markBootOk() : setTimeout(drawn, 100);
+  };
+  mainWin.webContents.once('did-finish-load', drawn);
   lockNavigation(mainWin);
   const remember = () => {
     if (!mainWin || mainWin.isDestroyed()) return;
@@ -1677,6 +1687,7 @@ async function askScreenAccess(what) {
     const again = await dialog.showMessageBox({ type: 'info', message: 'Access is on', detail: 'Tomocco Music needs to restart once to use it. Your song and place are kept.', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1 });
     if (again.response === 0) {
       saveSettingsNow();
+      cleanEnv();
       app.relaunch();
       app.quit();
     }
@@ -2316,7 +2327,7 @@ function buildMenu() {
 
 // ---------------- boot ----------------
 const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) app.exit(0); // (quit would first build the whole app)
+if (!gotLock) (notStarting(), app.exit(0)); // (quit would first build the whole app)
 app.on('second-instance', () => showMain());
 
 // ---------- your own music files ----------

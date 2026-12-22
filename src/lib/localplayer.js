@@ -48,7 +48,7 @@ export async function localCmd(name, ...a) {
   } else if (name === 'play') await el.play();
   else if (name === 'pause') el.pause();
   else if (name === 'seek') el.currentTime = a[0];
-  else if (name === 'volume') ((el.volume = Math.max(0, Math.min(1, a[0] / 100)) ** 2), a[0] > 0 && (el.muted = false));
+  else if (name === 'volume') el.volume = Math.max(0, Math.min(1, a[0] / 100)) ** 2;
   else if (name === 'mute') el.muted = !!a[0];
   else if (name === 'stop') {
     id = null;

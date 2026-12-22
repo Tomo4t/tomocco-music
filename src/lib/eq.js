@@ -42,7 +42,8 @@ export function restoreEq() {
 
 /** The player reported the EQ can't work (e.g. silence): switch off and reload the player cleanly. */
 export function eqFailed(info) {
+  const was = getEq().on;
   setSettings({ eq: { ...getEq(), on: false } });
-  toast(info?.error === 'silent' ? 'Equalizer turned off: audio went quiet through it. Player reloaded.' : 'Equalizer isn’t available right now.');
+  if (was || info?.error !== 'silent') toast(info?.error === 'silent' ? 'Equalizer turned off: audio went quiet through it. Player reloaded.' : 'Equalizer isn’t available right now.');
   bridge.reloadPlayer?.();
 }

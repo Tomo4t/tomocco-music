@@ -19,8 +19,12 @@ async function out(name, ...a) {
       if (want === 'local') {
         const s = player.get();
         await localCmd('volume', s.volume);
-        await localCmd('mute', s.muted);
-      } else bridge.cmd('volume', player.get().volume).catch(() => {});
+        await localCmd('mute', s.muted && s.volume > 0);
+      } else {
+        const s = player.get();
+        bridge.cmd('volume', s.volume).catch(() => {});
+        bridge.cmd('mute', s.muted && s.volume > 0).catch(() => {});
+      }
     }
   }
   return engine === 'local' ? localCmd(name, ...a) : bridge.cmd(name, ...a);
@@ -80,18 +84,37 @@ export function resumeAt(r) {
   player.set({ status: { ...s.status, state: 5, time: r.time || 0, at: Date.now() } });
   if (r.playing) play();
 }
+/** Where in the song you are: written down every few seconds while it plays (the queue itself only when it changes). */
+let placeAt = 0;
+function savePlace() {
+  const s = player.get();
+  placeAt = Date.now();
+  if (s.current) saveJSON('tm.player.place', { videoId: s.current.videoId, time: s.status.time || 0 });
+}
 function persistSession(wait = 1000) {
   clearTimeout(sessionTimer);
   const go = () => {
     const s = player.get();
     if (!s.current) return;
+    let { contextTracks, order, pos } = s;
+    if (contextTracks.length > 1000) {
+      // a very long list: the 1000 songs around this one, in the order they play
+      const from = Math.max(0, Math.min(pos - 200, order.length - 1000));
+      const part = order.slice(from, from + 1000);
+      const kept = [...part].sort((a, b) => a - b);
+      const at = new Map(kept.map((i, k) => [i, k]));
+      contextTracks = kept.map((i) => s.contextTracks[i]);
+      order = part.map((i) => at.get(i));
+      pos = pos < 0 ? pos : pos - from;
+    }
+    savePlace();
     saveJSON('tm.player.session', {
       current: s.current,
       from: s.from,
       context: s.context,
-      contextTracks: s.contextTracks.slice(0, 1000),
-      order: s.order.filter((i) => i < 1000),
-      pos: s.pos,
+      contextTracks,
+      order,
+      pos,
       userQueue: s.userQueue.slice(0, 200),
       time: s.status.time || 0,
     });
@@ -106,6 +129,7 @@ export function forgetSession() {
   clearTimeout(sessionTimer);
   player.set({ current: null, from: null, context: null, contextTracks: [], order: [], pos: -1, userQueue: [], likeStatus: null });
   localStorage.removeItem('tm.player.session');
+  localStorage.removeItem('tm.player.place');
 }
 
 function shuffled(n, first) {
@@ -172,14 +196,15 @@ function setCurrentFromPos(pos) {
 export function playContext(tracks, index = 0, context = null, opts = {}) {
   const list = tracks.filter((t) => t && t.videoId && t.available !== false).map(tag);
   if (!list.length) return toast('Nothing playable here');
-  const startTrack = tracks[index];
-  let start = Math.max(0, list.findIndex((t) => t.videoId === startTrack?.videoId));
+  // the row that was clicked, also when the same song is in the list twice (songs that can't play aren't counted)
+  let start = index > 0 ? Math.min(list.length - 1, tracks.slice(0, index).filter((t) => t && t.videoId && t.available !== false).length) : 0;
   const shuffle = opts.shuffle ?? player.get().shuffle;
   if (opts.shuffle !== undefined) player.set({ shuffle: opts.shuffle });
   if (opts.randomStart) start = Math.floor(Math.random() * list.length);
   const order = shuffle ? shuffled(list.length, start) : [...list.keys()];
   player.set({ contextTracks: list, order, context, pos: shuffle ? 0 : start, current: list[start], from: 'context', smart: false });
   if (context?.more) moreLoaders.set(context.id, context.more);
+  else if (context) moreLoaders.delete(context.id);
   persistPrefs();
   loadCurrent();
   if (shuffle && player.get().smartWanted && canSmart(context)) enableSmart();
@@ -199,7 +224,9 @@ export async function enableSmart() {
   player.set({ smartBusy: true, smart: true, smartWanted: true, shuffle: true });
   persistPrefs();
   try {
-    const known = new Set(s.contextTracks.map((t) => t.videoId));
+    // (suggestions that haven't had their turn may be suggested again)
+    const heard = new Set(s.order.slice(0, s.pos + 1));
+    const known = new Set(s.contextTracks.filter((t, i) => !t.smart || heard.has(i)).map((t) => t.videoId));
     let recs = await api.getRadio({ playlistId: ctx.playlistId }, 60);
     recs = recs.filter((t) => t.videoId && !known.has(t.videoId) && t.available !== false);
     // de-duplicate
@@ -369,7 +396,7 @@ export async function playItem(item, opts = {}) {
 async function maybeLoadMore() {
   const s = player.get();
   const loader = s.context && moreLoaders.get(s.context.id);
-  if (!loader || s.contextTracks.length - (s.order[s.pos] ?? 0) > 5) return;
+  if (!loader || (s.order.length - s.pos > 6 && s.contextTracks.length - (s.order[s.pos] ?? 0) > 5)) return;
   try {
     const more = (await loader()).filter((t) => t.available !== false).map(tag);
     if (!more.length) {
@@ -502,17 +529,22 @@ export function seek(t) {
   player.set({ status: { ...s.status, time: t, at: Date.now() } });
   out('seek', t).catch(() => {});
 }
+let loud = { v: 50, at: 0 }; // where the slider last rested: what unmuting goes back to
 export function setVolume(v) {
   v = Math.max(0, Math.min(100, Math.round(v)));
+  const { volume, muted } = player.get();
+  if (volume > 0 && Date.now() - loud.at > 700) loud.v = volume;
+  loud.at = Date.now();
   player.set({ volume: v, muted: v === 0 });
   out('volume', v).catch(() => {});
+  if (muted && v > 0) out('mute', false).catch(() => {});
   persistPrefs();
 }
 export function toggleMute() {
   const m = !player.get().muted;
   player.set({ muted: m });
   out('mute', m).catch(() => {});
-  if (!m && player.get().volume === 0) setVolume(50);
+  if (!m && player.get().volume === 0) setVolume(loud.v);
   persistPrefs();
 }
 export function toggleShuffle({ cycle = true } = {}) {
@@ -525,7 +557,7 @@ export function toggleShuffle({ cycle = true } = {}) {
     player.set({ shuffle: on, smart: false, smartWanted: false });
     return persistPrefs();
   }
-  const curIdx = s.from === 'context' ? s.order[s.pos] : -1;
+  const curIdx = s.order[s.pos] ?? -1; // (during a song from "Next in queue": the one the list goes on from)
   const normal = s.contextTracks.map((t, i) => (t.smart && i !== curIdx ? -1 : i)).filter((i) => i >= 0);
   if (on) {
     const others = normal.filter((i) => i !== curIdx);
@@ -609,6 +641,7 @@ export async function toggleLike(track) {
 
 // ---------------- events from the hidden player ----------------
 let errorSkips = 0;
+let resumed = 0;
 export function initPlayer() {
   onLocalEvent((e) => engine === 'local' && onPlayerEvent(e));
   bridge.onYtmEvent((e) => (engine === 'ytm' || e.type === 'eq') && onPlayerEvent(e));
@@ -623,7 +656,7 @@ export function initPlayer() {
       if (mine && data.state === 2 && s.playing && !s.loading) patch.playing = false;
       if (mine && data.state === 1) errorSkips = 0;
       player.set(patch);
-      if (mine && data.state === 1) persistSession();
+      if (mine && data.state === 1 && Date.now() - placeAt > 4000) savePlace();
     } else if (type === 'ended') {
       if (sleepAtEnd) {
         pause();
@@ -632,8 +665,15 @@ export function initPlayer() {
       if (data?.videoId === player.get().current?.videoId) next(true);
     } else if (type === 'error') {
       const t = player.get().current;
-      toast(`Can't play “${t?.title || 'this track'}” — skipping`);
-      if (errorSkips++ < 5) setTimeout(() => next(true), 800);
+      if (!t || (data?.videoId && data.videoId !== t.videoId)) return; // about a song you've already left
+      if (errorSkips++ < 5) {
+        toast(`Can't play “${t.title || 'this track'}” — skipping`);
+        setTimeout(() => player.get().current?.videoId === t.videoId && player.get().playing && next(), 800); // (unless you picked another one, or paused)
+      } else {
+        errorSkips = 0;
+        player.set({ playing: false });
+        toast(`Can't play “${t.title || 'this track'}” or the songs before it`);
+      }
     } else if (type === 'remote') {
       const a = data?.action;
       if (a === 'play') play();
@@ -647,12 +687,18 @@ export function initPlayer() {
       const s = player.get();
       import('./eq.js').then((m) => m.restoreEq());
       out('volume', s.volume).catch(() => {});
-      if (s.muted) out('mute', true).catch(() => {});
+      out('mute', s.muted && s.volume > 0).catch(() => {});
+      // the player started over in the middle of a song (reloaded, another account, crashed): on with it
+      if (data?.fresh && engine === 'ytm' && s.playing && s.current && !s.loading && !isLocal(s.current.videoId) && Date.now() - resumed > 60000) {
+        resumed = Date.now();
+        loadCurrent({ startAt: s.status.time || 0 });
+      }
     }
   }
 
   // restore last session (paused, like Spotify)
   const sess = loadJSON('tm.player.session', null);
+  const place = loadJSON('tm.player.place', null);
   if (sess?.current) {
     player.set({
       current: sess.current,
@@ -662,9 +708,23 @@ export function initPlayer() {
       order: sess.order || [],
       pos: sess.pos ?? -1,
       userQueue: sess.userQueue || [],
-      status: { state: 5, time: sess.time || 0, duration: sess.current.durationSec || 0 },
+      status: { state: 5, time: (place?.videoId === sess.current.videoId ? place.time : sess.time) || 0, duration: sess.current.durationSec || 0 },
       likeStatus: sess.current.likeStatus || null,
     });
     uid = Math.max(uid, ...[sess.current, ...(sess.contextTracks || []), ...(sess.userQueue || [])].map((t) => t?._uid || 0)) + 1;
   }
+
+  // from here on, every change of song or queue is written down
+  const parts = () => {
+    const s = player.get();
+    return [s.current, s.contextTracks, s.order, s.pos, s.userQueue];
+  };
+  let was = parts();
+  player.subscribe(() => {
+    const now = parts();
+    if (now.every((x, i) => x === was[i])) return;
+    was = now;
+    persistSession();
+  });
+  window.addEventListener('pagehide', () => persistSession(0));
 }

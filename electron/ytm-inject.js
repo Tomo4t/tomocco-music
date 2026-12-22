@@ -245,13 +245,14 @@
     hooked = p;
     p.addEventListener('onStateChange', onState);
     p.addEventListener('onError', (code) => emit('error', { code, videoId: expected }));
-    emit('ready', { loggedIn: !!cfg('LOGGED_IN') });
+    emit('ready', { loggedIn: !!cfg('LOGGED_IN'), fresh: !expected });
     return true;
   }
 
   setInterval(() => {
     hook();
     push(false);
+    keepMute();
     keepLevel();
     const v = eq.cfg.on || af.on ? video() : null;
     if (v && v !== eq.el) (eqApply(), af.on && afStart()); // the player swapped its <video>: re-attach
@@ -262,7 +263,14 @@
   // Ears hear loudness by ratio, so the slider follows a curve: half way sounds about half as loud, and the low end gets
   // really quiet. It's set on the <video> itself (YouTube's own volume only has whole steps), and kept there: the page
   // likes to put its own volume back when the song changes.
-  const level = { v: null, el: null, at: 0 };
+  const level = { v: null, el: null, at: 0, quiet: false };
+  /** Muted or not is the app's say. (Only when it really changes: unmuting makes YouTube jump to its own full volume for a moment.) */
+  function keepMute() {
+    const p = player();
+    if (!p?.isMuted || p.isMuted() === level.quiet) return;
+    level.quiet ? p.mute() : p.unMute();
+    keepLevel();
+  }
   function wanted() {
     let db = 0;
     try {
@@ -323,7 +331,10 @@
         let node = eq.pre;
         for (const b of eq.bands) node = (node.connect(b), b);
         node.connect(eq.limiter);
-        eq.limiter.connect(eq.analyser);
+        eq.trim = eq.ctx.createGain();
+        eq.trim.gain.value = dbToGain(-0.85); // (the limiter makes everything that much louder by itself)
+        eq.limiter.connect(eq.trim);
+        eq.trim.connect(eq.analyser);
         // you hear everything 0.12 s after the app does: too short to notice, and enough to show beats right on time
         eq.hold = eq.ctx.createDelay(1);
         eq.hold.delayTime.value = HOLD;
@@ -346,15 +357,15 @@
   function eqWatch() {
     clearInterval(eq.guard);
     let silentFor = 0;
-    const buf = new Uint8Array(256);
+    const buf = new Float32Array(512);
     eq.guard = setInterval(() => {
       const v = eq.el;
-      if (!v || v.paused || v.muted || v.volume < 0.06 || !eq.analyser) return (silentFor = 0); // (very low volume isn't a fault)
-      eq.analyser.getByteTimeDomainData(buf);
-      let peak = 0;
-      for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
-      silentFor = peak <= 1 && v.currentTime > 3 ? silentFor + 1 : 0;
-      if (silentFor >= 8) {
+      if (!v || v.paused || v.muted || !v.volume || !eq.analyser) return (silentFor = 0);
+      eq.analyser.getFloatTimeDomainData(buf);
+      // a sound that isn't let through is exactly zero; quiet music never is. Heard anything at all: it works.
+      if (buf.some((x) => x !== 0)) return clearInterval(eq.guard);
+      silentFor = v.currentTime > 3 ? silentFor + 1 : 0;
+      if (silentFor >= 16) {
         clearInterval(eq.guard);
         emit('eq', { ok: false, error: 'silent' });
       }
@@ -560,7 +571,7 @@
       expected = videoId;
       meta = m || null;
       try {
-        p.unMute?.();
+        keepMute();
       } catch {}
       p.loadVideoById({ videoId, startSeconds: startAt || 0 });
       saveData();
@@ -593,14 +604,11 @@
     },
     volume(v) {
       level.v = Math.max(0, Math.min(100, Number(v) || 0));
-      const p = player();
-      if (p && level.v > 0) p.unMute?.();
       keepLevel();
     },
     mute(on) {
-      const p = player();
-      if (!p) return;
-      on ? p.mute() : p.unMute();
+      level.quiet = !!on;
+      keepMute();
     },
     dataSaver(on) {
       saver = !!on;

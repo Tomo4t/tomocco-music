@@ -220,6 +220,17 @@ function QuickTile({ item }) {
 }
 
 // ---------------- Playlist / Album ----------------
+/** The songs of a playlist that aren't loaded yet, page by page: the player asks for them when it gets there. */
+function restOf(token) {
+  if (!token) return null;
+  return async () => {
+    if (!token) return [];
+    const r = await api.getCollectionMore(token);
+    token = r.continuation;
+    return r.tracks;
+  };
+}
+
 export function CollectionView({ id, kind }) {
   const { data, loading, error, retry, setData } = useAsync(() => api.getCollection(id), [id]);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -248,7 +259,7 @@ export function CollectionView({ id, kind }) {
   if (loading) return <div className="view"><Loading skeleton /></div>;
   if (error) return <div className="view"><ErrorBox error={error} retry={retry} /></div>;
   const c = data;
-  const context = { type: id === 'VLLM' ? 'liked' : c.kind, id, title: c.title, playlistId: c.playlistId, owned: c.owned, route: { name: c.kind, id } };
+  const context = { type: id === 'VLLM' ? 'liked' : c.kind, id, title: c.title, playlistId: c.playlistId, owned: c.owned, route: { name: c.kind, id }, more: filter ? null : restOf(c.continuation) };
   const tracks = filter ? c.tracks.filter((t) => (t.title + ' ' + (t.artists || []).map((a) => a.name).join(' ') + ' ' + (t.album?.name || '')).toLowerCase().includes(filter.toLowerCase())) : c.tracks;
   const isSaved = saved ?? (c.likeStatus === 'LIKE' || library.get().playlists.some((p) => p.id === id) || library.get().others.some((o) => o.playlists.some((p) => p.id === id)) || library.get().albums.some((p) => p.id === id));
   const canSave = !c.owned && !id.startsWith('VLLM') && c.playlistId;

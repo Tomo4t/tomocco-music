@@ -17,7 +17,8 @@ async function newest() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   } catch {
-    const r = await net.fetch(PAGE + '/latest', { method: 'HEAD', headers: UA, signal: AbortSignal.timeout(12000) });
+    // (Node's own fetch: Electron's doesn't say which address it ended up at)
+    const r = await fetch(PAGE + '/latest', { method: 'HEAD', headers: UA, signal: AbortSignal.timeout(12000) });
     const v = /\/tag\/v?(\d+\.\d+\.\d+)$/.exec(r.url || '')?.[1];
     if (!v) throw new Error('GitHub can’t be reached (HTTP ' + r.status + ')');
     const name = `tomocco-update-${v}.asar`;
@@ -33,8 +34,45 @@ function cmp(a, b) {
   return 0;
 }
 
+const updatesDir = () => path.join(app.getPath('userData'), 'updates');
+const readJSON = (f) => {
+  try {
+    return JSON.parse(ofs.readFileSync(f, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+/** This start only woke up the app that's open already: take back boot.cjs's note that the update is being tried. */
+function notStarting() {
+  if (!process.env.TM_BUNDLE) return;
+  try {
+    const f = path.join(updatesDir(), 'current.json');
+    const cur = readJSON(f);
+    if (cur?.booting && cur.version === process.env.TM_BUNDLE_VERSION) ofs.writeFileSync(f, JSON.stringify({ ...cur, booting: false }, null, 2));
+  } catch {}
+}
+/** Before every restart: the next start must find out by itself which version it runs. */
+function cleanEnv() {
+  delete process.env.TM_BUNDLE;
+  delete process.env.TM_BUNDLE_VERSION;
+}
+
 function createUpdater({ currentVersion, onState }) {
-  const dir = path.join(app.getPath('userData'), 'updates');
+  const dir = updatesDir();
+  // versions that didn't start here; after the second time they're left alone (once can be a power cut)
+  const badFile = path.join(dir, 'failed.json');
+  const isBad = (version) => (readJSON(badFile)?.[version] || 0) >= 2;
+  const left = readJSON(path.join(dir, 'current.json'));
+  if (left?.failed && !left.counted && left.version !== currentVersion) {
+    try {
+      const bad = readJSON(badFile) || {};
+      bad[left.version] = (bad[left.version] || 0) + 1;
+      ofs.writeFileSync(badFile, JSON.stringify(bad));
+      ofs.writeFileSync(path.join(dir, 'current.json'), JSON.stringify({ ...left, counted: true }, null, 2));
+    } catch {}
+  }
   let state = { status: 'idle', current: currentVersion };
   let fails = 0;
   let retry = null;
@@ -51,10 +89,11 @@ function createUpdater({ currentVersion, onState }) {
       if (!rel) return set({ status: 'none', note: manual ? 'No updates published yet' : null });
       const version = String(rel.tag_name || '').replace(/^v/, '');
       if (!version || cmp(version, currentVersion) <= 0) return set({ status: 'latest', latest: version });
-      // already downloaded?
+      if (!manual && isBad(version)) return set({ status: 'none', latest: version, note: `Version ${version} didn’t start on this computer, so it’s skipped` });
+      // already downloaded (and still in one piece)?
       try {
-        const cur = JSON.parse(ofs.readFileSync(path.join(dir, 'current.json'), 'utf8'));
-        if (cur.version === version && !cur.failed && ofs.existsSync(path.join(dir, cur.file))) return set({ status: 'ready', latest: version, notes: rel.body || '' });
+        const cur = readJSON(path.join(dir, 'current.json'));
+        if (cur.version === version && !cur.failed && sha(ofs.readFileSync(path.join(dir, cur.file))) === cur.sha256) return set({ status: 'ready', latest: version, notes: rel.body || '' });
       } catch {}
       const asset = (rel.assets || []).find((a) => ASSET.test(a.name));
       if (!asset) return set({ status: 'latest', latest: version });
@@ -80,11 +119,10 @@ function createUpdater({ currentVersion, onState }) {
       }
       clearTimeout(quiet);
       const buf = Buffer.concat(chunks);
-      const hash = crypto.createHash('sha256').update(buf).digest('hex');
-      if (shaAsset) {
-        const want = (await (await net.fetch(shaAsset.browser_download_url, { headers: UA, signal: AbortSignal.timeout(15000) })).text()).trim().split(/\s+/)[0].toLowerCase();
-        if (want && want !== hash) throw new Error('download corrupted (checksum mismatch)');
-      }
+      const hash = sha(buf);
+      if (!shaAsset) throw new Error('this update has no checksum, so it isn’t installed');
+      const want = (await (await net.fetch(shaAsset.browser_download_url, { headers: UA, signal: AbortSignal.timeout(15000) })).text()).trim().split(/\s+/)[0].toLowerCase();
+      if (want !== hash) throw new Error('download corrupted (checksum mismatch)');
       ofs.mkdirSync(dir, { recursive: true });
       const file = `app-${version}.asar`;
       const tmp = path.join(dir, file + '.part');
@@ -113,8 +151,10 @@ function createUpdater({ currentVersion, onState }) {
     try {
       const f = path.join(dir, 'current.json');
       const cur = JSON.parse(ofs.readFileSync(f, 'utf8'));
-      if (cur.booting) {
+      // (two starts at once can have marked it as failed, though it runs)
+      if (cur.booting || (cur.failed && process.env.TM_BUNDLE && cur.version === currentVersion)) {
         cur.booting = false;
+        if (process.env.TM_BUNDLE && cur.version === currentVersion) cur.failed = false;
         ofs.writeFileSync(f, JSON.stringify(cur, null, 2));
       }
     } catch {}
@@ -123,6 +163,13 @@ function createUpdater({ currentVersion, onState }) {
   function restart() {
     // (the portable version runs from a temporary folder that's gone by then: start the file you clicked)
     const portable = process.env.PORTABLE_EXECUTABLE_FILE;
+    // a click on the app's icon may just have noted this update as being tried: it's about to get its first real start
+    try {
+      const f = path.join(dir, 'current.json');
+      const cur = readJSON(f);
+      if (cur?.booting && cur.version !== currentVersion) ofs.writeFileSync(f, JSON.stringify({ ...cur, booting: false }, null, 2));
+    } catch {}
+    cleanEnv();
     app.relaunch(portable ? { execPath: portable, args: [] } : undefined);
     app.exit(0);
   }
@@ -130,4 +177,4 @@ function createUpdater({ currentVersion, onState }) {
   return { check, restart, markBootOk, get: () => state };
 }
 
-module.exports = { createUpdater };
+module.exports = { createUpdater, notStarting, cleanEnv };

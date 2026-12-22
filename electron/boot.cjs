@@ -37,8 +37,17 @@ function pick() {
   }
 }
 
-const upd = pick();
-if (upd) {
+// inherited from the version that restarted the app: whoever runs now decides again
+if (process.env.TM_BUNDLE) {
+  delete process.env.TM_BUNDLE;
+  delete process.env.TM_BUNDLE_VERSION;
+}
+
+// Already open? Then this start only wakes that one up, and mustn't touch the update's notes.
+const first = app.requestSingleInstanceLock();
+const upd = first ? pick() : null;
+if (!first) app.exit(0);
+else if (upd) {
   process.env.TM_BUNDLE = upd.bundle;
   process.env.TM_BUNDLE_VERSION = upd.version;
   try {
@@ -47,7 +56,16 @@ if (upd) {
     console.error('update bundle failed, using built-in', e);
     delete process.env.TM_BUNDLE;
     delete process.env.TM_BUNDLE_VERSION;
-    require('./main.cjs');
+    try {
+      // half of it is loaded already: note that it's bad and start again cleanly, with the built-in version
+      const file = path.join(app.getPath('userData'), 'updates', 'current.json');
+      const cur = JSON.parse(ofs.readFileSync(file, 'utf8'));
+      ofs.writeFileSync(file, JSON.stringify({ ...cur, failed: true, booting: false }, null, 2));
+      app.relaunch(process.env.PORTABLE_EXECUTABLE_FILE ? { execPath: process.env.PORTABLE_EXECUTABLE_FILE, args: [] } : undefined);
+      app.exit(0);
+    } catch {
+      require('./main.cjs');
+    }
   }
 } else {
   require('./main.cjs');

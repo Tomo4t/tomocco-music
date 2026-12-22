@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+# two quick pushes: one after the other
+concurrency:
+  group: publish
 permissions:
   contents: write
 jobs:
