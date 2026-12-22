@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { dragBar } from '../lib/dragbar.js';
 import * as Icon from './Icons.jsx';
 import { ColorPicker } from './ColorPicker.jsx';
 import { EqualizerModal } from './EqualizerModal.jsx';
@@ -392,39 +393,22 @@ export function Sidebar() {
 }
 
 // ---------------- player bar ----------------
-/** live: takes effect while you drag (volume), instead of when you let go (seeking). */
-function ProgressBar({ value, max, onSeek, buffered = 0, className = '', live = false }) {
+/** Takes effect while you drag. onSeek(v) for every step, onDone(v) at letting go, onDrag(v | null) to show it elsewhere. */
+function ProgressBar({ value, max, onSeek, onDone = onSeek, onDrag, buffered = 0, className = '' }) {
   const ref = useRef();
   const [drag, setDrag] = useState(null);
-  const pct = max ? ((drag ?? value) / max) * 100 : 0;
-  const posFrom = (e) => {
-    const r = ref.current.getBoundingClientRect();
-    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * max;
-  };
+  const pct = max ? Math.min(100, ((drag ?? value) / max) * 100) : 0;
+  const show = (v) => (setDrag(v), onDrag?.(v));
   const down = (e) => {
-    if (!max) return;
-    const v = posFrom(e);
-    setDrag(v);
     let last = 0;
     let later = 0;
     const now = (x) => {
-      if (!live) return;
       clearTimeout(later);
       const wait = 30 - (performance.now() - last);
       if (wait <= 0) ((last = performance.now()), onSeek(x));
       else later = setTimeout(() => ((last = performance.now()), onSeek(x)), wait);
     };
-    now(v);
-    const move = (ev) => (setDrag(posFrom(ev)), now(posFrom(ev)));
-    const up = (ev) => {
-      clearTimeout(later);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      onSeek(posFrom(ev));
-      setDrag(null);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    dragBar(e, max, (v) => (show(v), now(v)), (v) => (clearTimeout(later), onDone(v), show(null)));
   };
   return (
     <div className={'progress ' + className + (drag != null ? ' dragging' : '')} ref={ref} onPointerDown={down}>
@@ -447,13 +431,10 @@ function useSmoothTime() {
   }, [st.time]);
   useEffect(() => {
     if (!(st.playing && st.state === 1)) return;
-    let raf;
-    const loop = () => {
-      setT(Math.min(st.dur || Infinity, base.current.time + (performance.now() - base.current.at) / 1000));
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    // (it was paused or loading: count on from now; four steps a second are less than a pixel each)
+    base.current = { time: st.time, at: performance.now() };
+    const iv = setInterval(() => setT(Math.min(st.dur || Infinity, base.current.time + (performance.now() - base.current.at) / 1000)), 250);
+    return () => clearInterval(iv);
   }, [st.playing, st.state, st.dur]);
   return { time: t, duration: st.dur, buffered: st.buffered };
 }
@@ -464,6 +445,7 @@ export function PlayerBar() {
   const panel = useStore(ui, (x) => x.panel);
   const r = useStore(nav, (x) => x.stack[x.index]);
   const { time, duration, buffered } = useSmoothTime();
+  const [held, setHeld] = useState(null); // where the playhead is while you drag it
   void likedV;
   const t = s.current;
   const liked = t && (library.get().liked.has(t.videoId) || s.likeStatus === 'LIKE');
@@ -524,8 +506,8 @@ export function PlayerBar() {
           </button>
         </div>
         <div className="pb-progress">
-          <span className="time">{secToDuration(time)}</span>
-          <ProgressBar value={time} max={duration} buffered={buffered} onSeek={P.seek} />
+          <span className="time">{secToDuration(held ?? time)}</span>
+          <ProgressBar value={time} max={duration} buffered={buffered} onSeek={P.scrubTo} onDone={P.scrubEnd} onDrag={setHeld} />
           <span className="time">{secToDuration(duration)}</span>
         </div>
       </div>
@@ -544,7 +526,7 @@ export function PlayerBar() {
         <button className="icon-btn" title={vol === 0 ? 'Unmute' : 'Mute'} onClick={P.toggleMute}>
           <Icon.Volume size={18} level={vol === 0 ? 0 : vol < 50 ? 1 : 2} />
         </button>
-        <ProgressBar className="volume" value={vol} max={100} onSeek={P.setVolume} live />
+        <ProgressBar className="volume" value={vol} max={100} onSeek={P.setVolume} />
         <button className="icon-btn" title="Mini player (⌃⌥M / Ctrl+Alt+M from anywhere)" onClick={() => bridge.toggleMini()}>
           <Icon.Mini size={18} />
         </button>

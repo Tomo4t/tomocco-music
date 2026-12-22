@@ -154,6 +154,7 @@ async function loadCurrent({ autoplay = true, startAt = 0 } = {}) {
   const s = player.get();
   const t = s.current;
   if (!t) return;
+  aimed = null;
   player.set({ loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, time: startAt, at: Date.now(), duration: t.durationSec || 0 } });
   try {
     await out(autoplay ? 'load' : 'cue', t.videoId, metaFor(t), startAt);
@@ -482,7 +483,8 @@ export function prev() {
 export function play() {
   const s = player.get();
   if (!s.current) return;
-  player.set({ playing: true });
+  // (the time you were paused is no time in the song: everything counts on from now)
+  player.set({ playing: true, status: { ...s.status, at: Date.now() } });
   if (s.status.state === 5 || s.status.state === -1 || s.status.state === 0 || !s.status.videoId || s.status.videoId !== s.current.videoId) {
     return loadCurrent({ startAt: s.status.state === 0 ? 0 : s.status.time || 0 });
   }
@@ -490,7 +492,10 @@ export function play() {
 }
 export function pause() {
   waiting++; // (not waiting for the internet any more)
-  player.set({ playing: false });
+  const { playing, status: st } = player.get();
+  // the last report is up to half a second old: stop where the song really is, not where it was then
+  const time = playing && st.state === 1 && st.at ? Math.min(st.duration || Infinity, (st.time || 0) + Math.min(2, (Date.now() - st.at) / 1000)) : st.time;
+  player.set({ playing: false, status: { ...st, time, at: Date.now() } });
   out('pause').catch(() => {});
 }
 // ---------- sleep timer: fade out, pause, put the volume back ----------
@@ -528,10 +533,60 @@ export function setSleep(v, fadeMs = 8000) {
 export function togglePlay() {
   player.get().playing ? pause() : play();
 }
+let aimed = null; // the last jump: until the player gets there, its reports are still about the old place
 export function seek(t) {
   const s = player.get();
+  aimed = { id: s.current?.videoId, t, at: Date.now(), playing: s.playing };
   player.set({ status: { ...s.status, time: t, at: Date.now() } });
   out('seek', t).catch(() => {});
+}
+// ---------- dragging the playhead: the song comes along ----------
+// One jump at a time: the next one goes out when the player has arrived (jumps that overtake each other
+// leave it loading for ever), always to where the playhead is by then.
+let scrub = null; // { id, want, sent, at, busy, ended, timer, seen }
+const scrubLast = () => (player.get().status.duration || player.get().current?.durationSec || 0) - 1.5; // (not into the next song while you hold it)
+function scrubStep() {
+  const c = scrub;
+  if (!c || c.timer || c.want === c.sent || c.ended) return;
+  const wait = (c.busy ? 1500 : 110) - (Date.now() - c.at);
+  if (wait > 0) return void (c.timer = setTimeout(() => ((c.timer = 0), c === scrub && scrubStep()), wait));
+  c.sent = c.want;
+  c.at = Date.now();
+  c.busy = true;
+  seek(Math.max(0, Math.min(c.want, scrubLast())));
+}
+function scrubArrived() {
+  if (!scrub?.busy) return;
+  scrub.busy = false;
+  clearTimeout(scrub.timer);
+  scrub.timer = 0;
+  scrubStep();
+}
+/** The playhead is being dragged and is at t now. */
+export function scrubTo(t) {
+  const s = player.get();
+  if (!s.current || !Number.isFinite(t)) return;
+  if (!scrub || Date.now() - scrub.seen > 30000) scrub = { id: s.current.videoId, sent: null, at: 0, busy: false, ended: false, timer: 0 };
+  scrub.seen = Date.now();
+  if (scrub.id !== s.current.videoId || s.status.ad) return; // another song by now, or an ad (can't be skipped through)
+  scrub.want = t;
+  scrubStep();
+}
+function songOver() {
+  if (!sleepAtEnd) return next(true);
+  pause();
+  endSleep();
+}
+/** Let go at t. */
+export function scrubEnd(t) {
+  const c = scrub;
+  scrub = null;
+  clearTimeout(c?.timer);
+  const s = player.get();
+  if (!s.current || !Number.isFinite(t) || (c && c.id !== s.current.videoId) || s.status.ad) return;
+  // it played to its end while you held it
+  if (c?.ended) return void (t >= scrubLast() ? songOver() : loadCurrent({ startAt: t }));
+  if (!c || t !== c.sent || t > scrubLast()) seek(Math.max(0, t));
 }
 let loud = { v: 50, at: 0 }; // where the slider last rested: what unmuting goes back to
 export function setVolume(v) {
@@ -680,19 +735,22 @@ export function initPlayer() {
       const s = player.get();
       if (!data?.ready) return;
       const mine = s.current && data.videoId === s.current.videoId;
+      // just jumped: a report from before it would pull the playhead back for a moment
+      const jump = aimed && mine && aimed.id === data.videoId && Date.now() - aimed.at < 1500 ? aimed : (aimed = null);
+      const there = !jump || Math.abs(data.time - jump.t) < 1.5;
+      if (there && data.state !== 3) scrubArrived();
       const status = { ...data, time: mine ? data.time : s.status.time, duration: mine && data.duration ? data.duration : s.current?.durationSec || data.duration };
+      if (!there) Object.assign(status, { time: s.status.time, at: s.status.at });
       const patch = { status, ready: true };
-      if (mine && (data.state === 1 || data.state === 3) && !s.playing && !data.ad) patch.playing = true;
+      // (a jump while paused loads for a moment too: that isn't playing)
+      if (mine && (data.state === 1 || (data.state === 3 && !(jump || scrub))) && !s.playing && !data.ad) patch.playing = true;
       if (mine && data.state === 2 && s.playing && !s.loading) patch.playing = false;
       if (mine && data.state === 1) errorSkips = 0;
       player.set(patch);
       if (mine && data.state === 1 && Date.now() - placeAt > 4000) savePlace();
     } else if (type === 'ended') {
-      if (sleepAtEnd) {
-        pause();
-        return endSleep();
-      }
-      if (data?.videoId === player.get().current?.videoId) next(true);
+      if (scrub && data?.videoId === scrub.id) return void (scrub.ended = true); // you're holding the playhead: what's next is up to you
+      if (sleepAtEnd || data?.videoId === player.get().current?.videoId) songOver();
     } else if (type === 'error') {
       const t = player.get().current;
       if (!t || (data?.videoId && data.videoId !== t.videoId)) return; // about a song you've already left

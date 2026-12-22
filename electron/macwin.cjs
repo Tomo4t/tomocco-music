@@ -449,8 +449,9 @@ function listWindows(ownPid) {
         // normal windows, plus those of the app you're in on whatever layer it uses (full-screen games)
         if (!d || pid === ownPid || (layer !== 0 && pid !== front) || num(d, 'Alpha') < 0.1) continue;
         const b = wl.get(d, wl.K.Bounds);
+        const id = num(d, 'Number'); // (goes through the same buffer as the place: so before it)
         if (!b || !wl.rect(b, buf)) continue;
-        const r = { id: num(d, 'Number'), x: Math.round(buf.readDoubleLE(0)), y: Math.round(buf.readDoubleLE(8)), width: Math.round(buf.readDoubleLE(16)), height: Math.round(buf.readDoubleLE(24)) };
+        const r = { id, x: Math.round(buf.readDoubleLE(0)), y: Math.round(buf.readDoubleLE(8)), width: Math.round(buf.readDoubleLE(16)), height: Math.round(buf.readDoubleLE(24)) };
         if (!(r.width > 120 && r.height > 80)) continue;
         if (layer && !(r.width >= 800 && r.height >= 500)) continue; // its menus and small floating things
         {

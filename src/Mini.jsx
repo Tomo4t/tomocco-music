@@ -5,6 +5,7 @@
 //   tall  – card + "Up next" list                            portrait
 // Bigger layouts get an ambient glow from the cover and the line being sung right now.
 // It has no playback logic: it shows state sent by the main window and sends commands back.
+import { dragBar } from './lib/dragbar.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { VolumeButton, InlineVolume, askPop } from './components/MiniExtras.jsx';
@@ -204,7 +205,10 @@ export default function Mini() {
 
   const c = (cmd, arg) => bridge.miniCmd(cmd, arg);
   const track = s?.track;
-  const pct = s?.duration ? Math.min(100, (t / s.duration) * 100) : 0;
+  // dragging the playhead: it stays under the pointer, the song comes along
+  const [held, setHeld] = useState(null);
+  const at = held ?? t;
+  const pct = s?.duration ? Math.min(100, (at / s.duration) * 100) : 0;
   const art = track?.thumb ? sizedThumb(track.thumb, 720) : null;
   const big = layout !== 'bar';
   const lyricLine = big && !lyrOn && (layout !== 'art' || h >= 300) ? <MiniLyric s={s} /> : null;
@@ -297,11 +301,15 @@ export default function Mini() {
 
   const progress = (
     <div
-      className="m-prog"
-      onClick={(e) => {
-        if (!s?.duration) return;
-        const r = e.currentTarget.getBoundingClientRect();
-        c('seek', ((e.clientX - r.left) / r.width) * s.duration);
+      className={'m-prog' + (held != null ? ' dragging' : '')}
+      onPointerDown={(e) => {
+        const move = (v) => (setHeld(v), c('scrub', v));
+        dragBar(e, s?.ad ? 0 : s?.duration, move, (v) => {
+          c('scrubEnd', v);
+          base.current = { t: v, at: Date.now() };
+          setT(v);
+          setHeld(null);
+        });
       }}
     >
       <div className="m-prog-track">
@@ -324,7 +332,7 @@ export default function Mini() {
 
   const times = (
     <>
-      <span className="m-time">{secToDuration(t)}</span>
+      <span className="m-time">{secToDuration(at)}</span>
       <span className="m-time right">{secToDuration(s?.duration || 0)}</span>
     </>
   );
@@ -339,14 +347,14 @@ export default function Mini() {
   );
   const ctlRow = (
     <div className="m-card-row">
-      {roomy ? <span className="m-time">{secToDuration(t)}</span> : volBtn}
+      {roomy ? <span className="m-time">{secToDuration(at)}</span> : volBtn}
       {controls}
       {roomy ? <span className="m-time right">{secToDuration(s?.duration || 0)}</span> : listBtn}
     </div>
   );
   const progRow = roomy || locked ? progress : (
     <div className="m-progrow">
-      <span className="m-time">{secToDuration(t)}</span>
+      <span className="m-time">{secToDuration(at)}</span>
       {progress}
       <span className="m-time">{secToDuration(s?.duration || 0)}</span>
     </div>
@@ -422,7 +430,7 @@ export default function Mini() {
               {tiny && listBtn}
               {showTime && (
                 <span className="m-time">
-                  {secToDuration(t)} / {secToDuration(s?.duration || 0)}
+                  {secToDuration(at)} / {secToDuration(s?.duration || 0)}
                 </span>
               )}
             </div>
