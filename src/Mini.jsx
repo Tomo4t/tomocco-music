@@ -13,7 +13,7 @@ import { useSlidePill } from './lib/slide.js';
 import { bridge } from './lib/api.js';
 import { sizedThumb, secToDuration } from './lib/parse.js';
 import { getLyrics } from './lib/lyrics.js';
-import { buildTimeline, entryAt, getOffset, nextChange, onOffsets } from './lib/lyricsync.js';
+import { buildTimeline, entryAt, getOffset, makeClock, nextChange, onOffsets } from './lib/lyricsync.js';
 
 /** Soft blurred cover behind the bigger layouts. */
 function Ambient({ url }) {
@@ -36,20 +36,25 @@ function MiniLyric({ s }) {
     if (!track?.videoId) return;
     let live = true;
     setOff(getOffset(track.videoId));
-    getLyrics({ ...track, durationSec: Math.round(s?.duration || 0) })
-      .then((l) => live && setTl(buildTimeline(l?.synced, s?.duration || 0)))
-      .catch(() => {});
+    const look = () =>
+      getLyrics({ ...track, durationSec: Math.round(s?.duration || 0) })
+        .then((l) => live && setTl(buildTimeline(l?.synced, s?.duration || 0)))
+        .catch(() => {});
+    const t = s?.duration ? void look() : setTimeout(look, 4000); // (the length tells versions of a song apart)
     const offO = onOffsets(() => setOff(getOffset(track.videoId)));
     return () => {
       live = false;
+      clearTimeout(t);
       offO();
     };
-  }, [track?.videoId]);
+  }, [track?.videoId, !!s?.duration]);
   const running = !!s?.playing && !s?.buffering;
   useEffect(() => {
     if (!tl.length) return setIdx(-1);
     let timer;
-    const now = () => (s?.time || 0) + (running ? (Date.now() - (s?.at || Date.now())) / 1000 : 0) + off;
+    const clock = makeClock(); // (knows your speakers' delay and the "Every song" setting)
+    clock.update({ time: s?.time, at: s?.at, playing: s?.playing, buffering: s?.buffering });
+    const now = () => clock.now() + off;
     const tick = () => {
       const t = now();
       const i = entryAt(tl, t);
@@ -64,7 +69,7 @@ function MiniLyric({ s }) {
   if (!tl.length) return null;
   const text = !e || e.kind === 'gap' ? '• • •' : e.kind === 'end' ? '♪' : e.text;
   return (
-    <div className="m-lyric" key={idx}>
+    <div dir="auto" className="m-lyric" key={idx}>
       {text}
     </div>
   );

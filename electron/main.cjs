@@ -58,6 +58,7 @@ let mainWin = null;
 let ytmWin = null;
 let miniWin = null;
 let loginWin = null;
+const within = (ms, p, other) => Promise.race([p, new Promise((r) => setTimeout(() => r(other), ms))]);
 let offline = false;
 let ytmReady = null; // { promise, resolve }
 let lastPlayerState = null;
@@ -123,7 +124,6 @@ function createYtmWindow() {
   // The page is usable long before its very last file has arrived, and one file that hangs must never leave the app on
   // "Connecting…": go on when it has finished, or 7 s after its text is there; if that didn't work either, load it again.
   const wc = ytmWin.webContents;
-  const within = (ms, p, other) => Promise.race([p, new Promise((r) => setTimeout(() => r(other), ms))]);
   let visit = 0; // which page load we're in
   let done = 0; // the last one that got connected
   let retries = 0;
@@ -1258,7 +1258,10 @@ function lyricsBoundsHere() {
     const ry = (b.y - src.y) / Math.max(1, src.height);
     const width = Math.min(b.width, wa.width - 20);
     const height = Math.min(b.height, wa.height - 20);
-    return { x: Math.round(wa.x + rx * wa.width), y: Math.round(wa.y + ry * wa.height), width, height };
+    // (never half on the next screen)
+    const x = Math.min(Math.round(wa.x + rx * wa.width), wa.x + wa.width - width);
+    const y = Math.min(Math.round(wa.y + ry * wa.height), wa.y + wa.height - height);
+    return { x: Math.max(wa.x, x), y: Math.max(wa.y, y), width, height };
   }
   return lyricsDefaultBounds(d);
 }
@@ -1267,8 +1270,11 @@ function lyricsBoundsHere() {
 const LYR_BLEED = 96;
 let lyrPad = { l: 0, t: 0, r: 0, b: 0 };
 let lyrPadTimer = null;
+let lyrSet = null; // the box as it was chosen, and where the window ended up (Windows rounds a little)
+const sameRect = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 function lyrBox() {
   const b = lyricsWin.getBounds();
+  if (lyrSet?.win === lyricsWin && sameRect(b, lyrSet.at)) return { ...lyrSet.box };
   return { x: b.x + lyrPad.l, y: b.y + lyrPad.t, width: b.width - lyrPad.l - lyrPad.r, height: b.height - lyrPad.t - lyrPad.b };
 }
 function lyrPadFor(b) {
@@ -1287,6 +1293,7 @@ function setLyrBox(b, animate = false) {
   lyrPad = lyrPadFor(b);
   const p = lyrPad;
   lyricsWin.setBounds({ x: b.x - p.l, y: b.y - p.t, width: b.width + p.l + p.r, height: b.height + p.t + p.b }, animate);
+  lyrSet = animate && isMac ? null : { win: lyricsWin, box: { x: b.x, y: b.y, width: b.width, height: b.height }, at: lyricsWin.getBounds() };
 }
 /** The page centres the box by these shares, so growing the window never moves the words. */
 function lyrBoxInfo(b, p) {
@@ -1301,7 +1308,11 @@ function syncLyrPad(to) {
   const send = (box) => lyricsWin && !lyricsWin.isDestroyed() && lyricsWin.webContents.send('lyrics:prefs', { box });
   if (next.l + next.t + next.r + next.b) {
     send(lyrBoxInfo(b, next));
-    lyrPadTimer = setTimeout(() => lyricsWin && !lyricsWin.isDestroyed() && settings.lyrics.locked && setLyrBox(b, !!to), 60);
+    lyrPadTimer = setTimeout(() => {
+      if (!lyricsWin || lyricsWin.isDestroyed() || !settings.lyrics.locked) return;
+      setLyrBox(b, !!to);
+      send(lyrBoxInfo(b, lyrPad)); // (once more: just opened, the page may not have been listening yet)
+    }, 60);
   } else {
     setLyrBox(b, !!to);
     lyrPadTimer = setTimeout(() => send(null), 80);
@@ -2021,7 +2032,7 @@ async function sampleBehindLyrics() {
     if (!n) throw new Error('nothing to sample');
     const lum = lumS / n;
     const busy = Math.sqrt(Math.max(0, lum2 / n - lum * lum)); // how busy/contrasty the area is
-    const blank = r + g + b === 0 && !(isMac && systemPreferences.getMediaAccessStatus('screen') === 'granted'); // no permission yet: macOS hands back a black picture
+    const blank = isMac && r + g + b === 0 && !(systemPreferences.getMediaAccessStatus('screen') === 'granted'); // no permission yet: macOS hands back a black picture
     sendAdapt(blank ? { status: 'needs-permission' } : { status: 'ok', lum, busy, rgb: [Math.round(r / n), Math.round(g / n), Math.round(b / n)] });
   } catch {
     sendAdapt({ status: 'unavailable' });
@@ -2094,6 +2105,13 @@ ipcMain.handle('ytm:timedLyrics', async (_e, browseId) => {
   return ytmExec(`window.__tm.timedLyrics && window.__tm.timedLyrics(${JSON.stringify(browseId)})`);
 });
 ipcMain.handle('ytm:accounts', () => ytmExec('window.__tm.accounts()'));
+// does YouTube Music answer right now? (asked by the hidden player, from its own site)
+ipcMain.handle('ytm:reachable', async (e) => {
+  if (!fromMain(e) || !ytmWin || ytmWin.isDestroyed()) return true;
+  const ask = "fetch('/generate_204?' + Date.now(), { cache: 'no-store' }).then((r) => r.status < 500, () => false)";
+  // (no answer within 5 seconds counts as no internet here)
+  return within(5000, ytmWin.webContents.mainFrame.executeJavaScript(ask, true).catch(() => false), false);
+});
 ipcMain.handle('ytm:api', async (_e, endpoint, body, acct) => {
   if (typeof endpoint !== 'string' || !ALLOWED_ENDPOINT.test(endpoint)) throw new Error('bad endpoint');
   const who = acct && Number.isInteger(acct.u) ? { u: acct.u, p: /^\d+$/.test(acct.p || '') ? acct.p : null } : null;
@@ -2204,7 +2222,7 @@ ipcMain.handle('lyrics:set', (_e, p) => setLyricsPref(p || {}));
 ipcMain.handle('lyrics:prefs', (e) => {
   // (the page is listening now: what was sent while it was still loading got lost)
   if (lyricsWin && !lyricsWin.isDestroyed() && e.sender === lyricsWin.webContents && lastPlayerState) e.sender.send('player:state', lastPlayerState);
-  return { ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac, rest: lyrResting, canGlass: isMac || process.platform === 'win32', ...(lyricsWin && !lyricsWin.isDestroyed() && lyrPad.l + lyrPad.t + lyrPad.r + lyrPad.b ? { box: lyrBoxInfo(lyrBox(), lyrPad) } : {}) };
+  return { ...settings.lyrics, open: !!(lyricsWin && !lyricsWin.isDestroyed()), isMac, rest: lyrResting, canGlass: isMac || (process.platform === 'win32' && Number(require('os').release().split('.')[2]) >= 22621), ...(lyricsWin && !lyricsWin.isDestroyed() && lyrPad.l + lyrPad.t + lyrPad.r + lyrPad.b ? { box: lyrBoxInfo(lyrBox(), lyrPad) } : {}) };
 });
 ipcMain.on('lbadge:click', (e) => {
   if (!lyrBadge || e.sender !== lyrBadge.webContents) return;

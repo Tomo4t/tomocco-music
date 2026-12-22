@@ -5,6 +5,7 @@
 // - On the chorus, little sparks drift up from the sung word on the beat.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { onFeatures } from '../lib/audiofx.js';
+import { joined, rtl } from '../lib/lyricsync.js';
 
 const VOWEL = /[aeiouyàáâãäåèéêëìíîïòóôõöùúûüýÿæœаеёиоуыэюяαεηιουω]/i;
 
@@ -88,7 +89,7 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true, echo = 
     () =>
       words.map((w, k) => {
         const nt = k + 1 < words.length ? words[k + 1].t : entry.sungEnd || w.t + 0.6;
-        return { dur: Math.max(0.12, Math.min(4, nt - w.t)), sv: stretchIndex(w.text) };
+        return { dur: Math.max(0.12, Math.min(4, nt - w.t)), sv: joined.test(w.text) ? -1 : stretchIndex(w.text) };
       }),
     [entry]
   );
@@ -149,11 +150,12 @@ export function SungLine({ entry, nowFn, chorus = false, sparkle = true, echo = 
       <i ref={rootRef} className="sw-anchor" aria-hidden />
       {words.map((w, k) => {
         const st = k < wi ? 'done' : k === wi ? 'cur' : 'todo';
-        const chars = [...w.text];
+        const whole = joined.test(w.text);
+        const chars = whole ? [w.text] : [...w.text];
         const n = chars.length;
         return (
           <Fragment key={k}>
-            <span className={'sw ' + st} ref={k === wi ? curEl : null} style={{ '--wd': info[k].dur.toFixed(3) + 's', '--n': n }}>
+            <span className={'sw ' + st + (whole ? ' whole' : '') + (rtl(w.text) ? ' rtl' : '')} ref={k === wi ? curEl : null} style={{ '--wd': info[k].dur.toFixed(3) + 's', '--n': n }}>
               {chars.map((ch, j) => (
                 <Fragment key={j}>
                   {j === info[k].sv ? (

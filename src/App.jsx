@@ -231,7 +231,7 @@ function useMiniBridge() {
         .slice(0, 6)
         .map((t) => ({ title: t.title, artists: t.artists, thumb: t.thumb, videoId: t.videoId, smart: !!t.smart, uid: t._uid }));
       bridge.sendPlayerState({
-        track: s.current ? { title: s.current.title, artists: s.current.artists, thumb: s.current.thumb, videoId: s.current.videoId, smart: !!s.current.smart } : null,
+        track: s.current ? { title: s.current.title, artists: s.current.artists, thumb: s.current.thumb, videoId: s.current.videoId, album: s.current.album, smart: !!s.current.smart } : null,
         smart: !!s.current?.smart,
         smartOn: s.smart,
         canSmart: P.canSmart(ctx),
@@ -243,7 +243,8 @@ function useMiniBridge() {
         time: s.status.time || 0,
         at: s.status.at || Date.now(),
         buffering: s.status.state === 3,
-        duration: s.status.duration || s.current?.durationSec || 0,
+        // (until the player has the new song, its status is still about the last one)
+        duration: (s.status.videoId && s.status.videoId !== s.current?.videoId ? 0 : s.status.duration) || s.current?.durationSec || 0,
         shuffle: s.shuffle,
         repeat: s.repeat,
         ad: !!s.status.ad,
@@ -439,6 +440,12 @@ export default function App() {
     return () => (window.removeEventListener('online', retry), clearInterval(iv));
   }, [offline]);
 
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(t);
+  }, []);
+
   if (auth.loggedIn === null)
     return (
       <div className="boot">
@@ -446,6 +453,11 @@ export default function App() {
           <Icon.Play size={34} />
         </div>
         <p className="muted">Connecting to YouTube Music…</p>
+        {slow && (
+          <button className="pill-btn ghost small" onClick={ownFiles}>
+            Just play my own files
+          </button>
+        )}
       </div>
     );
   if (!auth.loggedIn && !offline) return <SignIn state={auth} onFiles={ownFiles} />;

@@ -4,24 +4,37 @@
 /** Parse LRC, including enhanced word tags: [00:12.34]<00:12.34>Hello <00:12.80>world */
 export function parseLRC(lrc) {
   const lines = [];
+  // [offset:+500] = the whole file half a second sooner
+  const early = (Number(/\[offset:\s*([+-]?\d+)\s*\]/i.exec(String(lrc || ''))?.[1]) || 0) / 1000;
+  const secs = (min, sec) => Math.max(0, parseInt(min, 10) * 60 + parseFloat(sec.replace(/[,:]/, '.')) - early);
   for (const raw of String(lrc || '').split(/\r?\n/)) {
-    const tags = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    const tags = [...raw.matchAll(/\[(\d+):(\d+(?:[.,:]\d+)?)\]/g)]; // (some files write 00:10:50 or 00:10,50)
     if (!tags.length) continue;
     const body = raw.replace(/\[[^\]]*\]/g, '');
     let words = null;
-    if (/<\d+:\d+(?:\.\d+)?>/.test(body)) {
+    if (/<\d+:\d+(?:[.,:]\d+)?>/.test(body)) {
       words = [];
-      for (const m of body.matchAll(/<(\d+):(\d+(?:\.\d+)?)>([^<]*)/g)) {
+      for (const m of body.matchAll(/<(\d+):(\d+(?:[.,:]\d+)?)>([^<]*)/g)) {
         const text = m[3];
-        if (text.trim()) words.push({ t: parseInt(m[1], 10) * 60 + parseFloat(m[2]), text: text.trim() });
+        if (text.trim()) words.push({ t: secs(m[1], m[2]), text: text.trim() });
       }
       if (!words.length) words = null;
     }
     const text = body.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
-    for (const m of tags) lines.push({ t: parseInt(m[1], 10) * 60 + parseFloat(m[2]), text, words });
+    // a line that comes back has its word times written once: move them along
+    const from = words && tags.map((m) => secs(m[1], m[2])).sort((a, b) => Math.abs(a - words[0].t) - Math.abs(b - words[0].t))[0];
+    for (const m of tags) {
+      const t = secs(m[1], m[2]);
+      lines.push({ t, text, words: words && t !== from ? words.map((w) => ({ ...w, t: w.t + t - from })) : words });
+    }
   }
   return lines.sort((a, b) => a.t - b.t);
 }
+
+/** Scripts whose letters join or stack (Arabic, Indian scripts, Thai...): such a word is always drawn in one piece. */
+export const joined = /[\u0600-\u08ff\u0900-\u0dff\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\ufb50-\ufdff\ufe70-\ufeff]/;
+/** Does this read from right to left? (the first real letter decides) */
+export const rtl = (text) => /^[^\p{L}]*[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u.test(String(text || ''));
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -311,26 +324,46 @@ export function clearRetime(id) {
   try {
     localStorage.removeItem(RT_KEY(id));
   } catch {}
+  window.dispatchEvent(new CustomEvent('tm-retime', { detail: id }));
 }
+/** Somebody pressed Reset for this song, here or in another window. */
+export function onRetimeReset(id, cb) {
+  const here = (e) => e.detail === id && cb();
+  const there = (e) => e.key === RT_KEY(id) && e.newValue == null && cb();
+  window.addEventListener('tm-retime', here);
+  window.addEventListener('storage', there);
+  return () => {
+    window.removeEventListener('tm-retime', here);
+    window.removeEventListener('storage', there);
+  };
+}
+const REACH = 2.8; // a file can be this many seconds off
+const SAME = 0.35; // readings this close agree
 export function makeRetimer(id, base, onChange, { trusted = false } = {}) {
   // base: [{t, text, words?}] from the lyric file (only lines with text)
+  // Two steps: first find out how far the whole file is off (several phrase starts have to agree, so one shout or
+  // guitar pick-up moves nothing), then follow the single lines around that.
   const saved = readRetime(id);
-  const corr = new Map(saved && saved.n === base.length ? Object.entries(saved.corr || {}).map(([k, v]) => [Number(k), v]) : []);
-  const deltaAt = (i) => {
-    if (corr.has(i)) return corr.get(i) - base[i].t;
-    let p = -1;
-    let q = -1;
-    for (let k = i - 1; k >= 0; k--) if (corr.has(k)) (p = k), (k = -1);
-    for (let k = i + 1; k < base.length; k++) if (corr.has(k)) (q = k), (k = base.length);
-    const dp = p >= 0 ? corr.get(p) - base[p].t : null;
-    const dq = q >= 0 ? corr.get(q) - base[q].t : null;
+  const good = saved && saved.v === 2 && saved.n === base.length;
+  const corr = new Map(good ? Object.entries(saved.corr || {}).map(([k, v]) => [Number(k), v]) : []);
+  let shift = good && Number.isFinite(saved.shift) ? saved.shift : null; // null: not known yet
+  const firm = new Set(good ? saved.firm || [] : []); // readings that agree with their neighbours: lines in between follow these
+  let heard = []; // the last phrase starts
+  const own = (i) => corr.get(i) - base[i].t;
+  const around = (i, skip) => {
+    let p = i - 1;
+    let q = i + 1;
+    while (p >= 0 && (p === skip || !firm.has(p))) p--;
+    while (q < base.length && (q === skip || !firm.has(q))) q++;
+    const dp = p >= 0 ? own(p) : null;
+    const dq = q < base.length ? own(q) : null;
     if (dp != null && dq != null) return dp + ((dq - dp) * (i - p)) / (q - p);
-    return dp ?? dq ?? 0;
+    return dp ?? dq ?? shift ?? 0;
   };
-  const eff = (i) => base[i].t + deltaAt(i);
+  const deltaAt = (i) => (corr.has(i) ? own(i) : around(i));
   const stats = () => {
-    const ds = [...corr.entries()].map(([i, c]) => c - base[i].t).sort((a, b) => a - b);
-    if (ds.length < 4) return { fixed: false, n: ds.length };
+    const ds = [...corr.keys()].map(own).sort((a, b) => a - b);
+    if (ds.length < 4) return { fixed: false, n: ds.length, med: ds[ds.length >> 1] };
     const med = ds[ds.length >> 1];
     const mad = ds.map((d) => Math.abs(d - med)).sort((a, b) => a - b)[ds.length >> 1];
     return { fixed: mad > 0.3 || ds[ds.length - 1] - ds[0] > 1.2 || Math.abs(med) > 0.6, n: ds.length, med };
@@ -349,9 +382,56 @@ export function makeRetimer(id, base, onChange, { trusted = false } = {}) {
   const save = () => {
     const st = stats();
     try {
-      localStorage.setItem(RT_KEY(id), JSON.stringify({ n: base.length, corr: Object.fromEntries(corr), fixed: st.fixed, count: st.n }));
+      localStorage.setItem(RT_KEY(id), JSON.stringify({ v: 2, n: base.length, shift, corr: Object.fromEntries(corr), firm: [...firm], fixed: st.fixed, count: st.n }));
     } catch {}
     onChange(adjusted(), st);
+  };
+  const nearest = (t, at) => {
+    let best = -1;
+    let bestD = 1e9;
+    for (let i = 0; i < base.length; i++) {
+      const d = Math.abs(at(i) - t);
+      if (d < bestD) (bestD = d), (best = i);
+    }
+    return { best, bestD };
+  };
+  /** How many of the phrase starts fall on a line if the file is off by d. */
+  const votes = (d) => {
+    const hits = [];
+    for (const t of heard) {
+      const { best, bestD } = nearest(t, (i) => base[i].t + d);
+      if (bestD < SAME) hits.push(t - base[best].t);
+    }
+    return hits;
+  };
+  const findShift = () => {
+    // (once known: where the lines around it say each line is, so a file that slowly drifts stays followed)
+    const now = shift == null ? votes(0).length : heard.filter((t) => nearest(t, (i) => base[i].t + around(i, i)).bestD < SAME).length;
+    let best = null;
+    for (const t of heard)
+      for (const l of base) {
+        const d = t - l.t;
+        if (Math.abs(d) > REACH) continue;
+        const h = votes(d);
+        if (!best || h.length > best.h.length || (h.length === best.h.length && Math.abs(d) < Math.abs(best.d) - 0.05)) best = { d, h };
+      }
+    if (shift == null && now >= 2 && (!best || now >= best.h.length)) return 0; // the file is right as it is
+    if (best && best.h.length >= 3 && best.h.length >= now + 2) return best.h.sort((a, b) => a - b)[best.h.length >> 1];
+    return shift;
+  };
+  const read = (t) => {
+    const { best, bestD } = nearest(t, (i) => base[i].t + deltaAt(i));
+    if (best < 0 || bestD > 1.4) return;
+    const eff = (i) => base[i].t + deltaAt(i);
+    if (!((best === 0 || eff(best - 1) < t - 0.35) && (best === base.length - 1 || eff(best + 1) > t + 0.35))) return;
+    const old = corr.get(best);
+    // refine slowly if we already had a reading, so one stray onset can't wreck it
+    corr.set(best, old == null ? t : old * 0.6 + t * 0.4);
+    // like the lines around it? Then the ones in between may follow
+    const d = own(best);
+    const close = [best - 3, best - 2, best - 1, best + 1, best + 2, best + 3].filter((i) => corr.has(i) && Math.abs(own(i) - d) < SAME);
+    if (Math.abs(around(best, best) - d) < SAME || close.length) (firm.add(best), close.forEach((i) => firm.add(i)));
+    else firm.delete(best);
   };
   let quiet = 0;
   let lastT = -1;
@@ -360,26 +440,21 @@ export function makeRetimer(id, base, onChange, { trusted = false } = {}) {
     const dt = lastT < 0 ? 0 : Math.max(0, Math.min(0.2, f.t - lastT));
     const jumped = lastT >= 0 && Math.abs(f.t - lastT) > 1.5;
     lastT = f.t;
-    if (jumped) return (quiet = 0);
-    if (f.v < 0.2) return (quiet += dt);
+    if (jumped) return (quiet = 0), void (heard = []);
+    if (f.v < 0.2) return void (quiet += dt);
     if (quiet >= 0.4 && f.v > 0.42) {
-      // which line is this phrase? the one whose (current best) start is nearest
-      let best = -1;
-      let bestD = 1e9;
-      for (let i = 0; i < base.length; i++) {
-        const d = Math.abs(eff(i) - f.t);
-        if (d < bestD) (bestD = d), (best = i);
-      }
-      const near = corr.size ? 1.4 : 2.8; // once we know the song's drift, only nearby lines
-      if (best >= 0 && bestD < near) {
-        const prevOk = best === 0 || eff(best - 1) < f.t - 0.35;
-        const nextOk = best === base.length - 1 || eff(best + 1) > f.t + 0.35;
-        if (prevOk && nextOk) {
-          const old = corr.get(best);
-          // refine slowly if we already had a reading, so one stray onset can't wreck it
-          corr.set(best, old == null ? f.t - 0.05 : old * 0.6 + (f.t - 0.05) * 0.4);
-          save();
-        }
+      const t = f.t - 0.05;
+      heard = [...heard, t].slice(-8);
+      const was = shift;
+      shift = findShift();
+      if (shift != null) {
+        if (shift !== was) {
+          // known now (or known better): read the starts heard so far again
+          corr.clear();
+          firm.clear();
+          heard.forEach(read);
+        } else read(t);
+        save();
       }
     }
     quiet = 0;

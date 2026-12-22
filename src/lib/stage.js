@@ -1,5 +1,6 @@
 // The full-screen lyric show: puts the director's layouts (stagelayout.js) on the screen and keeps them alive.
 // It knows the screen from the app: a coarse map of detail / movement / colours, the open windows, the pointer.
+import { joined } from './lyricsync.js';
 import { costMap, layoutLine, freeRects, outer, safeArea } from './stagelayout.js';
 import { LOOKS, loadLooks, lookFor, lookReady } from './looks.js';
 import { BeatShow, plainSpots } from './beatshow.js';
@@ -21,7 +22,6 @@ function heldVowel(word) {
   const last = at[at.length - 1];
   return at.length > 1 && last >= c.length - 2 && /e/i.test(c[last]) && c.length > 2 ? at[at.length - 2] : last;
 }
-const joined = /[\u0600-\u06ff\u0750-\u077f\ufb50-\ufeff]/; // Arabic letters connect: never split those words
 const mixn = (a, b, t) => a + (b - a) * t;
 const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180); // distance between two hues
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -720,6 +720,7 @@ export class Stage {
     r.className = 'st-r';
     const tx = document.createElement('div');
     tx.className = 'st-t';
+    tx.dir = 'auto';
     r.appendChild(tx);
     this.decorate(r, it);
     el.appendChild(r);

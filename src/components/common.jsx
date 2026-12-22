@@ -346,13 +346,13 @@ function Equalizer() {
 }
 
 /** Spotify-style track table. */
-export function TrackList({ tracks, context, showAlbum = true, showArtwork = true, numbered = true, onRemove, compact = false, startIndex = 0 }) {
+export function TrackList({ tracks, context, showAlbum = true, showArtwork = true, numbered = true, onRemove, compact = false, startIndex = 0, all = null }) {
   const cur = useStore(player, (s) => ({ id: s.current?.videoId, playing: s.playing, ctx: s.context?.id }));
   const liked = useStore(library, (s) => s.version);
   const [sel, setSel] = useState(-1);
   const likedSet = library.get().liked;
   void liked;
-  const playAt = (i) => playContext(tracks, i, context);
+  const playAt = (i) => playContext(all || tracks, i, context); // (all: the list goes on past the rows shown)
   return (
     <div className={'tracklist' + (showAlbum ? '' : ' no-album') + (compact ? ' compact' : '')}>
       {!compact && (

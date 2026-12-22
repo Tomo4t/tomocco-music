@@ -8,6 +8,9 @@ let ready = false;
 let clientId = '';
 let enabled = false;
 let retryT = null;
+let offT = null;
+let trying = null; // a connection being made
+let shown = null; // when the song began, as Discord shows it
 let lastKey = '';
 let pending = null; // activity waiting for the connection
 let lastSent = 0;
@@ -54,14 +57,17 @@ function scheduleRetry() {
 
 function connect(i = 0) {
   clearTimeout(retryT);
-  if (!enabled || !clientId || sock) return;
+  if (!enabled || !clientId || sock || trying) return;
   if (i > 9) {
     setStatus('no-discord');
     return scheduleRetry();
   }
   const s = net.createConnection(ipcPath(i));
+  const id = clientId;
+  trying = s;
   let buf = Buffer.alloc(0);
   s.once('error', () => {
+    trying = null;
     s.removeAllListeners();
     try {
       s.destroy();
@@ -70,9 +76,11 @@ function connect(i = 0) {
     connect(i + 1);
   });
   s.once('connect', () => {
-    sock = s;
+    trying = null;
     s.removeAllListeners('error');
     s.on('error', () => {});
+    if (!enabled || id !== clientId) return s.destroy(), connect(); // changed in the meantime
+    sock = s;
     s.on('close', () => {
       cleanup();
       setStatus(enabled ? 'no-discord' : 'off');
@@ -90,13 +98,21 @@ function connect(i = 0) {
         } catch {}
         buf = buf.slice(8 + len);
         if (op === 3) s.write(frame(4, msg));
-        else if (op === 2) cleanup();
+        else if (op === 2) {
+          // Discord hangs up and says why. 4000 = no such application: asking again won't help
+          cleanup();
+          if (msg && msg.code === 4000) return setStatus('bad-id');
+          setStatus('no-discord');
+          return scheduleRetry();
+        }
         else if (msg && msg.evt === 'READY') {
           ready = true;
           setStatus('connected');
           lastKey = '';
+          shown = null;
           if (pending !== null) flush();
-        } else if (msg && msg.evt === 'ERROR') setStatus('error: ' + (msg.data && msg.data.message ? msg.data.message : 'unknown'));
+        } else if (msg && msg.cmd === 'SET_ACTIVITY' && !msg.evt) setStatus('connected');
+        else if (msg && msg.evt === 'ERROR') setStatus('error: ' + (msg.data && msg.data.message ? msg.data.message : 'unknown'));
       }
     });
     s.write(frame(0, { v: 1, client_id: clientId }));
@@ -117,6 +133,9 @@ function flush() {
   }, wait);
 }
 
+/** Discord wants 2 to 128 characters. */
+const fit = (s) => (s.length < 2 ? `“${s}”` : s).slice(0, 128).replace(/[\ud800-\udbff]$/, ''); // (never half an emoji)
+
 /** Feed it the player state; it decides when Discord needs an update. */
 function update(st, opts = {}) {
   if (!enabled) return;
@@ -128,10 +147,10 @@ function update(st, opts = {}) {
     const elapsed = (st.time || 0) + (st.playing ? (Date.now() - (st.at || Date.now())) / 1000 : 0);
     activity = {
       type: 2, // "Listening to"
-      details: String(tr.title || 'Unknown').slice(0, 128),
-      state: (st.playing ? 'by ' + (artists || 'Unknown artist') : 'Paused · ' + (artists || '')).slice(0, 128),
-      assets: thumb ? { large_image: thumb, large_text: String(tr.title || '').slice(0, 128) } : undefined,
-      buttons: tr.videoId ? [{ label: 'Listen on YouTube Music', url: 'https://music.youtube.com/watch?v=' + tr.videoId }] : undefined,
+      details: fit(String(tr.title || 'Unknown')),
+      state: (st.playing ? 'by ' + (artists || 'Unknown artist') : 'Paused · ' + (artists || '')).slice(0, 128).replace(/[\ud800-\udbff]$/, ''),
+      assets: thumb ? { large_image: thumb, large_text: fit(String(tr.title || 'Unknown')) } : undefined,
+      buttons: tr.videoId && !String(tr.videoId).startsWith('local:') ? [{ label: 'Listen on YouTube Music', url: 'https://music.youtube.com/watch?v=' + tr.videoId }] : undefined,
       instance: false,
     };
     if (st.playing && st.duration > 0) {
@@ -140,17 +159,19 @@ function update(st, opts = {}) {
     }
   }
   // only talk to Discord when something a viewer would notice changed (song, play/pause, a seek)
-  const startBucket = activity && activity.timestamps ? Math.round(activity.timestamps.start / 3000) : 0;
-  const key = activity ? [tr.videoId, st.playing ? 1 : 0, startBucket].join('|') : 'none';
-  if (key === lastKey) return;
+  const start = activity && activity.timestamps ? activity.timestamps.start : 0;
+  const key = activity ? [tr.videoId, st.playing ? 1 : 0, start ? 1 : 0].join('|') : 'none';
+  if (key === lastKey && Math.abs(start - (shown || 0)) < 3000) return;
   lastKey = key;
+  shown = start;
   pending = activity;
   if (ready) flush();
-  else connect();
+  else if (status !== 'bad-id') connect();
 }
 
 function configure({ on, id, onStatus: cb }) {
   if (cb) onStatus = cb;
+  clearTimeout(offT);
   const idChanged = (id || '') !== clientId;
   enabled = !!on && !!id;
   clientId = id || '';
@@ -160,15 +181,16 @@ function configure({ on, id, onStatus: cb }) {
         sock.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid }, nonce: 'clear' + Date.now() }));
       } catch {}
     }
-    setTimeout(cleanup, 200);
+    offT = setTimeout(cleanup, 200);
     clearTimeout(retryT);
     lastKey = '';
     setStatus(on && !id ? 'needs-id' : 'off');
     return;
   }
-  if (idChanged) cleanup();
-  setStatus('connecting');
   lastKey = '';
+  if (idChanged) cleanup();
+  if (ready) return setStatus('connected');
+  setStatus('connecting');
   connect();
 }
 

@@ -9,10 +9,13 @@ function load(guard) {
   if (api || off) return api;
   try {
     // its own crash guard: if loading ever takes the app down, it stays off next time
+    // (three times in a row: once can be a power cut at just that moment)
+    let tries = 0;
     try {
-      if (guard && JSON.parse(fs.readFileSync(guard, 'utf8')).busy) return (off = true), null;
+      if (guard) tries = Number(JSON.parse(fs.readFileSync(guard, 'utf8')).busy) || 0;
     } catch {}
-    if (guard) fs.writeFileSync(guard, '{"busy":true}');
+    if (tries >= 3) return (off = true), null;
+    if (guard) fs.writeFileSync(guard, JSON.stringify({ busy: tries + 1 }));
     const koffi = require('koffi');
     const u = koffi.load('user32.dll');
     const dwm = koffi.load('dwmapi.dll');

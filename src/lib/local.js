@@ -15,24 +15,33 @@ const toTrack = (f) => ({
   duration: f.dur ? secToDuration(f.dur) : '',
   thumb: f.cover ? 'tmlocal://cover/' + f.id : null,
 });
-const take = (r) => r && local.set({ tracks: r.tracks.map(toTrack), folders: r.folders, loaded: true, busy: null });
+let scans = 0; // progress can still come in after the answer: that would look busy for ever
+const scan = async (ask) => {
+  scans++;
+  try {
+    return await ask().catch(() => null);
+  } finally {
+    if (!--scans) local.set({ busy: null });
+  }
+};
+const take = (r) => r && local.set({ tracks: r.tracks.map(toTrack), folders: r.folders, loaded: true });
 export async function loadLocal() {
   if (!bridge.localList) return;
   take(await bridge.localList().catch(() => null));
-  bridge.onLocalProgress?.((p) => local.set({ busy: p }));
+  bridge.onLocalProgress?.((p) => scans && local.set({ busy: p }));
   if (local.get().folders.length) rescan(); // pick up new files quietly
 }
 export async function rescan() {
   local.set({ busy: local.get().busy || { done: 0, total: 0 } });
-  take(await bridge.localScan().catch(() => null));
-  local.set({ busy: null });
+  take(await scan(() => bridge.localScan()));
 }
 export async function addFolder() {
-  const r = await bridge.localAdd().catch(() => null);
+  const r = await scan(() => bridge.localAdd());
   if (!r) return;
   take(r);
   toast(`${r.tracks.length} songs on this computer`);
 }
 export async function removeFolder(f) {
-  take(await bridge.localRemove(f).catch(() => null));
+  local.set({ folders: local.get().folders.filter((x) => x !== f) });
+  take(await scan(() => bridge.localRemove(f)));
 }

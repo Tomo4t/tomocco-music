@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { onFeatures } from './audiofx.js';
 import { alignWords } from './align.js';
-import { getAutoOffset, makeCalibrator, makeRetimer } from './lyricsync.js';
+import { getAutoOffset, makeCalibrator, makeRetimer, onRetimeReset } from './lyricsync.js';
 
 export function useAutoOffset(videoId, timeline, manualOff, enabled) {
   const [auto, setAuto] = useState(() => getAutoOffset(videoId));
@@ -26,12 +26,16 @@ export function useRetimed(videoId, synced, trusted = false) {
     if (!videoId || !synced?.length) return setOut({ lines: synced, fixed: false, n: 0 });
     const base = synced.filter((l) => l.text);
     const empties = synced.filter((l) => !l.text);
-    const feed = makeRetimer(videoId, base, (adj, st) => {
+    let feed;
+    const start = () => (feed = makeRetimer(videoId, base, (adj, st) => {
       // keep the file's empty lines (instrumental breaks) where they were, relative to their neighbours
       const merged = [...adj, ...empties].sort((a, b) => a.t - b.t);
       setOut({ lines: merged, fixed: st.fixed, n: st.n });
-    }, { trusted });
-    return onFeatures((f) => 'o' in f && feed(f));
+    }, { trusted }));
+    start();
+    const off1 = onRetimeReset(videoId, start);
+    const off2 = onFeatures((f) => 'o' in f && feed(f));
+    return () => (off1(), off2());
   }, [videoId, synced, trusted]);
   return out;
 }

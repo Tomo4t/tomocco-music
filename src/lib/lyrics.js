@@ -6,7 +6,7 @@ const cache = new Map();
 
 const clean = (s = '') => s.replace(/\s*[([](feat|ft|with|prod)[^)\]]*[)\]]/gi, '').replace(/\s*-\s*(remaster|live|official).*$/i, '').trim();
 
-async function lrclib(track) {
+async function lrclib(track, problem) {
   const artist = track.artists?.[0]?.name || '';
   const q = new URLSearchParams({ track_name: clean(track.title), artist_name: artist });
   if (track.album?.name) q.set('album_name', track.album.name);
@@ -17,7 +17,10 @@ async function lrclib(track) {
       const j = await r.json();
       if (j.syncedLyrics || j.plainLyrics) return j;
     }
-  } catch {}
+    else if (r.status !== 404) problem();
+  } catch {
+    problem();
+  }
   try {
     const r = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ track_name: clean(track.title), artist_name: artist }).toString());
     if (r.ok) {
@@ -27,8 +30,10 @@ async function lrclib(track) {
         .filter((x) => x.syncedLyrics || x.plainLyrics)
         .sort((a, b) => Math.abs((a.duration || 0) - dur) - Math.abs((b.duration || 0) - dur) || (b.syncedLyrics ? 1 : 0) - (a.syncedLyrics ? 1 : 0))[0];
       if (best && (!dur || Math.abs((best.duration || dur) - dur) < 8)) return best;
-    }
-  } catch {}
+    } else if (r.status !== 404) problem();
+  } catch {
+    problem();
+  }
   return null;
 }
 
@@ -71,6 +76,7 @@ export async function getLyrics(track) {
   if (!track?.videoId) return null;
   if (cache.has(track.videoId)) return cache.get(track.videoId);
   const isFile = track.videoId.startsWith('local:');
+  let failed = false; // no answer (no internet, asked too often), which isn't the same as no lyrics
   const p = (async () => {
     // your own files: remember their lyrics, so they work without internet too
     if (isFile) {
@@ -80,9 +86,11 @@ export async function getLyrics(track) {
       } catch {}
     }
     // ask both at once (faster), then pick the best timing
-    const [t, l] = await Promise.all([api.getTimedLyricsYTM(track.videoId).catch(() => null), lrclib(track).catch(() => null)]);
+    const [t, l] = await Promise.all([api.getTimedLyricsYTM(track.videoId).catch(() => null), lrclib(track, () => (failed = true)).catch(() => null)]);
     const ytm = t?.lines?.some((x) => x.text) ? t.lines : null;
-    const lrc = l?.syncedLyrics ? parseLRC(l.syncedLyrics) : null;
+    const timed = l?.syncedLyrics ? parseLRC(l.syncedLyrics) : null;
+    const lrc = timed?.length ? timed : null;
+    if (l && !l.plainLyrics && !lrc && l.syncedLyrics) l.plainLyrics = l.syncedLyrics; // "synced" without any times
     const plainOf = (ls) => ls.filter((x) => x.text).map((x) => x.text).join('\n');
     // 1) word-by-word timing (some LRCLIB files have it): exact words, lined up to this recording
     if (lrc && lrc.some((x) => x.words)) {
@@ -102,6 +110,7 @@ export async function getLyrics(track) {
     return { synced: null, plain: null, source: null };
   })();
   cache.set(track.videoId, p);
+  p.then((r) => failed && !r?.synced && cache.get(track.videoId) === p && cache.delete(track.videoId)).catch(() => cache.delete(track.videoId)); // ask again next time
   if (isFile)
     p.then((l) => {
       if (l?.synced || l?.plain) localStorage.setItem('tm.lyr.' + track.videoId, JSON.stringify(l));

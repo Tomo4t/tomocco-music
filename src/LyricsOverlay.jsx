@@ -21,7 +21,7 @@ import { css, hex, lum, readable } from './lib/contrast.js';
 const COLORS = { white: '#ECECF0', yellow: '#F5D76E', cyan: '#7FD8F5', pink: '#F59AC8', mint: '#8BE3B5', lilac: '#B9A6F5' };
 const FONTS = {
   system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif',
-  rounded: 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", -apple-system, sans-serif',
+  rounded: 'ui-rounded, "SF Pro Rounded", "TM Fredoka", "Nunito", "Varela Round", -apple-system, "Segoe UI", sans-serif',
   serif: 'ui-serif, "New York", Georgia, "Times New Roman", serif',
   mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
 };
@@ -74,13 +74,17 @@ export default function LyricsOverlay() {
     if (!s?.track) return setLyr(null);
     let live = true;
     setLyr({ loading: true });
-    getLyrics({ ...s.track, durationSec: Math.round(s.duration || 0) })
-      .then((l) => live && setLyr(l || { none: true }))
-      .catch(() => live && setLyr({ none: true }));
+    const look = () =>
+      getLyrics({ ...s.track, durationSec: Math.round(s.duration || 0) })
+        .then((l) => live && setLyr(l || { none: true }))
+        .catch(() => live && setLyr({ none: true }));
+    // the length tells versions of a song apart: wait a moment for it if it isn't known yet
+    const t = s.duration ? void look() : setTimeout(look, 4000);
     return () => {
       live = false;
+      clearTimeout(t);
     };
-  }, [trackId]);
+  }, [trackId, !!s?.duration]);
 
   useEffect(() => {
     document.documentElement.style.setProperty('--accent', s?.accent || '#D9553F');
@@ -260,7 +264,7 @@ export default function LyricsOverlay() {
     if (l.kind === 'blank') return <div key={l.key} className={'lyo-line ' + l.role} aria-hidden />;
     if (l.kind === 'text')
       return (
-        <div key={l.key} className={'lyo-line ' + l.role}>
+        <div key={l.key} dir="auto" className={'lyo-line ' + l.role}>
           {l.text}
           {l.beat && <BeatLine />}
         </div>
@@ -289,13 +293,13 @@ export default function LyricsOverlay() {
     const e = l.e;
     if (l.role !== 'now') {
       return (
-        <div key={l.key} className={'lyo-line ' + l.role}>
+        <div key={l.key} dir="auto" className={'lyo-line ' + l.role}>
           {e.text}
         </div>
       );
     }
     return (
-      <div key={l.key} className={'lyo-line now' + (e.chorus ? ' chorus' : '')}>
+      <div key={l.key} dir="auto" className={'lyo-line now' + (e.chorus ? ' chorus' : '')}>
         <SungLine
           entry={e}
           nowFn={now}
@@ -482,7 +486,7 @@ export default function LyricsOverlay() {
       <div className="lyo-box" ref={boxRef} style={{ '--fit': fit }}>
         {shown.map(renderSlot)}
         {outgoing && (prefs.lines ?? 2) < 3 && (
-          <div className="lyo-out" key={'out' + outgoing.key} aria-hidden>
+          <div dir="auto" className="lyo-out" key={'out' + outgoing.key} aria-hidden>
             <div>{outgoing.text}</div>
           </div>
         )}

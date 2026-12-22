@@ -8,6 +8,7 @@ const on = (channel) => (fn) => {
 };
 
 contextBridge.exposeInMainWorld('tm', {
+  reachable: () => ipcRenderer.invoke('ytm:reachable'),
   api: (endpoint, body, acct) => ipcRenderer.invoke('ytm:api', endpoint, body, acct),
   accounts: () => ipcRenderer.invoke('ytm:accounts'),
   switchAccount: (link) => ipcRenderer.invoke('auth:switch', link),

@@ -14,6 +14,7 @@ export const importer = createStore({
 });
 
 let stopFlag = false;
+let run = 0; // which run is the current one: an older one, still waiting for an answer, stops by itself
 let held = false;
 /** While the player reloads (maybe as another account) nothing is added, until it's clear who's signed in. */
 export const holdImport = () => void (held = true);
@@ -28,11 +29,15 @@ async function mayAdd() {
   toast(job.account ? `This import belongs to ${job.account.name}. Make that account the main one to go on.` : 'Import paused: the account changed');
   return false;
 }
-const save = () => saveJSON(KEY, importer.get().job);
+const save = () => {
+  const job = importer.get().job;
+  // there's room for about 2,500 songs with their alternatives: a bigger import keeps those only where you have to choose
+  saveJSON(KEY, job && job.items.length > 1500 ? { ...job, items: job.items.map((it) => (it.status === 'matched' || it.status === 'skipped' ? { ...it, alts: undefined } : it)) } : job);
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- file parsing ----------
-export function parseCSV(text) {
+export function parseCSV(text, sep = ',') {
   const rows = [];
   let row = [];
   let cell = '';
@@ -46,7 +51,7 @@ export function parseCSV(text) {
       } else if (c === '"') q = false;
       else cell += c;
     } else if (c === '"') q = true;
-    else if (c === ',') {
+    else if (c === sep) {
       row.push(cell);
       cell = '';
     } else if (c === '\n' || c === '\r') {
@@ -82,27 +87,38 @@ export function parseSpotifyFile(name, text) {
   text = text.replace(/^\uFEFF/, '');
   if (/\.json$/i.test(name) || /^\s*[[{]/.test(text)) {
     const j = JSON.parse(text);
-    const list = Array.isArray(j) ? j : j.tracks || j.items || j.likedSongs || [];
+    // Spotify's own export: YourLibrary.json (tracks), Playlist1.json (playlists), StreamingHistory (a log of everything you played)
+    const list = Array.isArray(j) ? j : j.playlists ? j.playlists.flatMap((p) => p.items || []) : j.tracks || j.items || j.likedSongs || [];
+    const log = list.some((t) => t && ('msPlayed' in t || 'ms_played' in t));
+    const seen = new Set();
+    const once = (t) => {
+      const k = (t.title + '|' + t.artists[0]).toLowerCase();
+      return !seen.has(k) && seen.add(k);
+    };
     return list
+      .filter(Boolean)
       .map((t) => {
-        const tr = t.track || t;
-        const artists = tr.artists ? tr.artists.map((a) => a.name || a) : [tr.artist || tr.artistName || ''].filter(Boolean);
+        const tr = t.track && typeof t.track === 'object' ? t.track : t;
+        const artists = tr.artists ? tr.artists.map((a) => a.name || a) : [tr.artist || tr.artistName || tr.master_metadata_album_artist_name || ''].filter(Boolean);
         return {
-          title: tr.name || tr.track || tr.trackName || tr.title || '',
+          title: tr.name || tr.track || tr.trackName || tr.master_metadata_track_name || tr.title || '',
           artists,
           album: tr.album?.name || tr.album || tr.albumName || '',
-          durationSec: Math.round((tr.duration_ms || tr.msPlayed || 0) / 1000) || 0,
+          durationSec: Math.round((tr.duration_ms || 0) / 1000) || 0, // (msPlayed is how long you listened, not how long the song is)
           isrc: tr.external_ids?.isrc || '',
         };
       })
-      .filter((t) => t.title);
+      .filter((t) => t.title && (!(log || j.playlists) || once(t)));
   }
-  const rows = parseCSV(text);
+  // Excel saves CSV with ; in many countries
+  const top = text.slice(0, 5000).split(/\r?\n/)[0].replace(/"[^"]*"/g, '');
+  const sep = [',', ';', '\t'].map((c) => [top.split(c).length, c]).sort((a, b) => b[0] - a[0])[0][1];
+  const rows = parseCSV(text, sep);
   const header = rows.shift() || [];
-  const iT = col(header, 'Track Name', 'Name', 'Title', 'Song');
-  const iA = col(header, 'Artist Name(s)', 'Artist Names', 'Artist Name', 'Artists', 'Artist');
-  const iAl = col(header, 'Album Name', 'Album');
-  const iD = col(header, 'Duration (ms)', 'Track Duration (ms)', 'Duration');
+  const iT = col(header, 'Track Name', 'Titelname', 'Name', 'Title', 'Titel', 'Song');
+  const iA = col(header, 'Artist Name(s)', 'Artist Names', 'Artist Name', 'Artists', 'Artist', 'Künstlername', 'Künstler', 'Interpret');
+  const iAl = col(header, 'Album Name', 'Albumname', 'Album');
+  const iD = col(header, 'Duration (ms)', 'Track Duration (ms)', 'Duration', 'Titeldauer', 'Dauer');
   const iI = col(header, 'ISRC');
   if (iT < 0) throw new Error("This file doesn't look like a Spotify export (no track name column).");
   return rows
@@ -122,7 +138,7 @@ const norm = (s = '') =>
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s*[([].*?(feat|ft|with|prod|remaster|version|edit|from).*?[)\]]/g, '')
+    .replace(/\s*[([][^)\]]*?\b(feat|ft|with|prod|remaster|version|edit|from)[^)\]]*[)\]]/g, '')
     .replace(/\s+-\s+.*(remaster|version|edit|mix|live).*$/g, '')
     .replace(/&/g, 'and')
     .replace(/[^\p{L}\p{N} ]+/gu, ' ')
@@ -189,6 +205,7 @@ export function newJob(name, tracks, options) {
 
 export function clearJob() {
   stopFlag = true;
+  run++;
   importer.set({ job: null, running: false });
   save();
 }
@@ -209,22 +226,26 @@ export function setItem(i, patch) {
 export async function runJob() {
   if (importer.get().running) return;
   stopFlag = false;
+  const my = ++run;
+  const gone = () => stopFlag || my !== run;
   importer.set({ running: true });
   try {
     // 1) match everything
     let job = importer.get().job;
     for (let i = 0; i < job.items.length; i++) {
-      if (stopFlag) return;
+      if (gone()) return;
       const it = importer.get().job.items[i];
       if (it.status !== 'pending') continue;
       try {
         const ranked = await findOnYTM(it.src);
+        if (my !== run) return;
         const best = ranked[0];
         const alts = ranked.slice(0, 4).map((x) => ({ ...slim(x.c), score: +x.s.toFixed(2) }));
         if (best && best.s >= 0.78) setItem(i, { status: 'matched', match: slim(best.c), score: +best.s.toFixed(2), alts });
         else if (best && best.s >= 0.5) setItem(i, { status: 'review', match: slim(best.c), score: +best.s.toFixed(2), alts });
         else setItem(i, { status: 'missing', alts });
       } catch (e) {
+        if (my !== run) return;
         setItem(i, { status: 'pending', error: String(e.message || e) });
         await sleep(3000);
         i--; // retry same one after a pause
@@ -233,12 +254,13 @@ export async function runJob() {
       importer.set({ job: { ...importer.get().job, pos: i + 1 } });
       await sleep(350);
     }
+    if (my !== run) return;
     job = importer.get().job;
     importer.set({ job: { ...job, phase: 'ready' } });
     save();
     toast('Spotify import: matching done. Review and press “Add to YouTube Music”.');
   } finally {
-    importer.set({ running: false });
+    if (my === run) importer.set({ running: false });
   }
 }
 
@@ -250,6 +272,9 @@ function slim(c) {
 export async function applyJob() {
   if (importer.get().running) return;
   stopFlag = false;
+  const my = ++run;
+  const gone = () => stopFlag || my !== run;
+  const ok = async () => !gone() && (await mayAdd()) && !gone();
   importer.set({ running: true });
   try {
     let job = importer.get().job;
@@ -260,12 +285,14 @@ export async function applyJob() {
       job = { ...importer.get().job, account: me ? { key: me.key, name: me.name } : null };
       importer.set({ job });
     }
-    if (!(await mayAdd())) return;
+    if (!(await ok())) return;
     job = { ...importer.get().job, phase: 'adding' };
     importer.set({ job });
     save();
     if (playlist && !job.playlistId) {
-      const id = await api.createPlaylist(playlistName || 'Liked from Spotify', 'Imported from Spotify with Tomocco Music');
+      const id = await api.createPlaylist(playlistName || 'Liked from Spotify', 'Imported from Spotify with Tomocco Music').catch(() => null);
+      if (my !== run) return;
+      if (!id) return void toast("Couldn't make the playlist. Press Continue to try again.");
       job = { ...importer.get().job, playlistId: id };
       importer.set({ job });
       save();
@@ -276,21 +303,48 @@ export async function applyJob() {
       .filter(({ it }) => it.status === 'matched' && !it.done);
     // playlist adds in batches of 50 (fast), likes one by one (gentle on YouTube)
     if (playlist && importer.get().job.playlistId) {
-      for (let k = 0; k < todo.length; k += 50) {
-        if (!(await mayAdd())) return;
-        const batch = todo.slice(k, k + 50);
+      const add = async (list) => {
+        const r = await api.addToPlaylist(importer.get().job.playlistId, list.map(({ it }) => it.match.videoId));
+        if (r?.status === 'STATUS_FAILED') throw new Error('refused');
+        if (my === run) list.forEach(({ i }) => setItem(i, { inPlaylist: true, error: undefined }));
+      };
+      const left = todo.filter(({ it }) => !it.inPlaylist);
+      let tries = 0;
+      for (let k = 0; k < left.length; k += 50) {
+        if (!(await ok())) return;
+        const batch = left.slice(k, k + 50);
         try {
-          await api.addToPlaylist(importer.get().job.playlistId, batch.map(({ it }) => it.match.videoId));
-          batch.forEach(({ i }) => setItem(i, { inPlaylist: true }));
+          await add(batch);
+          tries = 0;
         } catch {
-          await sleep(4000);
-          k -= 50;
+          if (++tries < 3) {
+            await sleep(4000);
+            k -= 50;
+            continue;
+          }
+          // one song can spoil the whole batch: one by one, then
+          let good = 0;
+          let bad = 0;
+          for (const x of batch) {
+            if (!(await ok())) return;
+            try {
+              await add([x]);
+              good++;
+            } catch {
+              if (my !== run) return;
+              setItem(x.i, { error: 'playlist add failed' });
+              if (++bad >= 3 && !good) return void toast("Couldn't add to the playlist. Press Continue to try again.");
+            }
+            await sleep(300);
+          }
+          tries = 0;
+          if (!good && !importer.get().job.items.some((x) => x.inPlaylist)) return void toast("Couldn't add to the playlist. Press Continue to try again.");
         }
         await sleep(600);
       }
     }
     for (const { it, i } of todo) {
-      if (!(await mayAdd())) return;
+      if (!(await ok())) return;
       if (like) {
         if (!library.get().liked.has(it.match.videoId)) {
           try {
@@ -298,11 +352,12 @@ export async function applyJob() {
             library.get().setLiked(it.match.videoId, true);
           } catch {
             await sleep(5000);
-            if (!(await mayAdd())) return;
+            if (!(await ok())) return;
             try {
               await api.rate(it.match.videoId, 'LIKE');
               library.get().setLiked(it.match.videoId, true);
             } catch {
+              if (my !== run) return;
               setItem(i, { error: 'like failed' });
               continue;
             }
@@ -310,14 +365,16 @@ export async function applyJob() {
           await sleep(700);
         }
       }
+      if (!like && playlist && !importer.get().job.items[i].inPlaylist) continue; // (it didn't get anywhere)
       setItem(i, { done: true });
     }
+    if (gone()) return;
     importer.set({ job: { ...importer.get().job, phase: 'done', finishedAt: Date.now() } });
     save();
     toast('Spotify import finished');
     refreshLibrary();
   } finally {
-    importer.set({ running: false });
+    if (my === run) importer.set({ running: false });
   }
 }
 

@@ -1,6 +1,8 @@
 // The stage director: decides where, how big and in what style the words of a line appear on the screen.
 // Pure logic (no page, no app), so it can be tested. Positions are in screen pixels.
 
+import { rtl } from './lyricsync.js';
+
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 /** Small repeatable random generator, so a line looks the same if it's drawn again. */
 export function rng(seed) {
@@ -208,6 +210,23 @@ const chunks = (words, k) => {
   return at.slice(1).map((e, i) => Array.from({ length: e - at[i] }, (_, j) => at[i] + j)).filter((c) => c.length);
 };
 
+const mirrorMap = (map) => {
+  const flip = (a) => {
+    if (!a) return a;
+    const out = new a.constructor(a.length);
+    for (let y = 0; y < map.rows; y++) for (let x = 0; x < map.cols; x++) out[y * map.cols + x] = a[y * map.cols + map.cols - 1 - x];
+    return out;
+  };
+  return { ...map, v: flip(map.v), l: flip(map.l), inset: map.inset && { ...map.inset, l: map.inset.r, r: map.inset.l } };
+};
+/** One line, laid out in its own reading direction (Arabic, Hebrew: everything mirrored). */
+export function layoutLine(o) {
+  if (!rtl(o.words.join(' '))) return layoutLTR(o);
+  const W = o.map.w;
+  const r = layoutLTR({ ...o, map: mirrorMap(o.map), windows: (o.windows || []).map((w) => ({ ...w, x: W - w.x - w.w })), last: o.last && { ...o.last, x: W - o.last.x } });
+  return { ...r, x: W - r.x, items: r.items.map((it) => ({ ...it, x: W - it.x - it.w, rot: -(it.rot || 0), ...(it.clip ? { clip: -it.clip } : {}) })) };
+}
+
 /**
  * Lay out one line.
  * words, durs (seconds each word is held), width(word): width at font size 1, map: from costMap,
@@ -215,7 +234,7 @@ const chunks = (words, k) => {
  * max / min: font sizes, bold: 'empty' (only free space) | 'anywhere'.
  * Returns { mode, items: [{ i, x, y, w, h, size, rot, anim, solo?, clip? }], x, y }.
  */
-export function layoutLine({ words, durs, width, map, windows = [], energy = 0.5, chorus = false, last = null, max = 150, min = 24, bold = 'anywhere', seed = 1 }) {
+function layoutLTR({ words, durs, width, map, windows = [], energy = 0.5, chorus = false, last = null, max = 150, min = 24, bold = 'anywhere', seed = 1 }) {
   const R = rng(seed);
   for (let i = 0; i < 3; i++) R();
   const n = words.length;

@@ -11,7 +11,7 @@ import { go, openItem } from '../lib/nav.js';
 import { openMenu, toast } from '../lib/ui.js';
 import { dominantColor, fallbackColor } from '../lib/color.js';
 import { getLyrics } from '../lib/lyrics.js';
-import { buildTimeline, entryAt, getOffset, nextChange, onOffsets, setOffset } from '../lib/lyricsync.js';
+import { buildTimeline, entryAt, getOffset, makeClock, nextChange, onOffsets, setOffset } from '../lib/lyricsync.js';
 import { useAudioReactive } from '../lib/audiofx.js';
 import { BeatPanel } from '../components/StageView.jsx';
 import { useAutoSync, plainToLines } from '../lib/autosync.js';
@@ -642,7 +642,15 @@ export function LyricsView() {
   }, [track?.videoId]);
   const running = playing && status.state !== 3;
   const autoRef = useRef(0);
-  const now = () => (status.time || 0) + (running ? (Date.now() - (status.at || Date.now())) / 1000 : 0) + off + autoRef.current;
+  // the same clock as the desktop lyrics: it knows your speakers' delay and the "Every song" setting
+  const clock = useRef(null);
+  clock.current ??= makeClock();
+  const fed = useRef(null);
+  if (fed.current !== status || clock.current.running !== running) {
+    fed.current = status;
+    clock.current.update({ time: status.time, at: running && status.state !== 1 ? Date.now() : status.at, playing: running });
+  }
+  const now = () => clock.current.now() + off + autoRef.current;
   useAudioReactive(box, 'app', true);
   const auto = useAutoSync(track?.videoId, data?.plain, !data?.synced && !!data?.plain);
   const retimed = useRetimed(track?.videoId, data?.synced || null, /timed/.test(data?.source || ''));
@@ -700,7 +708,7 @@ export function LyricsView() {
                 ) : null;
               const isNow = i === idx;
               return (
-                <div key={i + (isNow ? '-' + epoch : '')} className={'ly-line' + (isNow ? ' now' : i < idx ? ' past' : '') + (e.chorus ? ' chorus' : '')} onClick={() => seek(Math.max(0, e.t - off - autoOff))}>
+                <div dir="auto" key={i + (isNow ? '-' + epoch : '')} className={'ly-line' + (isNow ? ' now' : i < idx ? ' past' : '') + (e.chorus ? ' chorus' : '')} onClick={() => seek(Math.max(0, e.t - off - autoOff))}>
                   {isNow ? <SungLine entry={e} nowFn={now} chorus={!!e.chorus} /> : e.text}
                 </div>
               );
@@ -709,7 +717,7 @@ export function LyricsView() {
               plainToLines(data.plain)
                 .slice(auto.lines.length)
                 .map((t, i) => (
-                  <div key={'u' + i} className="ly-line future">
+                  <div dir="auto" key={'u' + i} className="ly-line future">
                     {t}
                   </div>
                 ))}
@@ -718,7 +726,7 @@ export function LyricsView() {
         {!loading && !tl.length && data?.plain && (
           <>
             {auto && <div className="ly-listening">Listening to the song to sync these lyrics…</div>}
-            <div className="ly-plain">{data.plain}</div>
+            <div dir="auto" className="ly-plain">{data.plain}</div>
           </>
         )}
         {!loading && !tl.length && !data?.plain && (
@@ -764,6 +772,7 @@ function LyDots({ start, end, mountNow }) {
 export function LocalView() {
   const s = useStore(local, (x) => x);
   const [q, setQ] = useState('');
+  const [show, setShow] = useState(1500);
   const context = { type: 'local', id: 'local', title: 'On this computer', route: { name: 'local' } };
   const ctx = useIsPlayingContext('local');
   const tracks = q ? s.tracks.filter((t) => `${t.title} ${t.artists[0]?.name || ''} ${t.album?.name || ''}`.toLowerCase().includes(q.toLowerCase())) : s.tracks;
@@ -784,7 +793,7 @@ export function LocalView() {
           <button className={'pill-btn small' + (s.folders.length ? ' ghost' : '')} onClick={addFolder}>
             {s.folders.length ? 'Add folder' : 'Choose a music folder'}
           </button>
-          {s.folders.length > 0 && (
+          {(s.folders.length > 0 || s.busy) && (
             <button className="pill-btn ghost small" disabled={!!s.busy} onClick={rescan}>
               {s.busy ? (s.busy.total ? `Reading ${s.busy.done} of ${s.busy.total}…` : 'Looking…') : 'Look for new files'}
             </button>
@@ -805,7 +814,12 @@ export function LocalView() {
         </div>
       )}
       <div className="view-inner">
-        {tracks.length > 0 && <TrackList tracks={tracks.slice(0, 1500)} context={context} />}
+        {tracks.length > 0 && <TrackList tracks={tracks.slice(0, show)} all={tracks} context={context} />}
+        {tracks.length > show && (
+          <button className="pill-btn ghost" onClick={() => setShow(show + 1500)}>
+            Show more ({(tracks.length - show).toLocaleString()} left)
+          </button>
+        )}
         {!tracks.length && s.loaded && s.folders.length > 0 && !s.busy && <div className="empty">{q ? 'No matches' : 'No music files found in this folder.'}</div>}
       </div>
     </div>
@@ -915,6 +929,7 @@ export function ImportView() {
   const total = job.items.length;
   const matchedProgress = (total - (counts.pending || 0)) / total;
   const toApply = counts.matched || 0;
+  const more = job.items.filter((i) => i.status === 'matched' && !i.done).length; // approved after the import finished
   const rank = { review: 0, missing: 1, matched: 2, pending: 3, skipped: 4 };
   const list = job.items
     .map((it, i) => ({ it, i }))
@@ -943,6 +958,11 @@ export function ImportView() {
               </button>
             )}
             {job.phase === 'adding' && (st.running ? <button className="pill-btn ghost small" onClick={stopJob}>Pause</button> : <button className="pill-btn small" onClick={applyJob}>Continue</button>)}
+            {job.phase === 'done' && more > 0 && (
+              <button className="pill-btn" onClick={applyJob}>
+                Add {more} more
+              </button>
+            )}
             {job.phase === 'done' && job.playlistId && (
               <button className="pill-btn small" onClick={() => go({ name: 'playlist', id: 'VL' + job.playlistId })}>
                 Open playlist

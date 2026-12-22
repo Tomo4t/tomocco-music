@@ -159,7 +159,10 @@ async function loadCurrent({ autoplay = true, startAt = 0 } = {}) {
     await out(autoplay ? 'load' : 'cue', t.videoId, metaFor(t), startAt);
     player.set({ playing: autoplay });
   } catch (e) {
-    toast("Couldn't play that: " + (e?.message || e));
+    // (another song was picked meanwhile, or the player reports the broken file itself: no second message)
+    if (player.get().current !== t) return;
+    if (isLocal(t.videoId) && e?.name === 'NotSupportedError') player.set({ playing: autoplay });
+    else if (e?.name !== 'AbortError') toast("Couldn't play that: " + (e?.message || e));
   }
   player.set({ loading: false });
   persistSession();
@@ -486,6 +489,7 @@ export function play() {
   out('play').catch(() => {});
 }
 export function pause() {
+  waiting++; // (not waiting for the internet any more)
   player.set({ playing: false });
   out('pause').catch(() => {});
 }
@@ -641,6 +645,32 @@ export async function toggleLike(track) {
 
 // ---------------- events from the hidden player ----------------
 let errorSkips = 0;
+let waiting = 0;
+/** Does YouTube Music answer? (a PC on Wi-Fi counts as online, also when nothing gets through) */
+const reachable = async () => navigator.onLine !== false && (await bridge.reachable?.().catch(() => true)) !== false;
+/** The internet went away: stop here, and go on with this song when it's back (for ten minutes). */
+async function waitForNet(t) {
+  const my = ++waiting;
+  const time = player.get().status.time || 0;
+  const until = Date.now() + 600000;
+  player.set({ playing: false });
+  toast("No internet. The song goes on when it's back");
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 5000));
+    if (my !== waiting || player.get().current !== t || player.get().playing) return; // you did something else
+    if (await reachable()) return void (my === waiting && player.get().current === t && !player.get().playing && loadCurrent({ startAt: time }));
+  }
+}
+function skipBad(t) {
+  if (errorSkips++ < 5) {
+    toast(`Can't play “${t.title || 'this track'}” — skipping`);
+    setTimeout(() => player.get().current?.videoId === t.videoId && player.get().playing && next(), 800); // (unless you picked another one, or paused)
+  } else {
+    errorSkips = 0;
+    player.set({ playing: false });
+    toast(`Can't play “${t.title || 'this track'}” or the songs before it`);
+  }
+}
 let resumed = 0;
 export function initPlayer() {
   onLocalEvent((e) => engine === 'local' && onPlayerEvent(e));
@@ -666,14 +696,9 @@ export function initPlayer() {
     } else if (type === 'error') {
       const t = player.get().current;
       if (!t || (data?.videoId && data.videoId !== t.videoId)) return; // about a song you've already left
-      if (errorSkips++ < 5) {
-        toast(`Can't play “${t.title || 'this track'}” — skipping`);
-        setTimeout(() => player.get().current?.videoId === t.videoId && player.get().playing && next(), 800); // (unless you picked another one, or paused)
-      } else {
-        errorSkips = 0;
-        player.set({ playing: false });
-        toast(`Can't play “${t.title || 'this track'}” or the songs before it`);
-      }
+      if (isLocal(t.videoId)) return skipBad(t);
+      // no internet? Then there's no use in trying the next songs
+      reachable().then((ok) => player.get().current === t && (ok ? skipBad(t) : waitForNet(t)));
     } else if (type === 'remote') {
       const a = data?.action;
       if (a === 'play') play();

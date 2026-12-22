@@ -31,6 +31,7 @@ export function TopBar() {
   const inputRef = useRef();
 
   useEffect(() => {
+    if (n.r.name === 'search' && !n.r.q && document.activeElement === inputRef.current) return; // (just opened: keep what's typed already)
     setQ(n.r.name === 'search' ? n.r.q || '' : '');
   }, [n.r]);
 
@@ -963,6 +964,7 @@ function PermissionSettings() {
 const DISCORD_STATUS = {
   off: ['Off', ''],
   'needs-id': ['Needs the app ID below', 'warn'],
+  'bad-id': ["Discord doesn't know this app ID. Check it below", 'warn'],
   connecting: ['Connecting…', ''],
   connected: ['Connected · showing on your profile', 'ok'],
   'no-discord': ['Waiting for Discord (open the Discord app)', 'warn'],

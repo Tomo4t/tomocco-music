@@ -1225,7 +1225,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .sw { display: inline-block; position: relative; white-space: nowrap; transition: filter 0.3s var(--ease); }
 .sw .ch {
   display: inline-block; color: transparent; text-shadow: none;
-  background: linear-gradient(90deg, var(--hl) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 40%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), var(--dimto, transparent)) var(--q) 100%);
+  background: linear-gradient(var(--fill, 90deg), var(--hl) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 40%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), var(--dimto, transparent)) var(--q) 100%);
   -webkit-background-clip: text; background-clip: text;
   --q: 0%;
 }
@@ -1267,7 +1267,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 /* held: the word ripples, warms toward the accent, and glows */
 .sw.cur.holding .ch { animation: chFill calc(var(--wd) / var(--n)) linear calc(var(--wd) / var(--n) * var(--i)) both, chWave 1.15s ease-in-out calc(var(--i) * -0.11s) infinite; }
 @keyframes chWave { 0%, 100% { translate: 0 0; } 50% { translate: 0 calc(var(--hold, 0) * -0.1em); } }
-.sw.cur .ch { background-image: linear-gradient(90deg, color-mix(in srgb, var(--hl), var(--accent) calc(var(--hold, 0) * 45%)) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 35%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), var(--dimto, transparent)) var(--q) 100%); }
+.sw.cur .ch { background-image: linear-gradient(var(--fill, 90deg), color-mix(in srgb, var(--hl), var(--accent) calc(var(--hold, 0) * 45%)) 0 calc(var(--q) - 14%), color-mix(in srgb, var(--hl) 35%, #fff) calc(var(--q) - 3%), color-mix(in srgb, var(--lc) calc(var(--dim) * 100%), var(--dimto, transparent)) var(--q) 100%); }
 /* echo trail: copies of the vowel stream out behind it while the note is held */
 .echo { display: inline-flex; vertical-align: baseline; pointer-events: none; }
 .echo .gh {
@@ -1840,3 +1840,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .ctx-pic { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; margin: 0 -3px; }
 .ctx-note { flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--sub); }
 .ctx-item.on .ctx-note { color: var(--accent); }
+
+/* right-to-left words fill from the right; joined scripts stay in one piece */
+.sw.rtl { --fill: 270deg; }
+.sw.whole .ch { letter-spacing: 0; }

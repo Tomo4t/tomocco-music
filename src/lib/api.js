@@ -19,7 +19,11 @@ async function call(endpoint, body = {}, { ttl = 0, acct = null } = {}) {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.t < ttl) return hit.v;
   }
-  const v = await bridge.api(endpoint, body, acct);
+  const v = await bridge.api(endpoint, body, acct).catch((e) => {
+    if (globalThis.navigator?.onLine === false) throw new Error('No internet connection.');
+    const m = String(e?.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+    throw new Error(/did not load|Failed to fetch/.test(m) ? "YouTube Music isn't answering. Try again in a moment." : m);
+  });
   if (key) cache.set(key, { t: Date.now(), v });
   return v;
 }

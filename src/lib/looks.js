@@ -21,11 +21,11 @@ export const LOOKS = {
 const APPS = [
   ['terminal', /\b(code|cursor|terminal|iterm2?|warp|xcode|intellij|idea|webstorm|pycharm|rider|clion|goland|sublime|zed|android studio|vim|kitty|alacritty|ghostty|wezterm|powershell|windowsterminal|cmd|conhost|devenv|notepad\+\+|claude|codex)/i],
   ['blueprint', /\b(unity|blender|blockbench|figma|unreal|godot|sketch|autocad|fusion|cinema 4d|maya|zbrush|framer|canva|inkscape|illustrator|affinity designer|onshape|bambu|cura)/i],
-  ['marker', /\b(photoshop|krita|clip ?studio|procreate|paint|ibis|sai|affinity photo|live2d|cubism|vtube|aseprite|medibang|gimp|tomocco paint|freeform)/i],
+  ['marker', /\b(photoshop|krita|clip ?studio|procreate|ms ?paint|paint|ibis|sai|affinity photo|live2d|cubism|vtube|aseprite|medibang|gimp|tomocco paint|freeform)/i],
   ['arcade', /\b(minecraft|javaw?|lunar|badlion|prism|modrinth|curseforge|roblox|osu|terraria|stardew|undertale|deltarune|celeste|shovel knight|balatro|vampire survivors)/i],
   ['quest', /\b(slay|spire|hades|elden|dark souls|genshin|honkai|zenless|wuthering|league|dota|hearthstone|skyrim|witcher|baldur|diablo|warcraft|hollow|silksong|cult of|zelda|final fantasy|dungeon|epic|steam|riot|battle\.net|geforce|crossover|whisky|wine)/i],
   ['bubble', /\b(discord|slack|whatsapp|telegram|messages|messenger|signal|teams|zoom|facetime|mail|outlook|instagram|snapchat|line|wechat)/i],
-  ['cinema', /\b(vlc|iina|quicktime|obs|final cut|resolve|premiere|after effects|capcut|imovie|netflix|tv|infuse|mpv|photos|movies|clipchamp)/i],
+  ['cinema', /\b(vlc|iina|quicktime|obs|final cut|resolve|premiere|after ?(?:effects|fx)|capcut|imovie|netflix|tv|infuse|mpv|photos|movies|clipchamp)/i],
   ['editorial', /\b(word|winword|pages|notion|obsidian|notes|preview|acrobat|acrord32|excel|numbers|powerpnt|powerpoint|keynote|textedit|notepad|books|kindle|bear|craft|onenote|calendar|reminders)/i],
 ];
 const BROWSER = /\b(safari|chrome|firefox|arc|edge|msedge|brave|opera|vivaldi|orion|browser|dia|zen)/i;
