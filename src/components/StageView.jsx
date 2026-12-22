@@ -119,7 +119,7 @@ export function BeatPanel({ track, dark = true }) {
       // the kick beats behind the title, the rest plays below it
       spots: () => {
         const flip = Math.random() < 0.5;
-        return [[0.5, 0.36], [0.2, 0.7], [0.8, 0.68]].map(([x, y]) => ({ x: el.clientWidth * (flip ? 1 - x : x), y: el.clientHeight * y, calm: true }));
+        return [[0.5, 0.36], [0.2, 0.7], [0.8, 0.68]].map(([x, y]) => ({ x: el.clientWidth * (flip ? 1 - x : x), y: el.clientHeight * y, r: Math.min(el.clientWidth, el.clientHeight) * 0.26, calm: true }));
       },
     });
     show.set(1);

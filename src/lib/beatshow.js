@@ -1,8 +1,9 @@
 // The beat show: what you see when a song has no words. Every drum has its own job, like a kit laid out over the screen:
 //   kick -> a big shape stamps down, snare -> shards fly from another place, hi-hat -> a light steps around the edge,
 //   notes -> a melody line drawn at the height of the note, the whole mix -> bars along the bottom.
-// Shapes follow the look of the app you're in (looks.js) and its colours. It's all outlines and small pieces, so you can
-// still see and use what's behind it, and it never flashes the whole screen.
+// Shapes follow the look of the app you're in (looks.js) and its colours. It never flashes the whole screen.
+// Like the lyrics, it stays out of your way: things are placed and sized to fit the empty parts of your screen, and a soft
+// mask hides whatever would still run over text, buttons, the middle of a game or the pointer, as if it passed behind them.
 import { lch, vivid } from './contrast.js';
 
 const TAU = Math.PI * 2;
@@ -76,6 +77,9 @@ export class BeatShow {
     this.spots = [];
     this.boxes = [];
     this.room = new Float32Array(BARS * 2).fill(1); // how tall the bars may get: low where there's something to read
+    this.mask = null; // how much may be seen where: { cols, rows, a: Float32Array }
+    this.inkAt = null; // when we last drew in each cell of the screen map
+    this.quietUntil = 0;
     this.lowP = 0.35;
     this.highP = 0.65;
   }
@@ -114,16 +118,16 @@ export class BeatShow {
       this.thump = Math.max(this.thump, 0.6 + s * 0.4);
       if (this.kicks >= 24 && performance.now() - this.sceneAt > 11000 && s > 0.5) this.newScene();
       const at = this.spots[0] || { x: w / 2, y: h / 2 };
-      if (full && !this.opts.calm) this.shape(this.kit.kick, at.x, at.y, Math.min(w, h) * 0.17 * pow, 0);
+      if (full && !this.opts.calm) this.shape(this.kit.kick, at.x, at.y, this.fit(at, Math.min(w, h) * 0.15 * pow, 1.32), 0);
       this.wave(at.x, at.y, s);
-      if (this.weight.tunnel > 0.2) this.shape('frame', w / 2, h / 2, 1, 2, 1.5);
+      if (this.weight.tunnel > 0.2) this.shape('frame', w / 2, h / 2, 1, 2, 1.1);
       this.strum(0, s);
       for (const m of this.motes) m.vy -= 40 * s;
     } else if (k === 's') {
       this.snares = (this.snares || 0) + 1;
       const at = this.spots[1 + (this.snares % 2)] || { x: w * (this.snares % 2 ? 0.86 : 0.14), y: h * 0.4 };
-      if (!this.opts.calm) this.burst(at.x, at.y, full ? 11 + Math.round(9 * pow) : 6, 520 * pow, 1);
-      if (full) this.shape('ring', at.x, at.y, Math.min(w, h) * 0.075 * pow, 1, 0.45);
+      if (!this.opts.calm) this.burst(at.x, at.y, full ? 8 + Math.round(7 * pow) : 5, Math.min(480 * pow, 160 + (at.r || 240) * 2.2), 1);
+      if (full) this.shape('ring', at.x, at.y, this.fit(at, Math.min(w, h) * 0.07 * pow, 1.2), 1, 0.45);
       this.strum(3, s);
     } else if (k === 'h') {
       // the hi-hat walks: one step around the edge each time, so you can see the rhythm
@@ -145,15 +149,13 @@ export class BeatShow {
     if (this.amount < 0.6 || this.opts.calm) return;
     const at = this.spots[0] || { x: w / 2, y: h / 2 };
     const R = Math.min(w, h);
-    [0.22, 0.34, 0.5].forEach((q, i) => this.shape(i === 1 ? this.kit.kick : 'ring', at.x, at.y, R * q * this.opts.power, i, 0.9 + i * 0.25));
+    [0.12, 0.18, 0.26].forEach((q, i) => this.shape(i === 1 ? this.kit.kick : 'ring', at.x, at.y, this.fit(at, R * q * this.opts.power, 1.1), i, 0.9 + i * 0.25));
     this.wave(at.x, at.y, 1.5);
-    for (const s of [0.04, 0.96]) this.burst(w * s, h * 0.98, 26, 1150, 2, s < 0.5 ? -1.1 : -2.05);
+    for (const s of [0.04, 0.96]) this.burst(w * s, h * 0.98, 18, 900, 2, s < 0.5 ? -1.25 : -1.9);
   }
   click(x, y) {
     if (!this.awake) return;
     this.wave(x, y, 1);
-    this.shape('ring', x, y, 70, 2, 0.5);
-    if (!this.opts.calm) this.burst(x, y, 9, 420, 2);
     const push = (o, k) => {
       const d = Math.hypot(o.x - x, o.y - y) || 1;
       if (d < 260) ((o.vx += ((o.x - x) / d) * (260 - d) * k), (o.vy += ((o.y - y) / d) * (260 - d) * k));
@@ -163,6 +165,7 @@ export class BeatShow {
   }
   /** The pointer plucks the strings and stirs what floats. */
   pointer(x, y, dx, dy) {
+    this.ptr = { x, y, t: performance.now() };
     if (!this.awake || !this.size) return;
     const { w } = this.size;
     for (let i = 0; i < 6; i++) {
@@ -170,6 +173,77 @@ export class BeatShow {
       if ((x - dx - sx) * (x - sx) < 0 && this.weight.strings > 0.1) this.strum(i, 0.9, y / this.size.h);
     }
     for (const m of this.motes) if (Math.hypot(m.x - x, m.y - y) < 110) ((m.vx += dx * 1.6), (m.vy += dy * 1.6));
+  }
+
+  // ---------- staying out of the way ----------
+  /** The biggest this may be so it stays inside its quiet place (spread: how far beyond its radius it reaches). */
+  fit(at, r, spread) {
+    return at.r ? Math.max(16, Math.min(r, (at.r / spread) * 1.02)) : r * 0.4;
+  }
+  /** You switched apps or the picture changed: step aside for a moment, look again, come back. */
+  hush() {
+    this.quietUntil = performance.now() + 4000; // (at the latest; normally as soon as there's a clean look, see looked)
+  }
+  /** A new look at the screen came in. Was it free of our own drawing? Then we may come back. */
+  looked(now) {
+    if (now < this.quietUntil && (!this.inkAt || this.inkAt.every((t) => now - t > 700))) this.quietUntil = now;
+  }
+  /** Did we draw in this cell of the screen map lately? (then the map there shows us, not your app) */
+  inked(i, now) {
+    return !!this.inkAt && now - this.inkAt[i] < 700;
+  }
+  mark(x, y, r = 0) {
+    const m = this.mask;
+    if (!m) return;
+    const cw = this.size.w / m.cols;
+    const ch = this.size.h / m.rows;
+    for (let j = Math.max(0, Math.floor((y - r) / ch)); j <= Math.min(m.rows - 1, Math.floor((y + r) / ch)); j++)
+      for (let i = Math.max(0, Math.floor((x - r) / cw)); i <= Math.min(m.cols - 1, Math.floor((x + r) / cw)); i++) this.inkAt[j * m.cols + i] = this.last;
+  }
+  markRing(x, y, r) {
+    for (let i = 0, n = Math.max(10, Math.round(r / 6)); i < n; i++) this.mark(x + Math.cos((i / n) * TAU) * r, y + Math.sin((i / n) * TAU) * r, 5);
+  }
+  /** Fade out everything that runs over what you're using. */
+  applyMask(dt, w, h) {
+    const want = this.env.mask?.();
+    if (!want) return;
+    const n = want.a.length;
+    let m = this.mask;
+    if (!m || m.a.length !== n) {
+      m = this.mask = { cols: want.cols, rows: want.rows, a: Float32Array.from(want.a), c: document.createElement('canvas') };
+      m.c.width = want.cols;
+      m.c.height = want.rows;
+      m.g = m.c.getContext('2d');
+      m.d = m.g.createImageData(want.cols, want.rows);
+      this.inkAt = new Float64Array(n).fill(-1e9);
+    }
+    // closes quickly, opens slowly
+    for (let i = 0; i < n; i++) {
+      const v = m.a[i] + (want.a[i] - m.a[i]) * (1 - Math.exp(-dt * (want.a[i] < m.a[i] ? 14 : 2.5)));
+      m.a[i] = v;
+      m.d.data[i * 4 + 3] = v * 255;
+    }
+    const g = this.g;
+    g.globalCompositeOperation = 'destination-in';
+    g.imageSmoothingQuality = 'low'; // (plain in-between values: soft enough, and quick)
+    m.g.putImageData(m.d, 0, 0);
+    g.drawImage(m.c, 0, 0, w, h);
+    // and a clear ring around the pointer while you're using it
+    const p = this.ptr;
+    if (p) {
+      const idle = (this.last - p.t) / 1000;
+      const k = clamp(1 - (idle - 2.5) / 1.5);
+      if (k > 0) {
+        const q = g.createRadialGradient(p.x, p.y, 30, p.x, p.y, 170);
+        q.addColorStop(0, `rgba(0,0,0,${0.95 * k})`);
+        q.addColorStop(0.45, `rgba(0,0,0,${0.8 * k})`);
+        q.addColorStop(1, 'rgba(0,0,0,0)');
+        g.globalCompositeOperation = 'destination-out';
+        g.fillStyle = q;
+        g.fillRect(p.x - 170, p.y - 170, 340, 340);
+      }
+    }
+    g.globalCompositeOperation = 'source-over';
   }
 
   // ---------- making things ----------
@@ -181,6 +255,7 @@ export class BeatShow {
     this.sceneAt = performance.now();
     this.kicks = 0;
     this.spots = this.env.spots(3) || [];
+    this.lane = this.env.lane?.() ?? null;
   }
   shape(type, x, y, r, c, life = 0.62) {
     if (this.shapes.length > 26) this.shapes.shift();
@@ -275,11 +350,16 @@ export class BeatShow {
       this.el.width = Math.round(w * res);
       this.el.height = Math.round(h * res);
       this.spots = this.env.spots(3) || [];
+      this.lane = this.env.lane?.() ?? null;
     }
     const g = this.g;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.el.width, this.el.height);
-    this.now += (this.amount - this.now) * (1 - Math.exp(-dt * 3.2));
+    const hushed = t < this.quietUntil;
+    this.now += ((hushed ? 0 : this.amount) - this.now) * (1 - Math.exp(-dt * (hushed ? 11 : 3.2)));
+    if (hushed && this.now < 0.01) return void (this.g.setTransform(1, 0, 0, 1, 0, 0), this.waitOut(dt));
+    if (this.wasHushed && !hushed) this.newScene();
+    this.wasHushed = hushed;
     if (!this.awake) return void (this.now = 0);
     g.setTransform(res, 0, 0, res, 0, 0);
     g.lineCap = this.kit.grid ? 'butt' : 'round';
@@ -303,13 +383,20 @@ export class BeatShow {
     this.boxes = [];
     this.drawField(dt, w, h);
     this.drawStrings(dt, w, h);
-    this.drawBars(w, h, t);
     this.drawOrbit(w, h, t);
     this.drawMelody(dt, w, h);
     this.drawRise(dt, w, h, quiet);
     this.drawShapes(dt, w, h, t);
     this.drawShards(dt, h);
     this.drawTicks(dt, w, h);
+    this.applyMask(dt, w, h);
+    this.drawBars(w, h, t); // (they keep their distance themselves: see room)
+  }
+  /** Hidden for a moment: things keep ageing, nothing is drawn. */
+  waitOut(dt) {
+    this.wasHushed = true;
+    for (const l of [this.shapes, this.shards, this.waves, this.ticks, this.motes]) l.length = 0;
+    for (const n of this.notes) n.age += dt;
   }
   /** Dots that are only there while a wave runs through them: water over your screen. */
   drawField(dt, w, h) {
@@ -332,12 +419,12 @@ export class BeatShow {
           const d = Math.hypot(dx, dy) || 1;
           const k = (d - v.age * 780) / 74;
           if (k > 2 || k < -2) continue;
-          const q = Math.exp(-k * k * 1.6) * (1 - v.age / 1.7) * v.s;
+          const q = Math.exp(-k * k * 1.6) * (1 - v.age / 1.7) * v.s * clamp(1.25 - d / (Math.min(w, h) * 0.75));
           a += q;
           ox += (dx / d) * q * 15;
           oy += (dy / d) * q * 15;
         }
-        if (a > 0.07) lots[a > 0.5 ? 2 : a > 0.24 ? 1 : 0].push(x + ox, y + oy, 1.4 + Math.min(1, a) * 4);
+        if (a > 0.07 && !(this.mask && this.maskAt(x, y) < 0.05)) lots[a > 0.5 ? 2 : a > 0.24 ? 1 : 0].push(x + ox, y + oy, 1.4 + Math.min(1, a) * 4);
       }
     lots.forEach((l, i) => {
       if (!l.length) return;
@@ -353,11 +440,15 @@ export class BeatShow {
       }
     });
   }
+  maskAt(x, y) {
+    const m = this.mask;
+    return m.a[clamp(Math.floor((y / this.size.h) * m.rows), 0, m.rows - 1) * m.cols + clamp(Math.floor((x / this.size.w) * m.cols), 0, m.cols - 1)];
+  }
   /** The whole mix along the bottom: deep sounds in the middle, high ones out to the sides. */
   drawBars(w, h, t) {
     const kind = this.kit.bars;
     const A = this.alpha;
-    const H = Math.min(150, h * 0.15) * this.opts.power * (1 + this.thump * 0.22 + this.hype * 0.25);
+    const H = Math.min(120, h * 0.125) * this.opts.power * (1 + this.thump * 0.22 + this.hype * 0.25);
     const n = BARS * 2;
     const bw = w / n;
     if (t - (this.roomAt || 0) > 500) {
@@ -371,6 +462,7 @@ export class BeatShow {
       let m = 0;
       for (let k = i; k < Math.min(n, i + 7); k++) m = Math.max(m, top(k));
       this.boxes.push([i * bw, h - m * H - 14, bw * 7, m * H + 14]);
+      for (let x = i + 0.5; x < Math.min(n, i + 7); x++) this.mark(x * bw, h - (m * H) / 2, (m * H) / 2);
     }
     // see-through at the top, solid at the edge of the screen
     const fade = (c, a) => {
@@ -455,11 +547,13 @@ export class BeatShow {
   drawOrbit(w, h, t) {
     const W = this.weight.orbit * this.alpha;
     if (W < 0.02) return;
-    // it stays for a while, so it never sits on something you're reading: no third quiet place = around the kick
-    const at = (this.spots[2]?.calm && this.spots[2]) || this.spots[0] || { x: w * 0.82, y: h * 0.36 };
-    const R = Math.min(w, h) * 0.105 * (1 + this.thump * 0.2) * Math.min(1.15, this.opts.power);
+    // it stays for a while, so it only comes where there's really room for it
+    const at = [this.spots[2], this.spots[0]].find((q) => q?.calm && q.r > 74);
+    if (!at) return;
+    const R = Math.min(Math.min(w, h) * 0.095 * Math.min(1.15, this.opts.power), at.r / 2.05) * (1 + this.thump * 0.16);
     const len = R * 0.95;
     this.boxes.push([at.x - R * 2, at.y - R * 2, R * 4, R * 4]);
+    for (const k of [1, 1.4, 1.8]) this.markRing(at.x, at.y, R * k);
     const kind = this.kit.orbit;
     const n = 56;
     const val = (i) => this.v[i < 28 ? i : 55 - i] ** 1.7;
@@ -511,10 +605,12 @@ export class BeatShow {
     this.notes = this.notes.filter((n) => n.age < 5);
     const W = this.weight.melody * this.alpha;
     if (W < 0.02 || this.notes.length < 2) return;
-    const speed = (w * 0.92) / 5;
-    const y0 = h * 0.36;
-    const hh = h * 0.24;
-    const pt = (n) => [w * 0.94 - n.age * speed, y0 - (n.p - 0.45) * hh];
+    const L = this.lane === undefined || (this.lane === null && !this.env.lane) ? { x: w * 0.02, y: h * 0.24, w: w * 0.92, h: h * 0.24 } : this.lane;
+    if (!L) return; // no free strip for it on this screen
+    const speed = (L.w * 0.96) / 5;
+    const y0 = L.y + L.h / 2;
+    const hh = L.h * 0.8;
+    const pt = (n) => [L.x + L.w * 0.98 - n.age * speed, y0 - (n.p - 0.5) * hh];
     const l = this.notes;
     const sq = this.kit.grid;
     for (let i = 1; i < l.length; i++) {
@@ -522,7 +618,7 @@ export class BeatShow {
       const [bx, by] = pt(l[i]);
       if (ax < -20) continue;
       const a = W * 0.75 * clamp(1 - l[i].age / 5) * clamp((5 - l[i].age) * 2);
-      if (bx - ax > w * 0.3) continue; // a long rest: a new phrase
+      if (bx - ax > L.w * 0.34) continue; // a long rest: a new phrase
       this.line(1, a, 2.2, (c) => {
         c.moveTo(ax, ay);
         if (sq) (c.lineTo((ax + bx) / 2, ay), c.lineTo((ax + bx) / 2, by), c.lineTo(bx, by));
@@ -536,8 +632,9 @@ export class BeatShow {
       const p = (o) => (c) => (sq ? c.rect(x - r - o, y - r - o, (r + o) * 2, (r + o) * 2) : c.arc(x, y, r + o, 0, TAU));
       this.fill(3, a * 0.55, p(1.6));
       this.fill(n.age < 0.25 ? 2 : 1, a, p(0));
+      this.mark(x, y, 16);
     }
-    this.boxes.push([0, y0 - hh * 0.9, w, hh * 1.8]);
+    this.boxes.push([L.x, L.y, L.w, L.h]);
   }
   stringX(i, w) {
     return i < 3 ? 26 + i * 24 : w - 26 - (i - 3) * 24;
@@ -550,6 +647,7 @@ export class BeatShow {
       p.a *= Math.exp(-dt * 2.4);
       if (W < 0.02) return;
       const x = this.stringX(i, w);
+      for (let y = 0; y < h; y += 20) this.mark(x, y, 8);
       const bend = Math.sin(p.t * (46 + i * 7)) * p.a * 21;
       this.line(i % 3, W * (0.32 + clamp(p.a) * 0.65), 1.7 + clamp(p.a) * 1.4, (c) => {
         c.moveTo(x, -4);
@@ -581,6 +679,7 @@ export class BeatShow {
     const c = Math.cos(o.rot);
     const d = Math.sin(o.rot);
     if (a < 0.02) return;
+    this.mark(x, y, s);
     if (k === 'ring') return this.line(o.c, a, 2.2, (g) => g.arc(x, y, s * 0.8, 0, TAU));
     if (k === 'cross') return this.line(o.c, a, 1.8, (g) => (g.moveTo(x - s * 0.7, y), g.lineTo(x + s * 0.7, y), g.moveTo(x, y - s * 0.7), g.lineTo(x, y + s * 0.7)));
     if (k === 'dash' || k === 'stroke' || k === 'stripe') {
@@ -647,7 +746,10 @@ export class BeatShow {
       const r = s.r * (0.42 + 0.58 * e);
       const thick = 1 + 9 * (1 - q) ** 2;
       if (a < 0.01) continue;
-      if (s.type !== 'frame' && s.r > 60) this.boxes.push([x - s.r, y - s.r, s.r * 2, s.r * 2]);
+      if (s.type !== 'frame') {
+        if (s.r > 60) this.boxes.push([x - s.r, y - s.r, s.r * 2, s.r * 2]);
+        for (const k of [0.4, 0.7, 1, 1.25]) this.markRing(x, y, r * k);
+      }
       const poly = (n, rr, rot, inner = 1) => (g) => {
         for (let i = 0; i < n; i++) {
           const an = rot + (i / n) * TAU;
@@ -662,9 +764,9 @@ export class BeatShow {
           this.line(c, a, thick * 0.6, this.kit.grid ? poly(4, r * 1.2, this.kit.kick === 'gizmo' ? 0 : Math.PI / 4) : circle(r));
           break;
         case 'frame': {
-          // the screen's own outline, coming at you
-          const k = 0.24 + 0.86 * q ** 1.5;
-          this.line(c, this.alpha * this.weight.tunnel * Math.sin(Math.PI * q) * 0.8, 1.6 + q * 3.5, (g) => g.roundRect(x - (w * k) / 2, y - (h * k) / 2, w * k, h * k, this.kit.grid ? 0 : 26 * k));
+          // the screen's own outline, opening up to the edge (never through the middle)
+          const o = 64 * (1 - e) + 5;
+          this.line(c, this.alpha * this.weight.tunnel * (1 - q) * 0.85, 1.6 + (1 - q) * 3, (g) => g.roundRect(o, o, w - o * 2, h - o * 2, this.kit.grid ? 0 : 18));
           break;
         }
         case 'brackets': {

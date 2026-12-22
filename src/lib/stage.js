@@ -75,7 +75,60 @@ export class Stage {
       look: () => this.lookName || 'sticker',
       spots: () => this.spots(),
       room: (n, H) => this.room(n, H),
+      mask: () => this.mask(),
+      lane: () => this.lane(),
     });
+  }
+  /** The middle of a full-screen game is where you play: nothing big there. */
+  central(x, y) {
+    return this.game && Math.hypot((x / this.w - 0.5) / 0.3, (y / this.h - 0.5) / 0.34) < 1;
+  }
+  /** Where the beat show may be seen, 0..1 per cell of the screen map: nothing over text, buttons, pictures or the mini player. */
+  mask() {
+    const s = this.scene;
+    if (this.maskOf === s && this.maskRev === this.sceneRev && this.maskAvoid === this.avoid) return this.maskNow;
+    this.maskOf = s;
+    this.maskRev = this.sceneRev;
+    this.maskAvoid = this.avoid;
+    const cols = s?.cols || 60;
+    const rows = s?.rows || 37;
+    const map = s && costMap(s, { w: this.w, h: this.h, avoid: this.avoid, inset: s.inset, art: this.game });
+    const strict = this.prefs.where === 'empty' ? 0.7 : 1;
+    const a = new Float32Array(cols * rows);
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < cols; x++) {
+        const u = Math.abs((x + 0.5) / cols - 0.5) * 2;
+        const v = Math.abs((y + 0.5) / rows - 0.5) * 2;
+        const rim = Math.max(u, v);
+        let q;
+        if (!map) q = Math.max(0, Math.min(1, (rim - 0.82) / 0.1)); // nothing known about the screen: only along the edge
+        else {
+          const c = map.v[y * cols + x] / strict;
+          q = 1 - Math.max(0, Math.min(1, (c - 0.1) / 0.16));
+          // games: the play area in the middle stays clear
+          if (this.game) q *= Math.max(0.12, Math.min(1, (Math.hypot(u / 0.62, v / 0.7) - 0.75) / 0.45));
+        }
+        a[y * cols + x] = q;
+      }
+    return (this.maskNow = { cols, rows, a });
+  }
+  /** The longest free strip on the screen, for the tune. */
+  lane() {
+    const s = this.scene;
+    if (!s) return null;
+    const map = costMap(s, { w: this.w, h: this.h, avoid: this.avoid, inset: s.inset, art: this.game });
+    const floor = this.h * 0.86; // the bars live below this
+    const l = freeRects(map, 0.2, { minW: this.w * 0.2, minH: 58, max: 24 })
+      .map((r) => ({ ...r, h: Math.min(r.h, floor - r.y) }))
+      .filter((r) => r.h >= 58)
+      .map((r) => {
+        const h = Math.min(r.h, this.h * 0.2);
+        // tall room: along its top or bottom, not through its middle
+        const y = r.h - h > 60 ? (r.y + r.h / 2 < this.h / 2 ? r.y : r.y + r.h - h) : r.y + (r.h - h) / 2;
+        return { x: r.x, y, w: r.w, h };
+      })
+      .filter((r) => !this.central(r.x + r.w / 2, r.y + r.h / 2));
+    return l.sort((p, q) => q.w * Math.sqrt(q.h) - p.w * Math.sqrt(p.h))[0] || null;
   }
   /** How tall the bars at the bottom may get, for n columns: small over text, buttons and the mini player, tall over nothing. */
   room(n, H) {
@@ -90,12 +143,12 @@ export class Stage {
       for (let k = 1; k <= rows; k++) {
         let v = 0;
         for (let x = a; x < b; x++) v = Math.max(v, map.v[(s.rows - k) * s.cols + x]);
-        if (v > 0.3) return (k - 1) / rows;
+        if (v > 0.22) return (k - 1) / rows;
       }
       return 1;
     });
     // no lonely tall bars between small ones
-    return raw.map((v, i) => Math.max(0.16, (v * 2 + Math.min(v, raw[i - 1] ?? v, raw[i + 1] ?? v) * 2 + (raw[i - 2] ?? v) + (raw[i + 2] ?? v)) / 6));
+    return raw.map((v, i) => Math.max(0.07, (v * 2 + Math.min(v, raw[i - 1] ?? v, raw[i + 1] ?? v) * 2 + (raw[i - 2] ?? v) + (raw[i + 2] ?? v)) / 6));
   }
   /** Three places for the drums: calm spots on your screen, far apart from each other. */
   spots() {
@@ -106,14 +159,16 @@ export class Stage {
     const far = Math.min(this.w, this.h) * 0.42;
     const a = this.area();
     const R = Math.min(this.w, this.h) * 0.15;
-    const free = freeRects(costMap(s, { w: this.w, h: this.h, avoid: this.avoid, inset: s.inset, art: this.game }), 0.24, { minW: R * 1.5, minH: R * 1.3, max: 14 }).sort((p, q) => q.w * q.h - p.w * p.h);
+    const free = freeRects(costMap(s, { w: this.w, h: this.h, avoid: this.avoid, inset: s.inset, art: this.game }), 0.2, { minW: 90, minH: 80, max: 24 }).sort((p, q) => q.w * q.h - p.w * p.h);
     const out = [];
     for (const r of free) {
       // big calm areas can take more than one, anywhere inside them
       for (let i = 0; i < 4 && out.length < 3; i++) {
-        const x = Math.max(a.l + R, Math.min(a.r - R, r.x + Math.min(r.w / 2, R) + Math.random() * Math.max(0, r.w - R * 2)));
-        const y = Math.max(a.t + R, Math.min(a.b - R * 1.4, r.y + Math.min(r.h / 2, R) + Math.random() * Math.max(0, r.h - R * 2)));
-        if (out.every((o) => Math.hypot(o.x - x, o.y - y) > far)) out.push({ x, y, calm: true });
+        const x = Math.max(a.l + 40, Math.min(a.r - 40, r.x + Math.min(r.w / 2, R) + Math.random() * Math.max(0, r.w - R * 2)));
+        const y = Math.max(a.t + 40, Math.min(a.b - 60, r.y + Math.min(r.h / 2, R) + Math.random() * Math.max(0, r.h - R * 2)));
+        // how much room there is around it: that's how big things here may get
+        const room = Math.min(x - r.x, r.x + r.w - x, y - r.y, r.y + r.h - y);
+        if (room > 34 && !this.central(x, y) && out.every((o) => Math.hypot(o.x - x, o.y - y) > far)) out.push({ x, y, r: room, calm: true });
       }
     }
     for (const b of back) if (out.length < 3 && out.every((o) => Math.hypot(o.x - b.x, o.y - b.y) > far * 0.7)) out.push({ ...b, calm: false });
@@ -177,26 +232,43 @@ export class Stage {
     const show = this.beat.awake ? this.beat.boxes.map(([x, y, w, h]) => ({ x, y, w, h })) : [];
     this.own?.(this.live().map((it) => it.box).concat(show, this.ghosts, this.recent).map((r) => [r.x, r.y, r.w, r.h].map(Math.round)));
     const old = this.scene;
+    this.sceneRev = (this.sceneRev || 0) + 1;
+    // another app in front: the beat show steps aside until the new screen has been seen without it
+    if (this.beat.awake && s.look && this.sawApp && this.sawApp !== s.look.app) {
+      this.beat.hush();
+    }
+    if (s.look) this.sawApp = s.look.app;
     if (!old || old.cols !== s.cols || old.rows !== s.rows) {
       this.scene = { ...s, d: Uint8Array.from(s.d), m: Uint8Array.from(s.m), rgb: Uint8Array.from(s.rgb) };
       return;
     }
     const cw = this.w / s.cols;
     const ch = this.h / s.rows;
-    const mine = this.recent.concat(this.live().map((it) => it.box), this.ghosts, show);
+    const mine = this.recent.concat(this.live().map((it) => it.box), this.ghosts);
+    const when = performance.now();
+    let seen = 0;
+    let turned = 0;
     for (let y = 0; y < s.rows; y++)
       for (let x = 0; x < s.cols; x++) {
         const i = y * s.cols + x;
-        const own = mine.some((r) => (x + 1) * cw > r.x - 14 && x * cw < r.x + r.w + 14 && (y + 1) * ch > r.y - 14 && y * ch < r.y + r.h + 14);
+        const own = this.beat.inked(i, when) || mine.some((r) => (x + 1) * cw > r.x - 14 && x * cw < r.x + r.w + 14 && (y + 1) * ch > r.y - 14 && y * ch < r.y + r.h + 14);
         if (own) {
           old.m[i] *= 0.6; // that's us: keep what was there before
           continue;
         }
+        seen++;
+        if (Math.abs(old.d[i] - s.d[i]) > 55) turned++;
         old.d[i] = s.d[i];
         old.m[i] = Math.max(s.m[i], old.m[i] * 0.6);
         old.rgb.set(s.rgb.subarray(i * 3, i * 3 + 3), i * 3);
       }
     old.inset = s.inset;
+    // the picture changed a lot (you scrolled, opened something): look again without us in it, and wait until it's calm.
+    // Changing all the time is something else, a film or a game: that doesn't chase it away
+    const jump = seen ? turned / seen : 0;
+    this.jumps = jump > 0.16 ? (this.jumps || 0) + 1 : 0;
+    if (this.beat.awake && this.jumps && this.jumps < 6) this.beat.hush();
+    else this.beat.looked(when);
   }
   /** What gives the app in front its look: name, mood and strongest colours (followed slowly, so nothing flickers). */
   read(l, s) {
@@ -239,6 +311,10 @@ export class Stage {
           if (o.x < 0 || o.y < 0 || o.x + o.w > this.w || o.y + o.h > this.h) this.exit(it, 'fade');
         }
       }
+      // another app came to the front: the beat show steps aside right away, before the next look at the screen
+      const top = windows[0]?.app;
+      if (this.topApp && top && top !== this.topApp && this.beat.awake) this.beat.hush();
+      this.topApp = top || this.topApp;
       this.windows = windows;
     }
     if (cursor) {
