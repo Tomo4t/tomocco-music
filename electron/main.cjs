@@ -53,6 +53,26 @@ app.on('child-process-gone', (_e, d) => d.reason !== 'clean-exit' && trouble('he
 try {
   crashReporter.start({ uploadToServer: false }); // reports stay in the app's own folder
 } catch {}
+// When the whole app goes down it can't write anything any more. So a small file says "running", and is taken away on the way
+// out: still there at the next start = the last run ended without quitting (a crash, a power cut, or stopped by force).
+const runFile = () => path.join(app.getPath('userData'), 'running.json');
+function endedWell() {
+  try {
+    fs.rmSync(runFile(), { force: true });
+  } catch {}
+}
+function noteRun() {
+  try {
+    const last = JSON.parse(fs.readFileSync(runFile(), 'utf8'));
+    const dir = app.getPath('crashDumps');
+    const reports = fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.dmp') && fs.statSync(path.join(dir, f)).mtimeMs > last.at) : [];
+    trouble('last run ended without quitting', `version ${last.version}, started ${new Date(last.at).toISOString()}, crash reports since then: ${reports.join(', ') || 'none'}`);
+  } catch {}
+  try {
+    fs.writeFileSync(runFile(), JSON.stringify({ version: APP_VERSION, at: Date.now() }));
+  } catch {}
+  app.on('quit', endedWell);
+}
 
 let mainWin = null;
 let ytmWin = null;
@@ -547,6 +567,7 @@ function createMainWindow() {
   mainWin.on('show', () => (fullSpeed(false), dropTray()));
   // Windows is shutting down or you sign out: don't hold it up
   mainWin.on('query-session-end', () => (quitting = true));
+  mainWin.on('session-end', endedWell);
   mainWin.loadURL(rendererURL());
 }
 
@@ -2390,6 +2411,7 @@ ipcMain.handle('local:remove', (e, f) => {
 });
 
 app.whenReady().then(() => {
+  noteRun();
   localMusic = createLocalMusic(app.getPath('userData'));
   protocol.handle('tmlocal', (r) => localMusic.handle(r));
   // new icon in the Dock right away (macOS can keep showing a cached old one)
