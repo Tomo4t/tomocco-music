@@ -3,7 +3,23 @@ import { createStore, loadJSON, saveJSON } from './store.js';
 import * as api from './api.js';
 import { bridge } from './api.js';
 
-const likedCache = new Set(loadJSON('tm.liked', []));
+const savedLikes = loadJSON('tm.liked', []);
+const likedCache = new Set(Array.isArray(savedLikes) ? savedLikes : []);
+let touched = []; // likes changed here in the last minutes: YouTube's list may not have them yet
+
+/** Which account the likes on this computer belong to, and which one is the main one now. */
+let mainAccount = null;
+export const currentMain = () => mainAccount;
+/** Tell it who's signed in; true when that's someone else than the likes stored here are from. */
+export function noteAccounts(list) {
+  mainAccount = list?.find((a) => a.main) || null;
+  if (!mainAccount) return false;
+  const before = loadJSON('tm.likedOf', null);
+  if (before === mainAccount.key) return false;
+  saveJSON('tm.likedOf', mainAccount.key);
+  return !!before;
+}
+export const forgetMain = () => (mainAccount = null);
 
 export const library = createStore({
   account: null,
@@ -19,38 +35,57 @@ export const library = createStore({
     const s = library.get();
     const liked = new Set(s.liked);
     on ? liked.add(videoId) : liked.delete(videoId);
+    touched = touched.filter((t) => t.videoId !== videoId && Date.now() - t.at < 120000).concat({ videoId, on, at: Date.now() });
     saveJSON('tm.liked', [...liked].slice(-5000));
     library.set({ liked, version: s.version + 1 });
   },
 });
 
+let libRun = 0;
+/** Reads the library again. What can't be read keeps its last known list; false = something failed. */
 export async function refreshLibrary() {
-  const [account, playlists, albums, artists] = await Promise.all([
-    api.getAccount().catch(() => null),
-    api.getLibraryPlaylists().catch(() => []),
-    api.getLibraryAlbums().catch(() => []),
-    api.getLibraryArtists().catch(() => []),
-  ]);
+  const run = ++libRun;
+  let ok = true;
+  const get = (load, key) =>
+    load().catch((e) => {
+      ok = false;
+      const had = library.get()[key];
+      return e?.partial?.length > (had?.length || 0) ? e.partial : had;
+    });
+  // (a slow account list doesn't hold up the library)
+  const accounts = await Promise.race([Promise.resolve(bridge.accounts?.()).catch(() => null), new Promise((r) => setTimeout(r, 4000, null))]);
+  if (run !== libRun) return ok;
+  if (noteAccounts(accounts)) {
+    // signed in as someone else since the last time: these aren't their likes
+    saveJSON('tm.liked', []);
+    touched = [];
+    library.set({ liked: new Set(), likedCount: 0 });
+  }
+  const [account, playlists, albums, artists] = await Promise.all([get(api.getAccount, 'account'), get(api.getLibraryPlaylists, 'playlists'), get(api.getLibraryAlbums, 'albums'), get(api.getLibraryArtists, 'artists')]);
+  if (run !== libRun) return ok; // a newer refresh, or another account, took over
   library.set({ account, playlists, albums, artists, loaded: true });
-  refreshOthers().catch(() => {});
-  // seed liked-songs cache from the Liked Music playlist (first pages)
+  refreshOthers(accounts?.length ? accounts : null).catch(() => {});
+  // the liked songs, from the Liked Music playlist (first pages)
   api
     .getAllTracks('VLLM', 1000)
     .then((c) => {
-      if (account?.name !== library.get().account?.name) return; // switched meanwhile
-      const liked = new Set(library.get().liked);
+      if (run !== libRun) return;
+      // the whole list: songs unliked elsewhere go too. Only part of it: just add.
+      const liked = new Set(c.whole ? [] : library.get().liked);
       c.tracks.forEach((t) => liked.add(t.videoId));
+      for (const t of touched) if (Date.now() - t.at < 120000) t.on ? liked.add(t.videoId) : liked.delete(t.videoId);
       saveJSON('tm.liked', [...liked].slice(-5000));
       library.set({ liked, likedCount: c.tracks.length });
     })
     .catch(() => {});
+  return ok;
 }
 
 /** The other signed-in accounts and their libraries. They stay separate from the main one. */
 let otherRun = 0;
-export async function refreshOthers() {
+export async function refreshOthers(known) {
   const run = ++otherRun;
-  const accounts = (await bridge.accounts?.().catch(() => null)) || [];
+  const accounts = known || (await bridge.accounts?.().catch(() => null)) || [];
   if (run !== otherRun) return;
   const hidden = new Set(loadJSON('tm.hiddenAccounts', []));
   library.set({ accounts: accounts.map((a) => ({ ...a, hidden: hidden.has(a.key) })) });
@@ -59,8 +94,9 @@ export async function refreshOthers() {
     want.map(async (a) => {
       const acct = { u: a.u, p: a.p };
       const fail = { failed: false };
-      const get = (f) => f(acct).catch(() => ((fail.failed = true), []));
-      const [playlists, albums, artists] = await Promise.all([get(api.getLibraryPlaylists), get(api.getLibraryAlbums), get(api.getLibraryArtists)]);
+      const had = library.get().others.find((o) => o.key === a.key);
+      const get = (f, key) => f(acct).catch((e) => ((fail.failed = true), had?.[key] || e?.partial || []));
+      const [playlists, albums, artists] = await Promise.all([get(api.getLibraryPlaylists, 'playlists'), get(api.getLibraryAlbums, 'albums'), get(api.getLibraryArtists, 'artists')]);
       return { ...a, ...fail, albums, artists, playlists: playlists.map((p) => (p.id === 'VLLM' ? { ...p, id: 'VLLM@' + a.key, title: 'Liked Music', liked: true } : p)).filter((p) => p.id !== 'VLSE') };
     })
   );
@@ -80,9 +116,20 @@ export function hideAccount(key, on) {
 }
 /** After the main account changed: forget what belonged to the previous one. */
 export function resetForNewMain() {
+  libRun++;
+  otherRun++;
+  touched = [];
   api.clearCache();
   saveJSON('tm.liked', []);
   library.set({ account: null, playlists: [], albums: [], artists: [], others: [], loaded: false, liked: new Set(), likedCount: 0 });
+}
+
+/** Signing out: nothing of that account stays behind on this computer. */
+export function forgetAccount() {
+  resetForNewMain();
+  mainAccount = null;
+  for (const k of ['tm.likedOf', 'tm.hiddenAccounts', 'tm.foldedAccounts']) localStorage.removeItem(k);
+  library.set({ accounts: [] });
 }
 
 const ownedBy = (playlists, me) => playlists.filter((p) => !p.id.startsWith('VLLM') && p.id !== 'VLSE' && (!me || (p.subtitle || '').includes(me) || !(p.artists || []).length));

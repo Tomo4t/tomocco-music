@@ -11,6 +11,7 @@ export const ui = createStore({
 });
 
 function migrate(s) {
+  if (!s || typeof s !== 'object') s = { lang: 'en' }; // damaged: start over instead of an empty window
   // v2: Still look — switch the old default green to Still red
   if (!s.v || s.v < 2) {
     if (!s.accent || s.accent === '#1ed760') s.accent = '#D9553F';
@@ -30,8 +31,10 @@ export function toast(text) {
 export function openMenu(e, items) {
   e.preventDefault();
   e.stopPropagation();
-  const x = e.clientX ?? e.currentTarget?.getBoundingClientRect().left;
-  const y = e.clientY ?? e.currentTarget?.getBoundingClientRect().bottom;
+  // opened with the keyboard there's no pointer position: put it at the button
+  const r = e.clientX || e.clientY ? null : e.currentTarget?.getBoundingClientRect?.();
+  const x = r ? r.left : e.clientX || 0;
+  const y = r ? r.bottom : e.clientY || 0;
   ui.set({ menu: { x, y, items: items.filter(Boolean) } });
 }
 export const closeMenu = () => ui.set({ menu: null });

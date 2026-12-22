@@ -215,8 +215,8 @@ async function reloadWindow(w) {
  */
 async function refreshApp() {
   const now = Date.now();
+  if (now - refreshedAt < 1500) return; // a double-click is one refresh
   const again = now - refreshedAt < 25000;
-  if (!again && now - refreshedAt < 1500) return;
   refreshedAt = now;
   const s = lastPlayerState;
   // (asked for a second time before the song was back? then the first answer still counts)
@@ -417,8 +417,43 @@ function dropTray() {
   tray = null;
 }
 
+/**
+ * On a 125 / 150 / 175 % display Windows gives a window's size back slightly bigger than it was set.
+ * Saving that made the windows grow every time they opened, so the size only changes when it really was changed.
+ */
+function keepSize(win, start) {
+  let size = { width: start.width, height: start.height };
+  let byHand = false;
+  win.on('will-resize', () => (byHand = true));
+  return {
+    get: () => size,
+    set: (width, height) => (size = { width, height }),
+    read(now) {
+      if (isMac || byHand || Math.abs(now.width - size.width) > 12 || Math.abs(now.height - size.height) > 12) size = { width: now.width, height: now.height };
+      byHand = false;
+      return size;
+    },
+  };
+}
+
+/** Is enough of a window on a display that's connected, so it can be seen and dragged? */
+function reachable(b) {
+  return screen.getAllDisplays().some(({ workArea: a }) => {
+    const w = Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x);
+    const h = Math.min(b.y + b.height, a.y + a.height) - Math.max(b.y, a.y);
+    return w >= 100 && h >= 50 && b.y >= a.y - 20;
+  });
+}
+
 function createMainWindow() {
-  const b = settings.main || { width: 1280, height: 820 };
+  let b = { width: 1280, height: 820, ...settings.main };
+  // the display it was on is gone: in the middle of the main one
+  if (typeof b.x !== 'number' || typeof b.y !== 'number' || !reachable(b)) {
+    const a = screen.getPrimaryDisplay().workArea;
+    const width = Math.min(b.width, a.width);
+    const height = Math.min(b.height, a.height);
+    b = { ...b, width, height, x: Math.round(a.x + (a.width - width) / 2), y: Math.round(a.y + (a.height - height) / 2) };
+  }
   mainWin = new BrowserWindow({
     width: b.width || 1280,
     height: b.height || 820,
@@ -439,15 +474,21 @@ function createMainWindow() {
       sandbox: true,
     },
   });
+  const mainSize = keepSize(mainWin, b);
   if (b.maximized) mainWin.maximize();
   mainWin.once('ready-to-show', () => mainWin && !mainWin.isDestroyed() && mainWin.show());
   mainWin.webContents.once('did-finish-load', () => updater?.markBootOk());
   lockNavigation(mainWin);
   const remember = () => {
     if (!mainWin || mainWin.isDestroyed()) return;
-    settings.main = { ...mainWin.getNormalBounds(), maximized: mainWin.isMaximized() };
+    if (mainWin.isMinimized()) return;
+    const now = mainWin.getNormalBounds();
+    settings.main = { ...now, ...mainSize.read(now), maximized: mainWin.isMaximized() };
     saveSettings();
   };
+  // after a refresh or a crash the page starts over: tell it how long the sleep timer still has
+  let loads = 0;
+  mainWin.webContents.on('did-finish-load', () => loads++ && setTimeout(resendSleep, 1000));
   // frozen for a while: offer to refresh (the button itself can't be pressed then)
   mainWin.on('unresponsive', async () => {
     if (askingHung) return;
@@ -470,6 +511,7 @@ function createMainWindow() {
       e.preventDefault();
       return toBackground();
     }
+    quitting = true; // (else the mini player and lyrics would count as closed by you, and not come back)
     miniWin?.destroy();
   });
   mainWin.on('show', () => (fullSpeed(false), dropTray()));
@@ -675,6 +717,7 @@ function syncBadge() {
       ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
       webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true },
     });
+    comeBack(badgeWin);
     lockNavigation(badgeWin);
     badgeWin.loadURL(rendererURL('badge'));
     badgeWin.once('ready-to-show', () => {
@@ -702,6 +745,16 @@ function sendMiniPrefs() {
   sendToMain('mini:prefs', prefs);
 }
 
+/** "Show desktop" minimises the floating windows too. They have no taskbar button, so they'd be lost: put them back. */
+function comeBack(w, wanted = () => true) {
+  w.on('minimize', () => setTimeout(() => !w.isDestroyed() && w.isMinimized() && wanted() && w.showInactive(), 250));
+}
+
+let miniSize = null;
+function sizeMini(b) {
+  miniSize?.set(b.width, b.height);
+  miniWin.setBounds(b, true);
+}
 function createMiniWindow() {
   if (miniWin && !miniWin.isDestroyed()) {
     miniWin.showInactive();
@@ -737,6 +790,24 @@ function createMiniWindow() {
   lockNavigation(miniWin);
   miniWin.loadURL(rendererURL('mini'));
   const me = miniWin;
+  miniSize = keepSize(miniWin, b);
+  // also after its page crashed or was refreshed
+  miniWin.webContents.on('did-finish-load', () =>
+    setTimeout(() => {
+      if (miniWin !== me || me.isDestroyed()) return;
+      if (lastPlayerState) me.webContents.send('player:state', lastPlayerState);
+      sendMiniPrefs();
+    }, 250),
+  );
+  comeBack(miniWin);
+  if (isWin) {
+    // almost all of it can be dragged; there Windows takes the right-click and the double-click for itself
+    miniWin.on('system-context-menu', (e) => {
+      e.preventDefault();
+      if (!settings.mini.locked) showMiniMenu();
+    });
+    miniWin.hookWindowMessage(0x00a3, () => !settings.mini.locked && showMain()); // WM_NCLBUTTONDBLCLK
+  }
   miniWin.once('ready-to-show', () => {
     if (miniWin !== me || me.isDestroyed()) return; // closed again before it was ready
     applyMiniPin({ repinHere: true });
@@ -757,7 +828,7 @@ function createMiniWindow() {
       if (!miniWin || miniWin.isDestroyed()) return;
       const bounds = miniWin.getBounds();
       const d = screen.getDisplayMatching(bounds);
-      settings.mini.boundsByDisplay[String(d.id)] = bounds;
+      settings.mini.boundsByDisplay[String(d.id)] = { ...bounds, ...miniSize.read(bounds) };
       settings.mini.lastDisplay = String(d.id);
       saveSettings();
       sendMiniPrefs();
@@ -766,7 +837,15 @@ function createMiniWindow() {
   miniWin.on('show', () => raiseFloaters());
   createPop();
   miniWin.on('move', () => (placeBadge(), placePop(), remember()));
-  miniWin.on('resize', () => (placeBadge(), closePop(), remember()));
+  let popSize = [b.width, b.height];
+  miniWin.on('resize', () => {
+    // (while it's being moved the size can jump by 1 from rounding: that's no resize)
+    const [w, h] = me.getSize();
+    const real = Math.abs(w - popSize[0]) > 2 || Math.abs(h - popSize[1]) > 2;
+    placeBadge();
+    if (real) ((popSize = [w, h]), closePop());
+    remember();
+  });
   miniWin.on('closed', () => {
     miniWin = null;
     destroyPop();
@@ -820,6 +899,7 @@ function createPop() {
     webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
   const w = popWin;
+  comeBack(w);
   w.excludedFromShownWindowsMenu = true;
   w.setIgnoreMouseEvents(true);
   lockNavigation(w);
@@ -976,9 +1056,7 @@ function moveMiniToDisplay(id) {
   if (!miniWin) return;
   const d = screen.getAllDisplays().find((x) => String(x.id) === String(id));
   if (!d) return;
-  const cur = miniWin.getBounds();
-  const saved = savedBoundsFor(d);
-  miniWin.setBounds({ ...saved, width: cur.width, height: cur.height }, true);
+  miniWin.setBounds(clampToDisplay({ ...savedBoundsFor(d), ...miniSize.get() }, d), true);
   settings.mini.lastDisplay = String(d.id);
   saveSettings();
   sendMiniPrefs();
@@ -988,8 +1066,13 @@ function moveMiniToDisplay(id) {
 // sleep timer: the player fades the music out, then pauses
 let sleepSel = 0; // minutes, 'song' or 0
 let sleepReset = null;
+let sleepEnd = 0;
+function resendSleep() {
+  if (sleepSel) sendToMain('mini:cmd', { cmd: 'sleep', arg: sleepSel === 'song' ? 'song' : Math.max(0.01, (sleepEnd - Date.now()) / 60000) });
+}
 function setSleep(v) {
   sleepSel = v;
+  sleepEnd = Date.now() + (Number(v) || 0) * 60000;
   clearTimeout(sleepReset);
   if (typeof v === 'number' && v > 0) sleepReset = setTimeout(() => ((sleepSel = 0), buildMenu()), v * 60000);
   sendToMain('mini:cmd', { cmd: 'sleep', arg: v });
@@ -1005,8 +1088,10 @@ function sleepItems() {
   return [['Off', 0], ['15 minutes', 15], ['30 minutes', 30], ['45 minutes', 45], ['1 hour', 60], ['End of this song', 'song']].map(([label, v]) => ({ label, type: 'radio', checked: sleepSel === v, click: () => setSleep(v) }));
 }
 
+let miniMenuAt = 0;
 function showMiniMenu() {
-  if (!miniWin) return;
+  if (!miniWin || Date.now() - miniMenuAt < 300) return; // (a right-click can arrive both ways)
+  miniMenuAt = Date.now();
   const displays = screen.getAllDisplays();
   const cur = screen.getDisplayMatching(miniWin.getBounds());
   const tpl = [
@@ -1044,13 +1129,13 @@ function showMiniMenu() {
         ['Bar', 420, 120],
         ['Square', 300, 300],
         ['Big', 380, 520],
-      ].map(([label, w, h]) => ({ label, click: () => miniWin && miniWin.setBounds(clampToDisplay({ ...miniWin.getBounds(), width: w, height: h }, cur), true) })),
+      ].map(([label, w, h]) => ({ label, click: () => miniWin && sizeMini(clampToDisplay({ ...miniWin.getBounds(), width: w, height: h }, cur)) })),
     },
     {
       label: 'Reset position',
       click: () => {
         delete settings.mini.boundsByDisplay[String(cur.id)];
-        miniWin.setBounds(savedBoundsFor(cur), true);
+        sizeMini(savedBoundsFor(cur));
         saveSettings();
       },
     },
@@ -1134,6 +1219,8 @@ function showMain() {
   if (!mainWin || mainWin.isDestroyed()) createMainWindow();
   else {
     if (mainWin.isMinimized()) mainWin.restore();
+    if (!mainWin.isMaximized() && !mainWin.isFullScreen() && !reachable(mainWin.getBounds())) mainWin.center();
+    if (mainWin.webContents.isCrashed()) mainWin.webContents.reload();
     mainWin.show();
     mainWin.focus();
   }
@@ -1322,6 +1409,7 @@ function createLyricsWindow() {
     ...(isMac ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true, enableLargerThanScreen: true } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload-app.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
+  comeBack(lyricsWin, () => !lyrResting);
   const me = lyricsWin;
   lockNavigation(lyricsWin);
   lyricsWin.loadURL(rendererURL('lyrics'));
@@ -2228,7 +2316,7 @@ function buildMenu() {
 
 // ---------------- boot ----------------
 const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) app.quit();
+if (!gotLock) app.exit(0); // (quit would first build the whole app)
 app.on('second-instance', () => showMain());
 
 // ---------- your own music files ----------

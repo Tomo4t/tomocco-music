@@ -9,14 +9,14 @@ import { openMenu, toast, openModal } from '../lib/ui.js';
 import * as api from '../lib/api.js';
 
 export function Thumb({ src, size = 48, round = false, radius = 4, alt = '', className = '', big = false }) {
-  const [ok, setOk] = useState(true);
+  const [failed, setFailed] = useState(null); // the address that didn't load (the next one gets its own try)
   const url = src ? sizedThumb(src, big ? 544 : Math.max(120, (typeof size === 'number' ? size : 120) * 2)) : null;
   const [loadedUrl, setLoadedUrl] = useState(null);
   const loaded = loadedUrl === url;
   return (
     <div className={'thumb ' + className} style={{ width: size, height: size, borderRadius: round ? '50%' : radius }}>
-      {url && ok ? (
-        <img src={url} alt={alt} loading="lazy" draggable={false} className={loaded ? 'in' : ''} onLoad={() => setLoadedUrl(url)} ref={(el) => el && el.complete && el.naturalWidth && loadedUrl !== url && setLoadedUrl(url)} onError={() => setOk(false)} />
+      {url && failed !== url ? (
+        <img src={url} alt={alt} loading="lazy" draggable={false} className={loaded ? 'in' : ''} onLoad={() => setLoadedUrl(url)} ref={(el) => el && el.complete && el.naturalWidth && loadedUrl !== url && setLoadedUrl(url)} onError={() => setFailed(url)} />
       ) : (
         <Icon.Note size={typeof size === 'number' ? Math.round(size * 0.4) : 32} />
       )}
@@ -315,7 +315,7 @@ function MiniTrack({ track, list, context }) {
           <ArtistLinks artists={track.artists} />
         </div>
       </div>
-      <button className="icon-btn hover-show" onClick={(e) => openMenu(e, trackMenu(track))}>
+      <button className="icon-btn hover-show" title="More options" onClick={(e) => openMenu(e, trackMenu(track))}>
         <Icon.More />
       </button>
     </div>
@@ -381,7 +381,7 @@ export function TrackList({ tracks, context, showAlbum = true, showArtwork = tru
           >
             <span className="c-num">
               <span className="num">{active && cur.playing ? <Equalizer /> : numbered ? (t.trackNo || startIndex + i + 1) : ''}</span>
-              <button className="row-play" onClick={(e) => (e.stopPropagation(), active ? togglePlay() : playAt(i))}>
+              <button className="row-play" aria-label={active ? 'Play / pause' : 'Play'} onClick={(e) => (e.stopPropagation(), active ? togglePlay() : playAt(i))}>
                 {active && cur.playing ? <Icon.Pause size={14} /> : <Icon.Play size={14} />}
               </button>
             </span>
@@ -413,7 +413,7 @@ export function TrackList({ tracks, context, showAlbum = true, showArtwork = tru
                 {isLiked ? <Icon.HeartFill /> : <Icon.Heart />}
               </button>}
               <span className="d">{t.duration || (t.durationSec ? secToDuration(t.durationSec) : '')}</span>
-              <button className="icon-btn more" onClick={(e) => (e.stopPropagation(), openMenu(e, trackMenu(t, { removeFrom: onRemove ? () => onRemove(t) : null })))}>
+              <button className="icon-btn more" title="More options" onClick={(e) => (e.stopPropagation(), openMenu(e, trackMenu(t, { removeFrom: onRemove ? () => onRemove(t) : null })))}>
                 <Icon.More />
               </button>
             </span>
@@ -448,6 +448,21 @@ export function Loading({ label = 'Loading', skeleton = false }) {
 }
 
 export function ErrorBox({ error, retry }) {
+  if (/HTTP 401/.test(String(error?.message || error)))
+    return (
+      <div className="error-box">
+        <h3>YouTube Music signed you out</h3>
+        <p>Sign in again to get your library back. Your queue and settings stay.</p>
+        <button className="pill-btn" onClick={() => api.bridge.login()}>
+          Sign in again
+        </button>{' '}
+        {retry && (
+          <button className="pill-btn ghost" onClick={retry}>
+            Try again
+          </button>
+        )}
+      </div>
+    );
   return (
     <div className="error-box">
       <h3>Something went wrong</h3>

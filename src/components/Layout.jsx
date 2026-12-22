@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as Icon from './Icons.jsx';
 import { ColorPicker } from './ColorPicker.jsx';
 import { EqualizerModal } from './EqualizerModal.jsx';
@@ -14,7 +14,8 @@ import { player } from '../lib/player.js';
 import { secToDuration } from '../lib/parse.js';
 import { bridge } from '../lib/api.js';
 import * as api from '../lib/api.js';
-import { refreshLibrary, hideAccount } from '../lib/library.js';
+import { refreshLibrary, hideAccount, forgetAccount } from '../lib/library.js';
+import { holdImport } from '../lib/importer.js';
 
 const isMac = navigator.userAgent.includes('Mac');
 
@@ -41,8 +42,9 @@ export function TopBar() {
 
   useEffect(() => {
     if (!focus || q.trim().length < 2) return setSugs([]);
-    const t = setTimeout(() => api.suggestions(q.trim()).then((s) => setSugs(s.slice(0, 8))).catch(() => {}), 180);
-    return () => clearTimeout(t);
+    let live = true;
+    const t = setTimeout(() => api.suggestions(q.trim()).then((s) => live && setSugs(s.slice(0, 8))).catch(() => {}), 180);
+    return () => ((live = false), clearTimeout(t));
   }, [q, focus]);
 
   const submit = (text) => {
@@ -140,11 +142,11 @@ export function TopBar() {
               { sep: true },
               { label: 'Settings', icon: <Icon.Settings />, onClick: () => openModal({ type: 'settings' }) },
               { label: 'Import from Spotify', icon: <Icon.Import />, onClick: () => go({ name: 'import' }) },
-              { label: 'Refresh library', onClick: () => refreshLibrary().then(() => toast('Library refreshed')) },
+              { label: 'Refresh library', onClick: () => refreshLibrary().then((ok) => toast(ok ? 'Library refreshed' : "Couldn't refresh everything. Showing what was there before")) },
               { label: 'Open in YouTube Music website', onClick: () => bridge.openExternal('https://music.youtube.com/') },
               { label: 'Offline downloads (YouTube Music website)', onClick: () => bridge.openExternal('https://music.youtube.com/library') },
               { sep: true },
-              { label: accounts.length > 1 ? 'Sign out of all accounts' : 'Sign out', onClick: () => bridge.logout() },
+              { label: accounts.length > 1 ? 'Sign out of all accounts' : 'Sign out', onClick: signOut },
             ])
           }
         >
@@ -228,7 +230,8 @@ export function Sidebar() {
   const [filter, setFilter] = useState(null);
   const [find, setFind] = useState('');
   const [finding, setFinding] = useState(false);
-  const [sort, setSort] = useState('recents');
+  const [sort, setSortNow] = useState(() => (loadJSON('tm.lib.sort', 'recents') === 'alpha' ? 'alpha' : 'recents'));
+  const setSort = (v) => (setSortNow(v), saveJSON('tm.lib.sort', v));
 
   const arrange = (l) => {
     let items = [
@@ -236,8 +239,9 @@ export function Sidebar() {
       ...l.artists.map((p) => ({ ...p, _type: 'Artist' })),
       ...l.albums.map((p) => ({ ...p, _type: 'Album' })),
     ];
-    if (filter) items = items.filter((i) => i._type === filter);
-    if (find) items = items.filter((i) => (i.title + ' ' + (i.subtitle || '')).toLowerCase().includes(find.toLowerCase()));
+    // (folded up, the filter and the search box aren't visible, so they don't hide anything either)
+    if (filter && !collapsed) items = items.filter((i) => i._type === filter);
+    if (find && !collapsed) items = items.filter((i) => (i.title + ' ' + (i.subtitle || '')).toLowerCase().includes(find.toLowerCase()));
     if (sort === 'alpha') items = [...items].sort((a, b) => a.title.localeCompare(b.title));
     const liked = items.find((i) => i.id.startsWith('VLLM'));
     return liked ? [liked, ...items.filter((i) => i !== liked)] : items;
@@ -297,7 +301,7 @@ export function Sidebar() {
             {finding ? (
               <div className="lib-find">
                 <Icon.Search size={14} />
-                <input autoFocus value={find} placeholder="Search in Your Library" onChange={(e) => setFind(e.target.value)} onBlur={() => !find && setFinding(false)} />
+                <input autoFocus value={find} placeholder="Search in Your Library" onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setFind(''), setFinding(false))} onBlur={() => !find && setFinding(false)} />
               </div>
             ) : (
               <button className="icon-btn" onClick={() => setFinding(true)} title="Search in Your Library">
@@ -593,7 +597,7 @@ function NowPlayingPanel() {
             <ArtistLinks artists={t.artists} />
           </div>
         </div>
-        <button className={'icon-btn heart' + (liked ? ' on' : '')} onClick={() => P.toggleLike()}>
+        <button className={'icon-btn heart' + (liked ? ' on' : '')} title={liked ? 'Remove from Liked Music' : 'Save to Liked Music'} onClick={() => P.toggleLike()}>
           {liked ? <Icon.HeartFill size={20} /> : <Icon.Heart size={20} />}
         </button>
       </div>
@@ -737,6 +741,32 @@ function QueuePanel() {
 }
 
 // ---------------- overlays ----------------
+/** Opens beside its row, moved up as far as needed to fit in the window. */
+function SubMenu({ items, left }) {
+  const ref = useRef();
+  const [top, setTop] = useState(-4);
+  useLayoutEffect(() => {
+    // (its layout size: the box itself is still growing in)
+    const y = ref.current.parentElement.getBoundingClientRect().top - 4;
+    const over = y + ref.current.offsetHeight - (window.innerHeight - 8);
+    if (over > 0) setTop(-4 - Math.max(0, Math.min(over, y - 8)));
+  }, [items]);
+  return (
+    <div className={'ctx sub' + (left ? ' left' : '')} ref={ref} style={{ top }}>
+      {items.map((s2, k) =>
+        s2.sep ? (
+          <div key={k} className="ctx-sep" />
+        ) : (
+          <div key={k} className="ctx-item" onClick={(e) => (e.stopPropagation(), closeMenu(), s2.onClick?.())}>
+            <span className="ctx-icon">{s2.icon}</span>
+            <span className="ctx-label">{s2.label}</span>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
 export function ContextMenu() {
   const menu = useStore(ui, (s) => s.menu);
   const ref = useRef();
@@ -785,18 +815,7 @@ export function ContextMenu() {
             {it.note && <span className="ctx-note">{it.note}</span>}
             {it.submenu?.length ? <Icon.Fwd size={14} /> : null}
             {sub?.i === i && it.submenu?.length > 0 && (
-              <div className={'ctx sub' + (pos.x > window.innerWidth - 480 ? ' left' : '')} style={{ top: -4 }}>
-                {it.submenu.map((s2, k) =>
-                  s2.sep ? (
-                    <div key={k} className="ctx-sep" />
-                  ) : (
-                    <div key={k} className="ctx-item" onClick={(e) => (e.stopPropagation(), closeMenu(), s2.onClick?.())}>
-                      <span className="ctx-icon">{s2.icon}</span>
-                      <span className="ctx-label">{s2.label}</span>
-                    </div>
-                  ),
-                )}
-              </div>
+              <SubMenu items={it.submenu} left={pos.x > window.innerWidth - 480} />
             )}
           </div>
         ),
@@ -842,8 +861,10 @@ function NewPlaylist({ videoIds = [] }) {
   const [busy, setBusy] = useState(false);
   const accounts = useStore(library, (x) => x.accounts).filter((a) => !a.hidden);
   const [who, setWho] = useState('');
+  const sent = useRef(false); // at once, so pressing Enter twice doesn't make two
   const create = async () => {
-    if (!title.trim()) return;
+    if (sent.current || !title.trim()) return;
+    sent.current = true;
     setBusy(true);
     const target = accounts.find((a) => a.key === who && !a.main);
     try {
@@ -854,6 +875,7 @@ function NewPlaylist({ videoIds = [] }) {
       if (id) go({ name: 'playlist', id: 'VL' + id });
     } catch {
       toast("Couldn't create playlist");
+      sent.current = false;
       setBusy(false);
     }
   };
@@ -988,8 +1010,16 @@ function DiscordSettings() {
 const ACCENTS = ['#D9553F', '#E8A33D', '#66C08C', '#4F9BD9', '#9B7BD9', '#D95C9B', '#1ed760', '#ECECF0'];
 
 /** Make this account the main one (it reloads the player, so the music stops for a moment). */
+function signOut() {
+  holdImport();
+  P.forgetSession();
+  forgetAccount();
+  bridge.logout();
+}
+
 function switchTo(a) {
   P.pause();
+  holdImport();
   bridge.switchAccount(a.signin);
   toast(`Switching to ${a.name}…`);
 }

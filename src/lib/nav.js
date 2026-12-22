@@ -23,10 +23,14 @@ export const route = () => {
   return s.stack[s.index];
 };
 
+/** How the open page was reached: with back / forward, or opened. */
+export const cameBy = { history: false };
+
 export function go(r) {
   const s = nav.get();
   const cur = s.stack[s.index];
   if (cur && JSON.stringify(cur) === JSON.stringify(r)) return;
+  cameBy.history = false;
   const stack = s.stack.slice(0, s.index + 1).concat([r]).slice(-60);
   nav.set({ stack, index: stack.length - 1 });
 }
@@ -38,10 +42,12 @@ export function replace(r) {
 }
 export function back() {
   const s = nav.get();
+  cameBy.history = true;
   if (s.index > 0) nav.set({ index: s.index - 1 });
 }
 export function forward() {
   const s = nav.get();
+  cameBy.history = true;
   if (s.index < s.stack.length - 1) nav.set({ index: s.index + 1 });
 }
 

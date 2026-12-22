@@ -97,11 +97,26 @@ export function askPop(kind, el) {
   c('pop', { kind, x: r.x, y: r.y, w: r.width, h: r.height });
 }
 
+/** Scrolling over the volume: a mouse wheel notch is 5 %, a touchpad's many tiny steps are added up first. */
+function useVolumeWheel(v, set) {
+  const left = useRef(0);
+  return (e) => {
+    if (e.deltaMode || Math.abs(e.deltaY) >= 50) return (left.current = 0), set(v - Math.sign(e.deltaY) * 5);
+    if (Math.sign(e.deltaY) !== Math.sign(left.current)) left.current = 0;
+    left.current += e.deltaY;
+    const steps = Math.trunc(left.current / 50);
+    if (!steps) return;
+    left.current -= steps * 50;
+    set(v - steps * 5);
+  };
+}
+
 /** Speaker button next to the playback controls: click for the slider, scroll to change. */
 export function VolumeButton({ vol, open }) {
   const { v, set } = useVolume(vol);
+  const wheel = useVolumeWheel(v, set);
   return (
-    <button className={'mb m-volbtn' + (open ? ' on' : '')} title={`Volume ${v}% · scroll to change`} onClick={(e) => askPop('vol', e.currentTarget)} onWheel={(e) => set(v - Math.sign(e.deltaY) * 5)}>
+    <button className={'mb m-volbtn' + (open ? ' on' : '')} title={`Volume ${v}% · scroll to change`} onClick={(e) => askPop('vol', e.currentTarget)} onWheel={wheel}>
       <VolIcon v={v} />
     </button>
   );
@@ -109,9 +124,10 @@ export function VolumeButton({ vol, open }) {
 
 function VolumePanel({ vol }) {
   const { v, set, dragging } = useVolume(vol);
+  const wheel = useVolumeWheel(v, set);
   const before = useRef(70);
   return (
-    <div className="m-volpanel" onWheel={(e) => set(v - Math.sign(e.deltaY) * 5)}>
+    <div className="m-volpanel" onWheel={wheel}>
       <em>{v}</em>
       <Slider value={v} onChange={set} dragging={dragging} vertical />
       <button className="mb" title={v ? 'Mute' : 'Unmute'} onClick={() => (v > 0 ? ((before.current = v), set(0)) : set(before.current || 70))}>
@@ -162,9 +178,10 @@ export function MiniPop() {
 /** Always-visible slider for the bigger layouts. */
 export function InlineVolume({ vol }) {
   const { v, set, dragging } = useVolume(vol);
+  const wheel = useVolumeWheel(v, set);
   const before = useRef(70);
   return (
-    <div className="m-vol-inline" onWheel={(e) => set(v - Math.sign(e.deltaY) * 5)}>
+    <div className="m-vol-inline" onWheel={wheel}>
       <button className="mb" title={v ? 'Mute' : 'Unmute'} onClick={() => (v > 0 ? ((before.current = v), set(0)) : set(before.current || 70))}>
         <VolIcon v={v} size={14} />
       </button>

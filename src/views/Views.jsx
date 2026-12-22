@@ -480,12 +480,32 @@ function BrowseAll() {
 
 const KIND_TITLES = { track: 'Songs', artist: 'Artists', album: 'Albums', playlist: 'Playlists', video: 'Videos', podcast: 'Podcasts', episode: 'Episodes', profile: 'Profiles' };
 
+let seenChips = { q: null, chips: [] }; // choosing a filter rebuilds the page: keep the filters of this search
+
 function SearchResults({ q, filter }) {
-  const [chips, setChips] = useState([]);
-  const { data, loading, error, retry } = useAsync(() => api.search(q, filter?.params), [q, filter?.params]);
+  const { data, loading, error, retry, setData } = useAsync(() => api.search(q, filter?.params), [q, filter?.params]);
+  if (data?.chips?.length && !filter) seenChips = { q, chips: data.chips };
+  let chips = seenChips.q === q ? seenChips.chips : (data?.chips || []).filter((c) => c.label && c.params);
+  if (filter && !chips.some((c) => c.label === filter.label)) chips = [filter, ...chips];
+  // a filtered search goes on as you scroll
+  const more = filter ? data?.continuation : null;
+  const sentinel = useRef();
   useEffect(() => {
-    if (data?.chips?.length && !filter) setChips(data.chips);
-  }, [data, filter]);
+    if (!more || !sentinel.current) return;
+    let live = true;
+    let busy = false;
+    const io = new IntersectionObserver(
+      async (es) => {
+        if (busy || !es.some((e) => e.isIntersecting)) return;
+        busy = true;
+        const m = await api.searchMore(more).catch(() => ({ items: [], continuation: null }));
+        if (live) setData((d) => ({ ...d, items: d.items.concat(m.items), continuation: m.items.length ? m.continuation : null }));
+      },
+      { rootMargin: '600px' },
+    );
+    io.observe(sentinel.current);
+    return () => ((live = false), io.disconnect());
+  }, [more]);
   const groups = useMemo(() => {
     const g = {};
     for (const it of data?.items || []) (g[it.kind] = g[it.kind] || []).push(it);
@@ -493,7 +513,7 @@ function SearchResults({ q, filter }) {
   }, [data]);
   const top = data?.top;
   const ctx = { type: 'search', id: 'search:' + q, title: `“${q}”` };
-  const showChips = chips.filter((c) => !/episode|podcast|profile/i.test(c.label));
+  const showChips = chips.filter((c) => c.label && !/episode|podcast|profile/i.test(c.label));
   return (
     <div className="view search">
       <div className="chips sticky">
@@ -525,7 +545,7 @@ function SearchResults({ q, filter }) {
                 </section>
               )}
             </div>
-            {['artist', 'album', 'playlist', 'video', 'podcast', 'episode'].map((k) =>
+            {['artist', 'album', 'playlist', 'video', 'episode'].map((k) =>
               groups[k]?.length ? <Shelf key={k} shelf={{ title: KIND_TITLES[k], items: groups[k], layout: 'carousel' }} /> : null,
             )}
           </>
@@ -544,6 +564,7 @@ function SearchResults({ q, filter }) {
             )}
           </>
         )}
+        {more && <div ref={sentinel} style={{ height: 1 }} />}
         {data && !data.items.length && !top && <div className="empty">No results for “{q}”.</div>}
       </div>
     </div>

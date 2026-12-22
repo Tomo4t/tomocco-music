@@ -99,6 +99,15 @@ function persistSession(wait = 1000) {
   wait ? (sessionTimer = setTimeout(go, wait)) : go();
 }
 
+/** Signing out: stop, and forget the queue (your own files may stay). */
+export function forgetSession() {
+  pause();
+  if (isLocal(player.get().current?.videoId)) return;
+  clearTimeout(sessionTimer);
+  player.set({ current: null, from: null, context: null, contextTracks: [], order: [], pos: -1, userQueue: [], likeStatus: null });
+  localStorage.removeItem('tm.player.session');
+}
+
 function shuffled(n, first) {
   const rest = [...Array(n).keys()].filter((i) => i !== first);
   for (let i = rest.length - 1; i > 0; i--) {

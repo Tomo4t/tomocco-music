@@ -545,6 +545,7 @@ export function parseCollection(resp, browseId = '') {
   const subParsed = parseRuns(subtitleRuns);
   const strap = header.straplineTextOne?.runs || [];
   const strapParsed = parseRuns(strap);
+  const face = header.facepile?.avatarStackViewModel?.text?.content || ''; // where YouTube now puts a public playlist's owner
   const thumb = bestThumb(header.thumbnail) || bestThumb(header);
   const title = txt(header.title);
   const second = txt(header.secondSubtitle);
@@ -591,7 +592,7 @@ export function parseCollection(resp, browseId = '') {
     second,
     description,
     thumb,
-    owner: artists[0] || (strap.length ? { name: txt({ runs: strap }), id: null } : null),
+    owner: artists[0] || (strap.length ? { name: txt({ runs: strap }), id: null } : face ? { name: face, id: null } : null),
     artists,
     ownerThumb: bestThumb(header.straplineThumbnail),
     owned,
@@ -662,6 +663,11 @@ export function parseArtist(resp, browseId = '') {
   };
 }
 
+/** The next songs / albums / ... of a filtered search. */
+export function parseSearchMore(resp) {
+  const c = resp?.continuationContents?.musicShelfContinuation || {};
+  return { items: (c.contents || []).map(parseAny).filter(Boolean), continuation: c.continuations?.[0]?.nextContinuationData?.continuation || null };
+}
 export function parseSearch(resp) {
   const tab =
     pick(resp, ['contents', 'tabbedSearchResultsRenderer', 'tabs', 0, 'tabRenderer', 'content', 'sectionListRenderer']) ||
@@ -770,18 +776,26 @@ export function parseLyrics(resp) {
   return { text: txt(d.description), source: txt(d.footer) || null };
 }
 
-export function parseLibraryCards(resp) {
+function libraryCards(root) {
   const out = [];
   const seen = new Set();
-  for (const w of [...findAll(resp?.contents, 'musicTwoRowItemRenderer').map((x) => ({ musicTwoRowItemRenderer: x })), ...findAll(resp?.contents, 'musicResponsiveListItemRenderer').map((x) => ({ musicResponsiveListItemRenderer: x }))]) {
+  for (const w of [...findAll(root, 'musicTwoRowItemRenderer').map((x) => ({ musicTwoRowItemRenderer: x })), ...findAll(root, 'musicResponsiveListItemRenderer').map((x) => ({ musicResponsiveListItemRenderer: x }))]) {
     const p = parseAny(w);
     if (!p || !p.id || seen.has(p.id)) continue;
     seen.add(p.id);
     out.push(p);
   }
+  return out;
+}
+export function parseLibraryMore(resp) {
+  const root = resp?.continuationContents || resp?.onResponseReceivedActions;
+  return { items: libraryCards(root), continuation: findFirst(root, 'nextContinuationData')?.continuation || contToken(findFirst(root, 'continuationItems')) || null };
+}
+export function parseLibraryCards(resp) {
+  const out = libraryCards(resp?.contents);
   const sl = sectionList(resp);
   const grid = findFirst(sl?.contents, 'gridRenderer');
-  const continuation = grid?.continuations?.[0]?.nextContinuationData?.continuation || findFirst(sl?.contents, 'nextContinuationData')?.continuation || null;
+  const continuation = grid?.continuations?.[0]?.nextContinuationData?.continuation || findFirst(sl?.contents, 'nextContinuationData')?.continuation || contToken(grid?.items) || contToken(findFirst(sl?.contents, 'musicShelfRenderer')?.contents) || null;
   return { items: out, continuation };
 }
 

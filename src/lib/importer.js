@@ -4,7 +4,7 @@
 import { createStore, loadJSON, saveJSON } from './store.js';
 import * as api from './api.js';
 import { toast } from './ui.js';
-import { library, refreshLibrary } from './library.js';
+import { library, refreshLibrary, currentMain } from './library.js';
 
 const KEY = 'tm.import.job';
 
@@ -14,6 +14,20 @@ export const importer = createStore({
 });
 
 let stopFlag = false;
+let held = false;
+/** While the player reloads (maybe as another account) nothing is added, until it's clear who's signed in. */
+export const holdImport = () => void (held = true);
+export const releaseImport = () => void (held = false);
+/** May the import go on adding? Only into the account it was started for. */
+async function mayAdd() {
+  while (held && !stopFlag) await sleep(200);
+  if (stopFlag) return false;
+  const job = importer.get().job;
+  if (!job) return false;
+  if ((job.account?.key || null) === (currentMain()?.key || null)) return true;
+  toast(job.account ? `This import belongs to ${job.account.name}. Make that account the main one to go on.` : 'Import paused: the account changed');
+  return false;
+}
 const save = () => saveJSON(KEY, importer.get().job);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -240,7 +254,16 @@ export async function applyJob() {
   try {
     let job = importer.get().job;
     const { like, playlist, playlistName } = job.options;
-    importer.set({ job: { ...job, phase: 'adding' } });
+    if (job.account === undefined) {
+      while (held && !stopFlag) await sleep(200);
+      const me = currentMain();
+      job = { ...importer.get().job, account: me ? { key: me.key, name: me.name } : null };
+      importer.set({ job });
+    }
+    if (!(await mayAdd())) return;
+    job = { ...importer.get().job, phase: 'adding' };
+    importer.set({ job });
+    save();
     if (playlist && !job.playlistId) {
       const id = await api.createPlaylist(playlistName || 'Liked from Spotify', 'Imported from Spotify with Tomocco Music');
       job = { ...importer.get().job, playlistId: id };
@@ -254,7 +277,7 @@ export async function applyJob() {
     // playlist adds in batches of 50 (fast), likes one by one (gentle on YouTube)
     if (playlist && importer.get().job.playlistId) {
       for (let k = 0; k < todo.length; k += 50) {
-        if (stopFlag) return;
+        if (!(await mayAdd())) return;
         const batch = todo.slice(k, k + 50);
         try {
           await api.addToPlaylist(importer.get().job.playlistId, batch.map(({ it }) => it.match.videoId));
@@ -267,7 +290,7 @@ export async function applyJob() {
       }
     }
     for (const { it, i } of todo) {
-      if (stopFlag) return;
+      if (!(await mayAdd())) return;
       if (like) {
         if (!library.get().liked.has(it.match.videoId)) {
           try {
@@ -275,8 +298,10 @@ export async function applyJob() {
             library.get().setLiked(it.match.videoId, true);
           } catch {
             await sleep(5000);
+            if (!(await mayAdd())) return;
             try {
               await api.rate(it.match.videoId, 'LIKE');
+              library.get().setLiked(it.match.videoId, true);
             } catch {
               setItem(i, { error: 'like failed' });
               continue;

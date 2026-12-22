@@ -26,6 +26,14 @@ async function call(endpoint, body = {}, { ttl = 0, acct = null } = {}) {
 export function clearCache() {
   cache.clear();
 }
+/** After changing something: don't show the answer from before the change. */
+const forget = (...ids) => {
+  for (const k of cache.keys()) if (ids.some((id) => id && k.includes(id))) cache.delete(k);
+};
+const pagingURL = (endpoint, token) => {
+  const t = encodeURIComponent(token);
+  return `${endpoint}?ctoken=${t}&continuation=${t}&type=next`;
+};
 
 const MIN = 60 * 1000;
 
@@ -33,8 +41,7 @@ export async function getHome() {
   return P.parseHome(await call('browse', { browseId: 'FEmusic_home' }, { ttl: 5 * MIN }));
 }
 export async function getHomeMore(token) {
-  const t = encodeURIComponent(token);
-  return P.parseHomeContinuation(await call(`browse?ctoken=${t}&continuation=${t}&type=next`, {}));
+  return P.parseHomeContinuation(await call(pagingURL('browse', token), {}));
 }
 
 export async function getCollection(browseId) {
@@ -68,7 +75,7 @@ export async function getAllTracks(browseId, max = 5000) {
     tracks = tracks.concat(more.tracks);
     token = more.continuation;
   }
-  return { ...c, tracks };
+  return { ...c, tracks, whole: !token };
 }
 
 export async function getArtist(id) {
@@ -81,6 +88,9 @@ export async function getBrowse(browseId, params) {
 
 export async function search(query, params) {
   return P.parseSearch(await call('search', params ? { query, params } : { query }, { ttl: 2 * MIN }));
+}
+export async function searchMore(token) {
+  return P.parseSearchMore(await call(pagingURL('search', token), {}));
 }
 export async function suggestions(input) {
   return P.parseSuggestions(await call('music/get_search_suggestions', { input }));
@@ -154,15 +164,29 @@ export async function getTrackInfo(videoId) {
 }
 
 // ----- library -----
-export async function getLibraryPlaylists(acct = null) {
-  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_liked_playlists' }, { acct })).items.filter((i) => i.kind === 'playlist');
+/** Every page of a library list. If a later page fails, the error carries what was read so far. */
+async function libraryList(browseId, kind, acct) {
+  const first = P.parseLibraryCards(await call('browse', { browseId }, { acct }));
+  const seen = new Map(first.items.map((i) => [i.id, i]));
+  const list = () => [...seen.values()].filter((i) => i.kind === kind);
+  let token = first.continuation;
+  for (let page = 0; token && page < 60; page++) {
+    let more;
+    try {
+      more = P.parseLibraryMore(await call(pagingURL('browse', token), {}, { acct }));
+    } catch (e) {
+      throw Object.assign(e instanceof Error ? e : new Error(String(e)), { partial: list() });
+    }
+    const before = seen.size;
+    for (const i of more.items) if (!seen.has(i.id)) seen.set(i.id, i);
+    if (seen.size === before) break;
+    token = more.continuation;
+  }
+  return list();
 }
-export async function getLibraryAlbums(acct = null) {
-  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_liked_albums' }, { acct })).items.filter((i) => i.kind === 'album');
-}
-export async function getLibraryArtists(acct = null) {
-  return P.parseLibraryCards(await call('browse', { browseId: 'FEmusic_library_corpus_track_artists' }, { acct })).items.filter((i) => i.kind === 'artist');
-}
+export const getLibraryPlaylists = (acct = null) => libraryList('FEmusic_liked_playlists', 'playlist', acct);
+export const getLibraryAlbums = (acct = null) => libraryList('FEmusic_liked_albums', 'album', acct);
+export const getLibraryArtists = (acct = null) => libraryList('FEmusic_library_corpus_track_artists', 'artist', acct);
 export async function getAccount() {
   return P.parseAccount(await call('account/account_menu', {}));
 }
@@ -170,24 +194,32 @@ export async function getAccount() {
 // ----- actions -----
 export async function rate(videoId, status) {
   const ep = status === 'LIKE' ? 'like/like' : status === 'DISLIKE' ? 'like/dislike' : 'like/removelike';
-  return call(ep, { target: { videoId } });
+  const r = await call(ep, { target: { videoId } });
+  forget('VLLM');
+  return r;
 }
 export async function savePlaylist(playlistId, save) {
-  return call(save ? 'like/like' : 'like/removelike', { target: { playlistId } }, { acct: ownerOf(playlistId) });
+  const r = await call(save ? 'like/like' : 'like/removelike', { target: { playlistId } }, { acct: ownerOf(playlistId) });
+  forget('VL' + bare(playlistId), 'MPRE'); // (an album's page has another id than its playlist)
+  return r;
 }
 export async function addToPlaylist(playlistId, videoIds) {
   const id = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
-  return call('browse/edit_playlist', {
+  const r = await call('browse/edit_playlist', {
     playlistId: id,
     actions: videoIds.map((v) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v, dedupeOption: 'DEDUPE_OPTION_SKIP' })),
   }, { acct: ownerOf(id) });
+  forget('VL' + id);
+  return r;
 }
 export async function removeFromPlaylist(playlistId, items) {
   const id = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
-  return call('browse/edit_playlist', {
+  const r = await call('browse/edit_playlist', {
     playlistId: id,
     actions: items.map((t) => ({ action: 'ACTION_REMOVE_VIDEO', removedVideoId: t.videoId, setVideoId: t.setVideoId })),
   }, { acct: ownerOf(id) });
+  forget('VL' + id);
+  return r;
 }
 export async function createPlaylist(title, description = '', videoIds = [], acct = null) {
   const r = await call('playlist/create', { title, description, privacyStatus: 'PRIVATE', videoIds }, { acct });
@@ -195,7 +227,9 @@ export async function createPlaylist(title, description = '', videoIds = [], acc
   return r?.playlistId;
 }
 export async function subscribe(channelId, on) {
-  return call(on ? 'subscription/subscribe' : 'subscription/unsubscribe', { channelIds: [channelId] });
+  const r = await call(on ? 'subscription/subscribe' : 'subscription/unsubscribe', { channelIds: [channelId] });
+  forget('"UC'); // artist pages
+  return r;
 }
 
 // ----- discovery -----
@@ -214,5 +248,6 @@ export async function getRelated(videoId) {
   return P.parseBrowsePage(await call('browse', { browseId: n.relatedId }, { ttl: 30 * MIN }));
 }
 export function songsFilterParams(searchResult) {
-  return searchResult?.chips?.find((c) => /^songs$/i.test(c.label))?.params || null;
+  // by its code, so it's found in every language (the label is only a second try)
+  return searchResult?.chips?.find((c) => /^EgWKAQII/.test(c.params || '') || /^songs$/i.test(c.label))?.params || null;
 }

@@ -1,27 +1,82 @@
-import { useEffect, useState } from 'react';
+import { Component, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { TopBar, Sidebar, PlayerBar, RightPanel, ContextMenu, Toasts, Modal } from './components/Layout.jsx';
 import { HomeView, CollectionView, ArtistView, SearchView, BrowseView, LyricsView, ExploreView, ImportView, LocalView } from './views/Views.jsx';
-import { resumeIfNeeded } from './lib/importer.js';
+import { resumeIfNeeded, holdImport, releaseImport } from './lib/importer.js';
 import { ownedPlaylists } from './lib/library.js';
 import { openModal, toast } from './lib/ui.js';
 import { isLocal } from './lib/localplayer.js';
 import * as Icon from './components/Icons.jsx';
 import { useStore } from './lib/store.js';
-import { nav, back, forward, go, keepPlace } from './lib/nav.js';
+import { nav, back, forward, go, keepPlace, cameBy } from './lib/nav.js';
 import { ui } from './lib/ui.js';
 import { bridge, isMock } from './lib/api.js';
 import * as P from './lib/player.js';
 import { player, initPlayer } from './lib/player.js';
 import * as api from './lib/api.js';
 import { loadLocal } from './lib/local.js';
-import { library, refreshLibrary, refreshOthers, resetForNewMain } from './lib/library.js';
+import { library, refreshLibrary, refreshOthers, resetForNewMain, currentMain, noteAccounts, forgetMain } from './lib/library.js';
 
 initPlayer();
 if (isMock) window.__dev = { go, ui, player, openModal, P }; // only in a plain browser: lets the layout check (scripts/uicheck.js) walk through the app
 
+/** A drawing error in one part shows a message there instead of emptying the whole window. */
+class Safe extends Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidCatch(error) {
+    console.error('drawing failed:', error);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="error-box">
+        <h3>This part couldn't be shown</h3>
+        <p>{String(this.state.error?.message || this.state.error)}</p>
+        <button className="pill-btn" onClick={() => this.setState({ error: null })}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+}
+
+/** Back and forward return to where you were on the page; a page you open starts at the top. */
+const places = new Map();
+function useScrollPlace(ref, index, key) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const id = index + '|' + key;
+    const want = cameBy.history ? places.get(id) || 0 : 0;
+    let timer = null;
+    const settle = () => (clearInterval(timer), (timer = null));
+    const save = () => timer === null && places.set(id, el.scrollTop);
+    if (want) {
+      // the page fills in bit by bit: follow until it's long enough
+      const until = Date.now() + 4000;
+      timer = setInterval(() => {
+        el.scrollTo({ top: want, behavior: 'instant' });
+        if (Math.abs(el.scrollTop - want) < 2 || Date.now() > until) settle();
+      }, 60);
+    } else places.delete(id);
+    el.addEventListener('scroll', save, { passive: true });
+    el.addEventListener('wheel', settle, { passive: true });
+    el.addEventListener('pointerdown', settle);
+    return () => (settle(), el.removeEventListener('scroll', save));
+  }, [index, key]);
+}
+
 function Router() {
   const r = useStore(nav, (s) => s.stack[s.index]);
-  const key = JSON.stringify(r);
+  const index = useStore(nav, (s) => s.index);
+  const [who, setWho] = useState(0); // another main account: build the open page again
+  useEffect(() => {
+    const f = () => setWho((x) => x + 1);
+    window.addEventListener('tm:account', f);
+    return () => window.removeEventListener('tm:account', f);
+  }, []);
+  const key = JSON.stringify(r) + who;
   let view;
   switch (r.name) {
     case 'playlist':
@@ -52,9 +107,11 @@ function Router() {
     default:
       view = <HomeView />;
   }
+  const box = useRef();
+  useScrollPlace(box, index, key);
   return (
-    <main className="mainview panel" key={key} id="mainview">
-      {view}
+    <main className="mainview panel" key={key} id="mainview" ref={box}>
+      <Safe>{view}</Safe>
     </main>
   );
 }
@@ -97,6 +154,8 @@ function useShortcuts() {
         return;
       }
       if (typing) return;
+      // a button reached with Tab: Space presses it (one that was clicked doesn't count)
+      if (e.code === 'Space' && e.target.matches?.('button:focus-visible')) return;
       if (e.code === 'Space') {
         e.preventDefault();
         P.togglePlay();
@@ -317,15 +376,27 @@ export default function App() {
     const off = bridge.onAuth((a) => {
       setAuth(a.loggedIn || !onFiles() ? a : OWN_FILES);
       // the hidden player reloaded (maybe as another account): set it up again and refresh
+      if (!a.loggedIn) holdImport();
       if (a.loggedIn && was) {
-        const before = library.get().accounts.find((x) => x.main)?.key;
+        const before = currentMain()?.key;
+        holdImport(); // until it's clear who this is
         setUpPlayer();
-        bridge.accounts?.().then((l) => {
-          if (before && l?.find((x) => x.main)?.key !== before) resetForNewMain();
-          refreshLibrary();
-          window.dispatchEvent(new Event('tm:reload'));
-        }).catch(() => {});
-      }
+        Promise.resolve(bridge.accounts?.())
+          .catch(() => null)
+          .then((l) => {
+            const now = l?.find((x) => x.main)?.key;
+            if (now) {
+              if (before && now !== before) {
+                resetForNewMain();
+                window.dispatchEvent(new Event('tm:account'));
+              }
+              noteAccounts(l);
+            } else forgetMain();
+            releaseImport();
+            refreshLibrary();
+            window.dispatchEvent(new Event('tm:reload'));
+          });
+      } else if (a.loggedIn) releaseImport();
       if (a.loggedIn) was = true;
       if (a.loggedIn) sessionStorage.removeItem('tm.files');
     });
@@ -382,14 +453,22 @@ export default function App() {
   return (
     <div className={'app' + (panel ? ' with-panel' : '') + (collapsed ? ' sidebar-collapsed' : '')}>
       <TopBar />
-      <Sidebar />
+      <Safe>
+        <Sidebar />
+      </Safe>
       {offline && <div className="offline-pill">{auth.choice ? <button onClick={() => (sessionStorage.removeItem('tm.files'), setAuth({ loggedIn: false }))}>Sign in to YouTube Music</button> : 'No internet · playing from this computer'}</div>}
       <Router />
-      <RightPanel />
-      <PlayerBar />
+      <Safe>
+        <RightPanel />
+      </Safe>
+      <Safe>
+        <PlayerBar />
+      </Safe>
       <ContextMenu />
       <Toasts />
-      <Modal />
+      <Safe>
+        <Modal />
+      </Safe>
     </div>
   );
 }
