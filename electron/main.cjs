@@ -1091,7 +1091,23 @@ function startFloatWatch() {
   screen.on('display-metrics-changed', soon);
 }
 
+/** Start again on the new version, if that disturbs nobody. Once per version, so a bad one can never go round in circles. */
+function updateNow() {
+  const u = updater?.get();
+  if (u?.status !== 'ready' || lastPlayerState?.playing || settings.autoUpdated === u.latest || process.env.TM_NO_AUTORESTART) return false;
+  settings.autoUpdated = u.latest;
+  saveSettingsNow();
+  sendToMain('app:refreshing'); // (it writes down the page you're on and the queue)
+  setTimeout(() => {
+    session.defaultSession.flushStorageData();
+    quitting = true;
+    setTimeout(() => updater.restart(), 300);
+  }, 250);
+  return true;
+}
+
 function showMain() {
+  if (mainWin && !mainWin.isDestroyed() && !mainWin.isVisible() && updateNow()) return; // back from the background: come back as the new version
   if (!mainWin || mainWin.isDestroyed()) createMainWindow();
   else {
     if (mainWin.isMinimized()) mainWin.restore();
@@ -2039,7 +2055,14 @@ ipcMain.handle('mini:prefs', () => {
 });
 ipcMain.handle('app:info', () => ({ platform: process.platform, version: APP_VERSION, shell: app.getVersion(), update: updater?.get() }));
 ipcMain.handle('update:check', () => updater?.check({ manual: true }));
-ipcMain.handle('update:restart', () => updater?.restart());
+ipcMain.handle('update:restart', () => {
+  // the song goes on in the new version
+  const s = lastPlayerState;
+  if (s?.track) settings.resume = { videoId: s.track.videoId, time: (s.time || 0) + (s.playing ? Math.max(0, Date.now() - (s.at || Date.now())) / 1000 : 0), playing: !!s.playing, asked: Date.now() };
+  saveSettingsNow();
+  sendToMain('app:refreshing');
+  setTimeout(() => (session.defaultSession.flushStorageData(), (quitting = true), setTimeout(() => updater?.restart(), 300)), 250);
+});
 ipcMain.handle('app:open-external', (_e, url) => {
   if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
 });
@@ -2164,8 +2187,16 @@ app.whenReady().then(() => {
     },
   );
   buildMenu();
-  updater = createUpdater({ currentVersion: APP_VERSION, onState: (st) => sendToMain('update:state', st) });
-  setTimeout(() => updater.check(), 8000);
+  const started = Date.now();
+  updater = createUpdater({
+    currentVersion: APP_VERSION,
+    onState: (st) => {
+      sendToMain('update:state', st);
+      // found while the app is only just open and nothing plays yet: put it in place right away
+      if (st.status === 'ready' && Date.now() - started < 25000) updateNow();
+    },
+  });
+  setTimeout(() => updater.check(), 2500);
   // new versions arrive quickly: looked for every 20 minutes, and when you come back to the app
   let looked = Date.now();
   const look = () => ((looked = Date.now()), updater.check());

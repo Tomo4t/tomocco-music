@@ -197,6 +197,13 @@ function DesktopLyricsBtn() {
 
 function UpdatePill() {
   const u = useStore(ui, (s) => s.update);
+  // it keeps failing: say so, instead of staying silently on an old version
+  if (u?.status === 'error' && u.fails >= 2 && navigator.onLine)
+    return (
+      <button className="update-pill" onClick={() => bridge.checkUpdate()} title={`Couldn't get updates: ${u.error}`}>
+        Can’t update · Try again
+      </button>
+    );
   if (!u || (u.status !== 'ready' && u.status !== 'downloading')) return null;
   if (u.status === 'downloading')
     return (

@@ -117,7 +117,7 @@ await W(2500);
 try {
   const ud = process.cwd() + '\\release\\ud2';
   const start = (env) => spawn('release/win-unpacked/Tomocco Music.exe', ['--remote-debugging-port=9333', '--user-data-dir=' + ud], { stdio: 'ignore', env: { ...process.env, ...env } });
-  let a = start({ TM_BUNDLE_VERSION: '1.0.0' });
+  let a = start({ TM_BUNDLE_VERSION: '1.0.0', TM_NO_AUTORESTART: '1' });
   let m = await page('index.html');
   let u = null;
   for (let i = 0; i < 60; i++) {
@@ -131,7 +131,7 @@ try {
   const f = ud + '\\updates\\current.json';
   const cur = JSON.parse(fs.readFileSync(f, 'utf8'));
   fs.writeFileSync(f, JSON.stringify({ ...cur, version: '99.0.0' })); // (newer than the installed one)
-  a = start({});
+  a = start({ TM_NO_AUTORESTART: '1' });
   m = await page('index.html');
   await W(3000);
   const v = JSON.parse(await m('tm.info().then((x)=>JSON.stringify([x.version,x.shell]))'));
