@@ -1,0 +1,217 @@
+// Walks through every page, panel and dialog at many window sizes (in a plain browser with example data) and reports
+// anything that overlaps, sticks out, is cut off or is squashed.
+//   npx vite build && (cd dist && python3 -m http.server 8765 &) && CHROME=/path/to/chrome node scripts/uicheck.js [shots-folder] [filter]
+const p = require(process.env.PUPPETEER || 'puppeteer-core');
+const W = (ms) => new Promise((r) => setTimeout(r, ms));
+const out = process.argv[2];
+const only = process.argv[3] ? new RegExp(process.argv[3]) : null;
+const URL0 = 'http://localhost:8765/index.html';
+
+/** Runs in the page: finds layout problems inside `rootSel`. */
+function inspect(rootSel) {
+  const roots = [...document.querySelectorAll(rootSel)];
+  const root = roots[roots.length - 1];
+  if (!root) return ['no ' + rootSel];
+  const bad = [];
+  const name = (e) => {
+    const t = (e.getAttribute?.('title') || e.getAttribute?.('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 26);
+    return (typeof e.className === 'string' && e.className.split(' ')[0] ? '.' + e.className.split(' ').slice(0, 2).join('.') : e.tagName.toLowerCase()) + (t ? ` "${t}"` : '');
+  };
+  // what's really visible of a rect after every scrolling / clipping parent
+  const clip = (e, r) => {
+    let b = { l: Math.max(0, r.left), t: Math.max(0, r.top), r: Math.min(innerWidth, r.right), b: Math.min(innerHeight, r.bottom) };
+    for (let q = e.parentElement; q; q = q.parentElement) {
+      const c = getComputedStyle(q);
+      if (c.overflowX === 'visible' && c.overflowY === 'visible') continue;
+      const k = q.getBoundingClientRect();
+      b = { l: Math.max(b.l, k.left), t: Math.max(b.t, k.top), r: Math.min(b.r, k.right), b: Math.min(b.b, k.bottom) };
+    }
+    return b.r - b.l > 1 && b.b - b.t > 1 ? b : null;
+  };
+  const shown = (e) => {
+    for (let q = e; q; q = q.parentElement) {
+      const c = getComputedStyle(q);
+      if (c.display === 'none' || c.visibility === 'hidden' || +c.opacity < 0.06) return false;
+    }
+    return true;
+  };
+  const things = [];
+  for (const e of root.querySelectorAll('*')) {
+    if (e.closest('svg') && e.tagName !== 'svg') continue;
+    const inter = e.matches('button, a, input, select, textarea, [role=button], .progress, .track-row, .chip, .switch');
+    const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!inter && !own) continue;
+    if (!shown(e)) continue;
+    let r = e.getBoundingClientRect();
+    if (own && !inter) {
+      const g = document.createRange();
+      g.selectNodeContents(e);
+      r = g.getBoundingClientRect();
+      const k = e.getBoundingClientRect();
+      const o = getComputedStyle(e).overflowX !== 'visible';
+      if (o) r = { left: Math.max(r.left, k.left), right: Math.min(r.right, k.right), top: r.top, bottom: r.bottom };
+    }
+    const b = clip(e, r);
+    if (!b) continue;
+    // hover-only and deliberately stacked decoration
+    if (getComputedStyle(e).pointerEvents === 'none' && !own) continue;
+    things.push({ e, b, inter, own });
+    const s = getComputedStyle(e);
+    // text cut off without "…"
+    if (own && s.overflowX === 'hidden' && s.textOverflow !== 'ellipsis' && !e.matches('input, select') && e.scrollWidth > e.clientWidth + 2 && s.webkitLineClamp === 'none') bad.push('cut text ' + name(e));
+    // sticking out of the window or its box
+    if (r.right > innerWidth + 1 || r.left < -1) if (!(b.r < r.right - 1 && [...ancestors(e)].some((q) => /auto|scroll/.test(getComputedStyle(q).overflowX)))) bad.push('past the edge ' + name(e));
+    // squashed: content wider than the button
+    if (e.matches('button, .pill-btn') && e.scrollWidth > e.clientWidth + 3 && s.overflowX === 'visible') bad.push('squashed ' + name(e) + ` ${e.clientWidth}<${e.scrollWidth}`);
+    if (e.matches('button') && own && e.getClientRects().length === 1 && s.whiteSpace !== 'nowrap') {
+      const g = document.createRange();
+      g.selectNodeContents(e);
+      const lines = new Set([...g.getClientRects()].filter((q) => q.width > 2).map((q) => Math.round(q.top / 9))).size;
+      if (lines > 1 && e.textContent.trim().length < 26 && !e.querySelector('div, br')) bad.push('wrapped button ' + name(e));
+    }
+    if (e.matches('.icon-btn, .pb-play') && Math.abs(r.width - r.height) > 4 && !own) bad.push('not round ' + name(e) + ` ${Math.round(r.width)}x${Math.round(r.height)}`);
+  }
+  function* ancestors(e) {
+    for (let q = e.parentElement; q; q = q.parentElement) yield q;
+  }
+  const layer = (e) => {
+    // sticky headers and floating bits are meant to sit on top of what scrolls below them
+    for (let q = e; q && q !== root; q = q.parentElement) {
+      const c = getComputedStyle(q);
+      if (c.position === 'sticky' || c.position === 'fixed') return q;
+    }
+    return root;
+  };
+  for (let i = 0; i < things.length; i++)
+    for (let j = i + 1; j < things.length; j++) {
+      const a = things[i];
+      const c = things[j];
+      if (a.e.contains(c.e) || c.e.contains(a.e)) continue;
+      const w = Math.min(a.b.r, c.b.r) - Math.max(a.b.l, c.b.l);
+      const h = Math.min(a.b.b, c.b.b) - Math.max(a.b.t, c.b.t);
+      if (w < 3 || h < 3) continue;
+      if (layer(a.e) !== layer(c.e)) continue;
+      if (a.e.closest('[data-over]') || c.e.closest('[data-over]')) continue;
+      bad.push(`overlap ${name(a.e)} × ${name(c.e)} ${Math.round(w)}x${Math.round(h)}`);
+    }
+  // whole blocks spilling sideways
+  for (const e of root.querySelectorAll('*')) {
+    const s = getComputedStyle(e);
+    if (e.clientWidth > 40 && e.scrollWidth > e.clientWidth + 2 && s.overflowX === 'visible' && s.display !== 'inline' && shown(e) && !e.closest('svg')) {
+      const kid = [...e.children].find((k) => k.getBoundingClientRect().right > e.getBoundingClientRect().right + 2);
+      if (kid && !/absolute|fixed/.test(getComputedStyle(kid).position) && !bad.some((x) => x.includes('squashed'))) bad.push(`spills ${name(kid)} out of ${name(e)} by ${Math.round(kid.getBoundingClientRect().right - e.getBoundingClientRect().right)}`);
+    }
+  }
+  return [...new Set(bad)];
+}
+
+const long = { videoId: 'mv1xxxxxxxx', title: 'we fell in love in october and then the whole winter went by', artists: [{ name: 'girl in red', id: 'UCmockartist1' }, { name: 'A Second Artist', id: 'UCmockartist2' }], album: { name: 'An Album With A Long Name', id: 'MPREb_mock1' }, durationSec: 185, explicit: true };
+const PAGES = [
+  ['home', { name: 'home' }],
+  ['explore', { name: 'explore' }],
+  ['playlist', { name: 'playlist', id: 'VLPLmock1' }],
+  ['album', { name: 'album', id: 'MPREb_mock1' }],
+  ['artist', { name: 'artist', id: 'UCmockartist1' }],
+  ['search', { name: 'search', q: 'love' }],
+  ['lyrics', { name: 'lyrics' }],
+  ['local', { name: 'local' }],
+  ['import', { name: 'import' }],
+];
+const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [1920, 1080]];
+(async () => {
+  const b = await p.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const errs = [];
+  const found = new Map();
+  let checked = 0;
+  const note = (state, list) => {
+    checked++;
+    for (const x of list) found.set(x, (found.get(x) || []).concat(state));
+  };
+  const m = await b.newPage();
+  m.on('pageerror', (x) => errs.push(x.message));
+  await m.evaluateOnNewDocument(() => {
+    window.__mockLyricsPrefs = { open: true, locked: false, isMac: true };
+    window.__mockLocal = { folders: ['/Users/me/Music/A folder with quite a long name in it'], tracks: Array.from({ length: 12 }, (_, i) => ({ id: 'f' + i, videoId: 'local:' + i, title: 'My own file number ' + i, artists: [{ name: 'Me' }], durationSec: 200, album: { name: 'Demos' } })) };
+  });
+  await m.setViewport({ width: 1280, height: 800 });
+  await m.goto(URL0, { waitUntil: 'networkidle0' });
+  await W(900);
+  const shot = async (n) => out && (await m.screenshot({ path: `${out}/${n}.png` }));
+  const check = async (state, sel = '.app') => {
+    if (only && !only.test(state)) return;
+    const l = await m.evaluate(inspect, sel);
+    note(state, l);
+    if (l.length) await shot(state.replace(/[^\w-]+/g, '_'));
+  };
+  const track = () => m.evaluate((t) => __dev.player.set({ current: t, playing: true, status: { ...__dev.player.get().status, time: 61, duration: 185, state: 1, at: Date.now() } }), long);
+  await track();
+  for (const [w, h] of SIZES) {
+    await m.setViewport({ width: w, height: h });
+    for (const [n, r] of PAGES) {
+      await m.evaluate((x) => __dev.go(x), r);
+      await W(n === 'home' ? 500 : 700);
+      if (!(await m.evaluate(() => !!document.querySelector('#mainview')))) { note(`${w}x${h} ${n}`, ['THE PAGE CRASHED: ' + n + ' ' + errs[errs.length - 1]]); await shot('crash_' + n); await m.goto(URL0, { waitUntil: 'networkidle0' }); await W(900); await track(); continue; }
+      for (const panel of [null, 'nowplaying', 'queue']) {
+        for (const col of n === 'home' || n === 'playlist' ? [false, true] : [false]) {
+          await m.evaluate((x, c) => __dev.ui.set({ panel: x, sidebarCollapsed: c }), panel, col);
+          await W(420);
+          await check(`${w}x${h} ${n} ${panel || 'nopanel'}${col ? ' smallside' : ''}`);
+          if (!only || only.test(n)) {
+            // and further down the page
+            const more = await m.evaluate(() => { const v = document.querySelector('#mainview'); const t = v.scrollTop; v.scrollTop = 420; return v.scrollTop !== t; });
+            if (more) (await W(120), await check(`${w}x${h} ${n} ${panel || 'nopanel'}${col ? ' smallside' : ''} scrolled`));
+            await m.evaluate(() => (document.querySelector('#mainview').scrollTop = 0));
+          }
+        }
+      }
+    }
+    await m.evaluate(() => (__dev.go({ name: 'home' }), __dev.ui.set({ panel: 'nowplaying', sidebarCollapsed: false })));
+    for (const t of ['settings', 'accounts', 'eq', 'newPlaylist']) {
+      await m.evaluate((x) => __dev.openModal({ type: x }), t);
+      await W(500);
+      const steps = await m.evaluate(() => { const e = [...document.querySelectorAll('.modal, .modal *')].filter((x) => x.scrollHeight > x.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(x).overflowY))[0]; window.__sc = e; return e ? Math.ceil((e.scrollHeight - e.clientHeight) / (e.clientHeight * 0.8)) : 0; });
+      for (let i = 0; i <= steps; i++) {
+        await m.evaluate((k) => window.__sc && (window.__sc.scrollTop = k * window.__sc.clientHeight * 0.8), i);
+        await W(80);
+        await check(`${w}x${h} ${t} ${i}`, '.modal');
+      }
+      await m.evaluate(() => __dev.ui.set({ modal: null }));
+      await W(150);
+    }
+    // the song menu, opened in every corner
+    for (const [x, y] of [[60, h - 40], [w - 30, h - 30], [w - 30, 60], [w / 2, h / 2]]) {
+      await m.evaluate(() => (document.querySelector('.pb-art') ? 0 : 0));
+      await m.evaluate((x, y) => document.querySelector('.pb-art').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y })), x, y);
+      await W(260);
+      const off = await m.evaluate(() => { const e = document.querySelector('.menu, .ctx, .context-menu'); if (!e) return 'no menu'; const r = e.getBoundingClientRect(); return r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.left < 0 || r.top < 0 ? `menu off screen ${[r.left, r.top, r.right, r.bottom].map(Math.round)}` : ''; });
+      if (off) note(`${w}x${h} menu`, [off]);
+      await m.evaluate(() => __dev.ui.set({ menu: null }));
+    }
+  }
+  await m.close();
+  // the lyrics editor
+  for (const w of [760, 916, 1100])
+    for (const roam of [false, true]) {
+      const e = await b.newPage();
+      e.on('pageerror', (x) => errs.push(x.message));
+      await e.evaluateOnNewDocument((r) => (window.__mockLyricsPrefs = { open: true, locked: false, isMac: true, canGlass: true, fontSize: 60, weight: 700, color: 'white', hl: 'same', bgColor: 'dark', bgOpacity: 0.35, adapt: 'match', roam: r }), roam);
+      await e.setViewport({ width: w, height: 260 });
+      await e.goto(URL0 + '#lyrics-edit', { waitUntil: 'networkidle0' });
+      await W(500);
+      for (const t of ['Text', 'Colour', 'Layout', 'Effects', 'Sync']) {
+        await e.evaluate((t) => [...document.querySelectorAll('button')].find((x) => x.textContent === t)?.click(), t);
+        await W(420);
+        const st = `editor ${w} ${t}${roam ? ' show' : ''}`;
+        if (only && !only.test(st)) continue;
+        const l = await e.evaluate(inspect, '.lyo-edit');
+        note(st, l);
+        if (l.length && out) await e.screenshot({ path: `${out}/${st.replace(/\W+/g, '_')}.png` });
+      }
+      await e.close();
+    }
+  console.log(`${checked} states checked · ${found.size} different problems`);
+  for (const [k, v] of [...found].sort((a, b) => b[1].length - a[1].length)) console.log(`${String(v.length).padStart(4)}×  ${k}   e.g. ${v.slice(0, 2).join(' | ')}`);
+  console.log(errs.length ? 'page errors: ' + [...new Set(errs)].join('\n') : 'no page errors');
+  await b.close();
+  process.exit(found.size || errs.length ? 1 : 0);
+})();

@@ -33,19 +33,27 @@ async function page(end) {
 const fails = [];
 const ok = (name, v, info = '') => (say(v ? 'ok  ' : 'FAIL', name, info), v || fails.push(name));
 try {
+  const pic = (n) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save('release/check/${n}.png')`);
+  await W(2500);
+  pic('0-before');
   const main = await page('index.html');
   await W(6000);
+  pic('1-app');
   ok('app is running', exited === null);
   ok('main window drew something', (await main('document.body.innerText.length')) > 20);
   await main('tm.toggleLyrics(true)');
   const ly = await page('#lyrics');
   await W(1500);
   await ly('window.__w=0;window.__c=0;window.__p=0;window.__sc=0;tm.onLyricsSpace(s=>{if(s.windows)window.__w=s.windows.length;if(s.cursor)window.__p++;if(s.click)window.__c++});tm.onLyricsScene(()=>window.__sc++);1');
+  pic('2-lyrics-box');
+  say('main bg', await main('getComputedStyle(document.body).backgroundColor+" / "+document.body.innerText.slice(0,80)'));
   await main('tm.setLyrics({roam:true,locked:true})');
+  await W(1200);
+  pic('3-show-quiet');
+  say('lyrics page', await ly('[getComputedStyle(document.documentElement).backgroundColor,getComputedStyle(document.body).backgroundColor,document.body.className].join(" / ")'));
   await main(`tm.sendPlayerState({track:{title:'Hello from Windows',artists:[{name:'Tomocco'}],videoId:'x'},playing:true,time:0,at:Date.now(),duration:200,volume:1,upNext:[],playlists:[]})`);
   await W(3500);
-  const pic = (n) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save('release/check/${n}.png')`);
-  pic('show');
+  pic('4-show');
   ps(`Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);' -Name U -Namespace W; [W.U]::SetCursorPos(400,500); Start-Sleep -m 300; [W.U]::SetCursorPos(30,300); Start-Sleep -m 300; [W.U]::mouse_event(2,0,0,0,0); Start-Sleep -m 120; [W.U]::mouse_event(4,0,0,0,0)`);
   await W(500);
   const r = JSON.parse(await ly('JSON.stringify({stage:!!document.querySelector(".stage"),size:innerWidth+"x"+innerHeight,screen:screen.width+"x"+screen.height,wins:__w,clicks:__c,pointer:__p,scenes:__sc,words:document.querySelectorAll(".st-w").length})'));
@@ -56,7 +64,8 @@ try {
   ok('notices a click', r.clicks > 0);
   ok('sees the screen', r.scenes > 0, r.scenes);
   await main('tm.setLyrics({roam:false})');
-  await W(800);
+  await W(1200);
+  pic('5-after');
   ok('still running at the end', exited === null);
 } catch (e) {
   ok('test finished', false, e.stack);
