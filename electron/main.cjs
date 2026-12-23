@@ -37,12 +37,6 @@ if (isWin) {
   // the name the installer gave the app: with it Windows knows whose song that is, and which taskbar button is ours
   if (app.isPackaged) app.setAppUserModelId('com.tomocco.music');
 }
-// Look like regular Chrome so Google sign-in and YouTube Music work normally.
-app.userAgentFallback = app.userAgentFallback
-  .replace(/\sElectron\/\S+/, '')
-  .replace(new RegExp(`\\s${app.getName().replace(/\s/g, '')}\\/\\S+`, 'i'), '')
-  .replace(/\stomocco-music\/\S+/i, '');
-
 // What goes wrong is written down (on this computer only), so a crash that happens "for no reason" leaves a reason behind.
 const troubleLog = () => path.join(app.getPath('userData'), 'trouble.log');
 function trouble(what, detail) {
@@ -160,6 +154,7 @@ let mainWin = null;
 let ytmWin = null;
 let miniWin = null;
 let loginWin = null;
+let wasIn = false; // signed in at the last page load
 const within = (ms, p, other) => Promise.race([p, new Promise((r) => setTimeout(() => r(other), ms))]);
 let offline = false;
 let ytmReady = null; // { promise, resolve }
@@ -205,7 +200,7 @@ const injectSource = fs
   .replace(/\/\*EARS[^*]*\*\//, () => fs.readFileSync(path.join(__dirname, 'ears.js'), 'utf8').replace('export function', 'function'));
 
 function createYtmWindow() {
-  hookLoginHeaders();
+  setUpSession();
   newReady();
   ytmWin = new BrowserWindow({
     show: false,
@@ -222,7 +217,6 @@ function createYtmWindow() {
     },
   });
   ytmWin.webContents.setAudioMuted(false);
-  ytmWin.webContents.setUserAgent(FIREFOX_UA);
   // The page is usable long before its very last file has arrived, and one file that hangs must never leave the app on
   // "Connecting…": go on when it has finished, or 7 s after its text is there; if that didn't work either, load it again.
   const wc = ytmWin.webContents;
@@ -256,6 +250,8 @@ function createYtmWindow() {
       retries = 0;
       ytmReady.done = true;
       ytmReady.resolve(true);
+      if (wasIn && !loggedIn) trouble('signed out', 'YouTube Music no longer knows this account'); // (not with the button: that one says so itself)
+      wasIn = !!loggedIn;
       sendToMain('ytm:auth', { loggedIn, url });
     } catch (e) {
       clearTimeout(watch);
@@ -394,31 +390,18 @@ async function ytmExec(code) {
   return ytmWin.webContents.mainFrame.executeJavaScript(code, true);
 }
 
-// Google refuses sign-in from Electron ("This browser or app may not be secure").
-// The sign-in window therefore presents itself as Firefox: Firefox UA, no Chromium client hints.
-const FIREFOX_UA = isMac
-  ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0'
-  : isWin
-    ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0'
-    : 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0';
-let loginHeadersHooked = false;
+let sessionReady = false;
 /**
- * One consistent browser identity for the whole YouTube Music session (sign-in AND playback).
- * Google flags a session that signs in as one browser and is then used by another
- * ("integrity" checks -> surprise sign-outs / "browser not secure").
+ * The YouTube Music session: the player and Google's sign-in page. The app says what it really is there, everywhere the same
+ * (Electron's own name for it, untouched). Under another browser's name YouTube stops sending music after about a minute,
+ * and Google can refuse the sign-in.
  */
-function hookLoginHeaders() {
-  if (loginHeadersHooked) return;
-  loginHeadersHooked = true;
+function setUpSession() {
+  if (sessionReady) return;
+  sessionReady = true;
   const ses = session.fromPartition(PARTITION);
   watchAnswers(ses);
-  ses.setUserAgent(FIREFOX_UA, 'en-US,en;q=0.9');
-  ses.webRequest.onBeforeSendHeaders((details, cb) => {
-    const h = details.requestHeaders;
-    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
-    h['User-Agent'] = FIREFOX_UA;
-    cb({ requestHeaders: h });
-  });
+  ses.setUserAgent(app.userAgentFallback, 'en-US,en;q=0.9'); // (the name as it is; this sets the language)
 }
 
 /** YouTube's own "switch to this account" link, made to land on YouTube Music. */
@@ -446,7 +429,7 @@ function openLogin({ add = false, back = null } = {}) {
     loginWin.focus();
     return;
   }
-  hookLoginHeaders();
+  setUpSession();
   loginWin = new BrowserWindow({
     width: 480,
     height: 720,
@@ -457,13 +440,11 @@ function openLogin({ add = false, back = null } = {}) {
     backgroundColor: '#ffffff',
     webPreferences: {
       partition: PARTITION,
-      preload: path.join(__dirname, 'preload-login.cjs'),
-      contextIsolation: false, // preload must run in the page world to hide Chromium-only APIs
+      contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     },
   });
-  loginWin.webContents.setUserAgent(FIREFOX_UA);
   let backURL = add ? signinURL(back) : null;
   const done = (url) => {
     if (url.startsWith('https://music.youtube.com')) {
@@ -491,8 +472,17 @@ function openLogin({ add = false, back = null } = {}) {
   // no internet, or Google said no: say so and offer another go, instead of leaving an empty or stuck window
   const me = loginWin;
   const start = () => me.loadURL(add ? ADD_URL : LOGIN_URL).catch(() => {});
+  // which pages the sign-in went through (never what's typed, and never the part of the address after "?")
+  const steps = [];
+  const note = (what) => steps.length < 40 && steps.at(-1) !== what && steps.push(what);
+  const place = (url) => {
+    const u = new URL(url);
+    return u.hostname + u.pathname.replace(/[^/]{25,}/g, '…').replace(/\/[^/]*(@|%40)[^/]*/g, '/…').slice(0, 80);
+  };
+  for (const ev of ['did-navigate', 'did-navigate-in-page']) me.webContents.on(ev, (_e, url) => note(place(url)));
+  me.on('closed', () => trouble('sign-in window closed', steps.join(' > ')));
   let asking = false;
-  const trouble = async (message, detail) => {
+  const tell = async (message, detail) => {
     if (asking || me.isDestroyed()) return;
     asking = true;
     const r = await dialog.showMessageBox(me, { type: 'info', message, detail, buttons: ['Try again', 'Close'], defaultId: 0, cancelId: 1 }).catch(() => ({ response: 1 }));
@@ -501,15 +491,17 @@ function openLogin({ add = false, back = null } = {}) {
     r.response === 0 ? start() : me.close();
   };
   me.webContents.on('did-fail-load', (_e, code, _d, _u, isMainFrame) => {
-    if (isMainFrame && code !== -3) trouble('The sign-in page didn’t load', 'Check your internet connection, then try again.'); // (-3: replaced by another page)
+    if (isMainFrame && code !== -3) (note(`didn't load: ${code}`), tell('The sign-in page didn’t load', 'Check your internet connection, then try again.')); // (-3: replaced by another page)
   });
   me.webContents.on('did-navigate', (_e, url) => {
-    if (/^https:\/\/accounts\.google\.com\/[^?#]*signin\/rejected/.test(url)) trouble('Google didn’t allow this sign-in', 'This happens now and then. Trying again a little later usually helps.');
+    if (/^https:\/\/accounts\.google\.com\/[^?#]*signin\/rejected/.test(url)) tell('Google didn’t allow this sign-in', 'This happens now and then. Trying again a little later usually helps.');
   });
   start();
 }
 
 async function logout() {
+  trouble('signed out', 'with the button in the app');
+  wasIn = false;
   const s = session.fromPartition(PARTITION);
   await s.clearStorageData();
   newReady();
