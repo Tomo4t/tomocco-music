@@ -155,7 +155,7 @@ async function loadCurrent({ autoplay = true, startAt = 0 } = {}) {
   const t = s.current;
   if (!t) return;
   aimed = null;
-  player.set({ loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, time: startAt, at: Date.now(), duration: t.durationSec || 0 } });
+  player.set({ loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, of: t.videoId, time: startAt, at: Date.now(), duration: t.durationSec || 0, buffered: 0 } });
   try {
     await out(autoplay ? 'load' : 'cue', t.videoId, metaFor(t), startAt);
     player.set({ playing: autoplay });
@@ -772,7 +772,8 @@ export function initPlayer() {
       const jump = aimed && mine && aimed.id === data.videoId && Date.now() - aimed.at < 1500 ? aimed : (aimed = null);
       const there = !jump || Math.abs(data.time - jump.t) < 1.5;
       if (there && data.state !== 3) scrubArrived();
-      const status = { ...data, time: mine ? data.time : s.status.time, duration: mine && data.duration ? data.duration : s.current?.durationSec || data.duration };
+      // `of`: the song this position belongs to (the player may still be reporting the last one)
+      const status = { ...data, of: mine ? data.videoId : s.status.of, buffered: mine ? data.buffered : 0, time: mine ? data.time : s.status.time, duration: mine && data.duration ? data.duration : s.current?.durationSec || data.duration };
       if (!there) Object.assign(status, { time: s.status.time, at: s.status.at });
       const patch = { status, ready: true };
       // (a jump while paused loads for a moment too: that isn't playing)
@@ -830,7 +831,7 @@ export function initPlayer() {
       order: sess.order || [],
       pos: sess.pos ?? -1,
       userQueue: sess.userQueue || [],
-      status: { state: 5, time: (place?.videoId === sess.current.videoId ? place.time : sess.time) || 0, duration: sess.current.durationSec || 0 },
+      status: { state: 5, of: sess.current.videoId, time: (place?.videoId === sess.current.videoId ? place.time : sess.time) || 0, duration: sess.current.durationSec || 0 },
       likeStatus: sess.current.likeStatus || null,
     });
     uid = Math.max(uid, ...[sess.current, ...(sess.contextTracks || []), ...(sess.userQueue || [])].map((t) => t?._uid || 0)) + 1;

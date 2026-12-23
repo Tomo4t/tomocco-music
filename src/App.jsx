@@ -241,7 +241,8 @@ function useMiniBridge() {
         playlists: ownedPlaylists().map((p) => ({ id: p.id, title: p.title })),
         upNext,
         playing: s.playing,
-        time: s.status.time || 0,
+        // (just skipped: until the new song is being loaded, the position is still the last song's)
+        time: s.status.of && s.status.of !== s.current?.videoId ? 0 : s.status.time || 0,
         at: s.status.at || Date.now(),
         buffering: s.status.state === 3,
         // (until the player has the new song, its status is still about the last one)

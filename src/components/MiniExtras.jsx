@@ -8,7 +8,8 @@ const c = (cmd, arg) => bridge.miniCmd(cmd, arg);
 
 /** Volume value that follows the player but never jumps under your finger. */
 function useVolume(vol) {
-  const [v, setV] = useState(vol ?? 100);
+  const [own, setV] = useState(vol ?? null);
+  const v = own ?? vol ?? null; // null: not known yet, so nothing is drawn (it used to show 100 and slide down)
   const dragging = useRef(false);
   const last = useRef(0);
   const trail = useRef(0);
@@ -23,6 +24,7 @@ function useVolume(vol) {
     return () => clearTimeout(t);
   }, [vol]);
   const set = (n) => {
+    if (v == null) return;
     const x = Math.max(0, Math.min(100, Math.round(n)));
     setV(x);
     const now = performance.now();
@@ -37,7 +39,7 @@ function useVolume(vol) {
 }
 
 function VolIcon({ v, size = 14 }) {
-  return <Icon.Volume size={size} level={v === 0 ? 0 : v < 34 ? 1 : v < 67 ? 2 : 3} />;
+  return <Icon.Volume size={size} level={v == null ? 2 : v === 0 ? 0 : v < 34 ? 1 : v < 67 ? 2 : 3} />;
 }
 
 function Slider({ value, onChange, dragging, vertical = false }) {
@@ -78,15 +80,15 @@ function Slider({ value, onChange, dragging, vertical = false }) {
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={value}
+      aria-valuenow={value ?? undefined}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight' || e.key === 'ArrowUp') onChange(value + 5);
         if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') onChange(value - 5);
       }}
     >
-      <i className="m-vol-fill" style={{ [vertical ? 'height' : 'width']: value + '%' }} />
-      <i className="m-vol-knob" style={{ [vertical ? 'bottom' : 'left']: value + '%' }} />
+      {value != null && <i className="m-vol-fill" style={{ [vertical ? 'height' : 'width']: value + '%' }} />}
+      {value != null && <i className="m-vol-knob" style={{ [vertical ? 'bottom' : 'left']: value + '%' }} />}
     </div>
   );
 }
@@ -116,7 +118,7 @@ export function VolumeButton({ vol, open }) {
   const { v, set } = useVolume(vol);
   const wheel = useVolumeWheel(v, set);
   return (
-    <button className={'mb m-volbtn' + (open ? ' on' : '')} title={`Volume ${v}% · scroll to change`} onClick={(e) => askPop('vol', e.currentTarget)} onWheel={wheel}>
+    <button className={'mb m-volbtn' + (open ? ' on' : '')} title={v == null ? 'Volume' : `Volume ${v}% · scroll to change`} onClick={(e) => askPop('vol', e.currentTarget)} onWheel={wheel}>
       <VolIcon v={v} />
     </button>
   );

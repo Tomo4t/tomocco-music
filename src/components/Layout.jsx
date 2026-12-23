@@ -422,21 +422,23 @@ function ProgressBar({ value, max, onSeek, onDone = onSeek, onDrag, buffered = 0
 }
 
 function useSmoothTime() {
-  const st = useStore(player, (s) => ({ time: s.status.time || 0, state: s.status.state, playing: s.playing, dur: s.status.duration || s.current?.durationSec || 0, buffered: s.status.buffered || 0 }));
-  const [t, setT] = useState(st.time);
+  const st = useStore(player, (s) => ({ id: s.current?.videoId, time: s.status.time || 0, state: s.status.state, playing: s.playing, dur: s.status.duration || s.current?.durationSec || 0, buffered: s.status.buffered || 0 }));
+  // the counted-on time only counts for the report it started from: anything new shows right away, never for one frame next to
+  // the length of another song (that drew the bar full)
+  const [run, setRun] = useState(null);
+  const from = st.id + '|' + st.time;
   const base = useRef({ time: st.time, at: performance.now() });
   useEffect(() => {
     base.current = { time: st.time, at: performance.now() };
-    setT(st.time);
   }, [st.time]);
   useEffect(() => {
     if (!(st.playing && st.state === 1)) return;
     // (it was paused or loading: count on from now; four steps a second are less than a pixel each)
     base.current = { time: st.time, at: performance.now() };
-    const iv = setInterval(() => setT(Math.min(st.dur || Infinity, base.current.time + (performance.now() - base.current.at) / 1000)), 250);
+    const iv = setInterval(() => setRun({ from, t: Math.min(st.dur || Infinity, base.current.time + (performance.now() - base.current.at) / 1000) }), 250);
     return () => clearInterval(iv);
-  }, [st.playing, st.state, st.dur]);
-  return { time: t, duration: st.dur, buffered: st.buffered };
+  }, [st.playing, st.state, st.dur, from]);
+  return { time: run?.from === from ? run.t : st.time, duration: st.dur, buffered: st.buffered };
 }
 
 export function PlayerBar() {

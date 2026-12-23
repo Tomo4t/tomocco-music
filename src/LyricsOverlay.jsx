@@ -974,6 +974,7 @@ export function LyricsBadge() {
 /** Editor toolbar window (lives just above / below the lyrics). */
 export function LyricsEditorWindow() {
   const [prefs, setPrefs] = useState(null);
+  const ready = prefs?.fontSize != null; // (the first message can be about its place only: sliders would start at made-up values)
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
@@ -997,14 +998,14 @@ export function LyricsEditorWindow() {
     mo.observe(el, { attributes: true, attributeFilter: ['class'], subtree: true });
     report();
     return () => (ro.disconnect(), mo.disconnect(), clearTimeout(shrink));
-  }, [!!prefs]);
+  }, [ready]);
   useEffect(() => void loadLooks(), []);
   useEffect(() => {
     const off = bridge.onLyricsPrefs((p) => setPrefs((x) => ({ ...(x || {}), ...p })));
     bridge.lyricsPrefs().then((p) => p && setPrefs((x) => ({ ...(x || {}), ...p })));
     return off;
   }, []);
-  if (!prefs) return null;
+  if (!ready) return null;
   return (
     <div className={'lyo-editwin' + (prefs.editSide === 'above' ? ' above' : '')}>
       <div ref={ref} className="lyo-editwrap">
