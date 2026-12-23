@@ -46,7 +46,7 @@ app.userAgentFallback = app.userAgentFallback
 // What goes wrong is written down (on this computer only), so a crash that happens "for no reason" leaves a reason behind.
 const troubleLog = () => path.join(app.getPath('userData'), 'trouble.log');
 function trouble(what, detail) {
-  const line = `${new Date().toISOString()} ${APP_VERSION} ${process.platform} ${what}: ${String(detail?.stack || detail || '').slice(0, 1500)}\n`;
+  const line = `${new Date().toISOString()} ${APP_VERSION} ${process.platform} ${what}: ${String(detail?.stack || detail || '').slice(0, 3000)}\n`;
   console.error(line.trim());
   try {
     const f = troubleLog();
@@ -54,6 +54,76 @@ function trouble(what, detail) {
     fs.appendFileSync(f, line);
   } catch {}
 }
+// How YouTube's servers answered the player lately: only the kind of request and the answer, never the full address
+const answers = []; // [when, 'song data 200']
+function watchAnswers(ses) {
+  const kind = (url) => {
+    const u = new URL(url);
+    const h = u.hostname;
+    if (h.endsWith('.googlevideo.com')) return 'song data';
+    if (h === 'jnn-pa.googleapis.com' || u.pathname.startsWith('/youtubei/v1/att/')) return "YouTube's check";
+    if (u.pathname === '/youtubei/v1/player') return 'song request';
+    return null;
+  };
+  const note = (d, answer, bad) => {
+    try {
+      const k = kind(d.url) || (bad ? `other (${new URL(d.url).hostname})` : null);
+      if (!k) return;
+      answers.push([Date.now(), `${k} ${answer}`]);
+      if (answers.length > 300) answers.splice(0, 100);
+    } catch {}
+  };
+  ses.webRequest.onCompleted((d) => note(d, d.statusCode, d.statusCode >= 400));
+  // (ERR_ABORTED: the player itself didn't need it any more)
+  ses.webRequest.onErrorOccurred((d) => note(d, d.error, d.error !== 'net::ERR_ABORTED'));
+}
+/** { 'song data 200': '12x, last 3s ago' } over the last two minutes */
+function answersLately() {
+  const now = Date.now();
+  const out = {};
+  for (const [at, k] of answers) if (now - at < 120000) out[k] = { n: (out[k]?.n || 0) + 1, at };
+  return Object.fromEntries(Object.entries(out).slice(-20).map(([k, v]) => [k, `${v.n}x, last ${Math.round((now - v.at) / 1000)}s ago`]));
+}
+function songTrouble(what, d) {
+  trouble(what, JSON.stringify({ song: d?.videoId, at: Math.round(d?.time) || 0, of: Math.round(d?.duration) || undefined, loadedAhead: d?.ahead, state: d?.state, code: d?.code, ...d?.why, answers: answersLately() }));
+}
+/** One file to send to whoever helps. Nothing is sent by the app itself. */
+function logText() {
+  const os = require('os');
+  const read = (f) => {
+    try {
+      return fs.readFileSync(f, 'utf8');
+    } catch {
+      return '';
+    }
+  };
+  const home = os.homedir();
+  let past = read(troubleLog() + '.old') + read(troubleLog());
+  // your name can be in the path of your home folder, however it's written
+  for (const h of new Set([home, home.replace(/\\/g, '\\\\'), home.replace(/\\/g, '/'), encodeURI(home.replace(/\\/g, '/'))])) if (h.length > 3) past = past.replace(new RegExp(h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), () => '~');
+  past = past.replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/g, '$1').replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '(email)');
+  return [
+    `Tomocco Music ${APP_VERSION} (shell ${app.getVersion()}, Electron ${process.versions.electron})`,
+    `${process.platform} ${os.release()} ${process.arch}`,
+    `Saved ${new Date().toISOString()}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
+    `YouTube's answers in the last two minutes: ${JSON.stringify(answersLately())}`,
+    '',
+    past.trim() || 'Nothing went wrong so far.',
+    '',
+  ].join('\n');
+}
+ipcMain.handle('log:save', async (e) => {
+  if (!fromMain(e)) return { ok: false };
+  const r = await dialog.showSaveDialog(mainWin, { title: 'Save log file', defaultPath: path.join(app.getPath('downloads'), 'Tomocco Music log.txt') });
+  if (r.canceled || !r.filePath) return { ok: false };
+  try {
+    fs.writeFileSync(r.filePath, logText());
+  } catch (err) {
+    return { ok: false, error: String(err?.code || err) };
+  }
+  shell.showItemInFolder(r.filePath);
+  return { ok: true };
+});
 // one slip in the background must not stop the music with an error box
 process.on('uncaughtException', (e) => trouble('error', e));
 process.on('unhandledRejection', (e) => trouble('promise', e));
@@ -337,6 +407,7 @@ function hookLoginHeaders() {
   if (loginHeadersHooked) return;
   loginHeadersHooked = true;
   const ses = session.fromPartition(PARTITION);
+  watchAnswers(ses);
   ses.setUserAgent(FIREFOX_UA, 'en-US,en;q=0.9');
   ses.webRequest.onBeforeSendHeaders((details, cb) => {
     const h = details.requestHeaders;
@@ -2255,8 +2326,10 @@ ipcMain.on('ytm:event', (e, type, data) => {
     if (listeners.has('app')) sendToMain('audio:features', data);
     return;
   }
+  if (type === 'message') return songTrouble('YouTube says', data);
   if (!YTM_EVENTS.has(type)) return;
-  if (type === 'stalled') trouble('song stuck', JSON.stringify({ at: Math.round(data?.time), of: Math.round(data?.duration), loadedAhead: data?.ahead, state: data?.state }));
+  if (type === 'error') songTrouble('song error', data);
+  if (type === 'stalled') songTrouble('song stuck', data);
   if (type === 'ready' && listeners.size) setTimeout(syncListening, 800); // fresh player: listen again
   sendToMain('ytm:event', { type, data });
 });

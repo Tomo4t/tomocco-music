@@ -374,6 +374,9 @@ export const mockBridge = {
   onDiscordStatus() {
     return () => {};
   },
+  async saveLog() {
+    return { ok: true };
+  },
   async showPlayerWindow() {},
   async info() {
     return { platform: 'mock', version: 'dev' };

@@ -1194,6 +1194,9 @@ function SettingsModal() {
         <div>
           <b>Player troubleshooting</b>
           <div className="muted small">If playback gets stuck, reload the hidden YouTube Music player.</div>
+          <div className="muted small">
+            If it keeps happening, save the log file and send it to whoever helps you. It says what went wrong and when, which songs stopped, and your app version, system and time zone. It has no passwords or sign-in in it, and the app never sends it by itself.
+          </div>
         </div>
         <div className="col-gap">
           <button className="pill-btn ghost small" onClick={() => bridge.reloadPlayer()}>
@@ -1201,6 +1204,9 @@ function SettingsModal() {
           </button>
           <button className="pill-btn ghost small" onClick={() => bridge.showPlayerWindow()}>
             Show / hide player window
+          </button>
+          <button className="pill-btn ghost small" onClick={async () => (await bridge.saveLog())?.error && toast("The log file couldn't be saved there. Try another folder")}>
+            Save log file
           </button>
         </div>
       </div>

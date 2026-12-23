@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('tm', {
   discordGet: () => ipcRenderer.invoke('discord:get'),
   discordSet: (p) => ipcRenderer.invoke('discord:set', p),
   onDiscordStatus: on('discord:status'),
+  saveLog: () => ipcRenderer.invoke('log:save'),
   showPlayerWindow: () => ipcRenderer.invoke('ytm:show-debug'),
   info: () => ipcRenderer.invoke('app:info'),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),

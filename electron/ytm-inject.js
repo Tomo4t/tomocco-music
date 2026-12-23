@@ -209,6 +209,7 @@
 
   function onState(s) {
     const snap = snapshot();
+    step(`state ${s}${snap.ad ? ' (ad)' : ''}`);
     if (s === 0 && expected && snap.videoId === expected && !snap.ad) {
       // our track ended: hand control back to the app's queue
       const id = expected;
@@ -244,7 +245,7 @@
     if (!p || !p.addEventListener || hooked === p) return !!p;
     hooked = p;
     p.addEventListener('onStateChange', onState);
-    p.addEventListener('onError', (code) => emit('error', { code, videoId: expected }));
+    p.addEventListener('onError', (code) => (step(`error ${code}`), emit('error', { code, videoId: expected, why: why() })));
     emit('ready', { loggedIn: !!cfg('LOGGED_IN'), fresh: !expected });
     return true;
   }
@@ -255,6 +256,7 @@
     keepMute();
     keepLevel();
     watchFlow();
+    watchMessage();
     const v = eq.cfg.on || af.on ? video() : null;
     if (v && v !== eq.el) (eqApply(), af.on && afStart()); // the player swapped its <video>: re-attach
   }, 250);
@@ -284,7 +286,47 @@
     if (now - flow.moved < (s === -1 ? 20000 : 12000)) return;
     flow.moved = now;
     if (eq.ctx && eq.ctx.state !== 'running') eq.ctx.resume().catch(() => {});
-    emit('stalled', { videoId: expected, time: p.getCurrentTime?.() || 0, duration: p.getDuration?.() || 0, ahead: Math.max(0, +(end - time).toFixed(1)), state: s });
+    emit('stalled', { videoId: expected, time: p.getCurrentTime?.() || 0, duration: p.getDuration?.() || 0, ahead: Math.max(0, +(end - time).toFixed(1)), state: s, why: why() });
+  }
+
+  // ---------- why did it stop? (for the log file) ----------
+  const trail = []; // what the player did lately: seconds ago, what, where in the song
+  function step(what) {
+    trail.push([Date.now(), what, Math.round(video()?.currentTime || 0)]);
+    if (trail.length > 14) trail.shift();
+  }
+  /** The message YouTube's player shows over the song, if any. */
+  function message() {
+    for (const el of document.querySelectorAll('.ytp-error-content, .ytp-error, ytmusic-player-error-message-renderer, yt-playability-error-supported-renderers')) {
+      const t = el.offsetParent !== null || el.getClientRects().length ? (el.innerText || '').replace(/\s+/g, ' ').trim() : '';
+      if (t) return t.replace(/\(?playback id:?[^)]*\)?/i, '').slice(0, 200);
+    }
+    return '';
+  }
+  function why() {
+    const r = {};
+    try {
+      const v = video();
+      const play = player()?.getPlayerResponse?.()?.playabilityStatus;
+      Object.assign(r, {
+        message: message() || undefined,
+        allowed: play?.status, // what YouTube said when the song was asked for
+        reason: play?.reason ? String(play.reason).slice(0, 160) : undefined,
+        media: v ? { error: v.error ? `${v.error.code} ${String(v.error.message || '').split(/https?:/)[0].slice(0, 120)}` : undefined, ready: v.readyState, network: v.networkState } : 'no video element',
+        signedIn: !!cfg('LOGGED_IN'),
+        before: trail.map(([t, w, at]) => `-${Math.round((Date.now() - t) / 1000)}s ${w} @${at}`),
+      });
+    } catch {}
+    return r;
+  }
+  let said = '';
+  let looked = 0;
+  function watchMessage() {
+    if (performance.now() - looked < 1000) return;
+    looked = performance.now();
+    const m = message();
+    if (m && m !== said) emit('message', { videoId: expected, time: player()?.getCurrentTime?.() || 0, why: why() });
+    said = m;
   }
 
   // ---------- volume ----------
