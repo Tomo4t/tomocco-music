@@ -2196,7 +2196,7 @@ ipcMain.handle('ytm:reload', () => {
 ipcMain.handle('ytm:show-debug', () => togglePlayerWindow());
 
 // events from the hidden YTM page
-const YTM_EVENTS = new Set(['status', 'ended', 'error', 'ready', 'remote', 'eq']);
+const YTM_EVENTS = new Set(['status', 'ended', 'error', 'ready', 'remote', 'eq', 'stalled']);
 // "listening" (audio features for the lyrics): switched on only while something shows lyrics
 const listeners = new Set();
 function syncListening() {
@@ -2221,6 +2221,7 @@ ipcMain.on('ytm:event', (e, type, data) => {
     return;
   }
   if (!YTM_EVENTS.has(type)) return;
+  if (type === 'stalled') trouble('song stuck', JSON.stringify({ at: Math.round(data?.time), of: Math.round(data?.duration), loadedAhead: data?.ahead, state: data?.state }));
   if (type === 'ready' && listeners.size) setTimeout(syncListening, 800); // fresh player: listen again
   sendToMain('ytm:event', { type, data });
 });

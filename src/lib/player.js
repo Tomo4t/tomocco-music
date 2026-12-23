@@ -727,6 +727,39 @@ function skipBad(t) {
   }
 }
 let resumed = 0;
+let rescue = { id: null, time: 0, n: 0 };
+let givenUp = 0; // songs in a row that couldn't be saved
+/** The song got stuck: load it again where it was, then with a fresh player, and only then leave it. */
+async function unstick(t, at) {
+  const s = player.get();
+  if (!s.playing || scrub) return;
+  // (right after loading, the player may say 0 while it's really on its way to the old place)
+  const time = at > 0 || rescue.id !== t.videoId ? at : rescue.time;
+  const dur = s.status.duration || t.durationSec || 0;
+  if (dur && time > dur - 3) return songOver();
+  // it played on for a while since the last time: that worked, so this is a new problem
+  if (rescue.id !== t.videoId || time > rescue.time + 10 || time < rescue.time - 10) rescue = { id: t.videoId, time, n: 0 };
+  const n = ++rescue.n;
+  const ok = await reachable();
+  const now = player.get();
+  if (now.current !== t || !now.playing) return;
+  if (!ok) return void ((rescue.n = 0), waitForNet(t));
+  if (n === 1) return void loadCurrent({ startAt: time });
+  if (n === 2 && bridge.reloadPlayer) {
+    player.set({ status: { ...now.status, time, at: Date.now() } });
+    resumed = 0; // ("ready" goes on with the song)
+    return void bridge.reloadPlayer();
+  }
+  rescue = { id: null, time: 0, n: 0 };
+  if (sleepAtEnd) return songOver();
+  if (++givenUp < 2) {
+    toast(`“${t.title || 'This song'}” stopped loading. On to the next one`);
+    return void next();
+  }
+  givenUp = 0;
+  pause();
+  toast('YouTube Music keeps stopping songs partway. Press Refresh, or sign in again');
+}
 export function initPlayer() {
   onLocalEvent((e) => engine === 'local' && onPlayerEvent(e));
   bridge.onYtmEvent((e) => (engine === 'ytm' || e.type === 'eq') && onPlayerEvent(e));
@@ -749,12 +782,18 @@ export function initPlayer() {
       player.set(patch);
       if (mine && data.state === 1 && Date.now() - placeAt > 4000) savePlace();
     } else if (type === 'ended') {
+      givenUp = 0;
       if (scrub && data?.videoId === scrub.id) return void (scrub.ended = true); // you're holding the playhead: what's next is up to you
       if (sleepAtEnd || data?.videoId === player.get().current?.videoId) songOver();
+    } else if (type === 'stalled') {
+      const t = player.get().current;
+      if (t && data?.videoId === t.videoId) unstick(t, data.time || 0);
     } else if (type === 'error') {
       const t = player.get().current;
       if (!t || (data?.videoId && data.videoId !== t.videoId)) return; // about a song you've already left
       if (isLocal(t.videoId)) return skipBad(t);
+      // the player itself failed (not: this song isn't allowed) in the middle of a song: that can be saved
+      if (data?.code === 5 && player.get().playing && (player.get().status.time || 0) > 5) return void unstick(t, player.get().status.time);
       // no internet? Then there's no use in trying the next songs
       reachable().then((ok) => player.get().current === t && (ok ? skipBad(t) : waitForNet(t)));
     } else if (type === 'remote') {

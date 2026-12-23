@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 13) return 'already';
+  if (window.__tm && window.__tm.version === 14) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -254,10 +254,38 @@
     push(false);
     keepMute();
     keepLevel();
+    watchFlow();
     const v = eq.cfg.on || af.on ? video() : null;
     if (v && v !== eq.el) (eqApply(), af.on && afStart()); // the player swapped its <video>: re-attach
   }, 250);
   setInterval(setMediaSession, 2000);
+
+  // ---------- does the song really go on? ----------
+  // The stream can dry up in the middle of a song, and YouTube's player then stays on "loading" for ever without an error.
+  // Neither playing on nor loading anything for a while = stuck: the app is told, and decides what to do.
+  const flow = { want: false, time: -1, end: -1, moved: 0, tick: 0 };
+  function watchFlow() {
+    const now = performance.now();
+    const p = player();
+    const v = video();
+    const s = p?.getPlayerState?.();
+    const late = now - flow.tick > 5000; // the computer slept, or was very busy: start counting again
+    flow.tick = now;
+    const time = v ? v.currentTime : 0;
+    let end = 0;
+    try {
+      end = v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0;
+    } catch {}
+    const active = flow.want && expected && v && !isAd() && (s === 1 || s === 3 || s === -1);
+    if (!active || late || Math.abs(time - flow.time) > 0.05 || Math.abs(end - flow.end) > 0.05) {
+      Object.assign(flow, { time, end, moved: now });
+      return;
+    }
+    if (now - flow.moved < (s === -1 ? 20000 : 12000)) return;
+    flow.moved = now;
+    if (eq.ctx && eq.ctx.state !== 'running') eq.ctx.resume().catch(() => {});
+    emit('stalled', { videoId: expected, time: p.getCurrentTime?.() || 0, duration: p.getDuration?.() || 0, ahead: Math.max(0, +(end - time).toFixed(1)), state: s });
+  }
 
   // ---------- volume ----------
   // Ears hear loudness by ratio, so the slider follows a curve: half way sounds about half as loud, and the low end gets
@@ -569,6 +597,8 @@
       const p = player();
       if (!p) throw new Error('player not ready');
       expected = videoId;
+      flow.want = true;
+      flow.moved = performance.now();
       meta = m || null;
       try {
         keepMute();
@@ -583,6 +613,7 @@
       const p = player();
       if (!p) throw new Error('player not ready');
       expected = videoId;
+      flow.want = false;
       meta = m || null;
       p.cueVideoById({ videoId, startSeconds: startAt || 0 });
       saveData();
@@ -590,12 +621,16 @@
       return true;
     },
     play() {
+      flow.want = true;
+      flow.moved = performance.now();
       player()?.playVideo();
     },
     pause() {
+      flow.want = false;
       player()?.pauseVideo();
     },
     stop() {
+      flow.want = false;
       expected = null;
       player()?.stopVideo?.();
     },
@@ -627,7 +662,7 @@
   };
 
   window.__tm = {
-    version: 13,
+    version: 14,
     accounts,
     api,
     timedLyrics,
