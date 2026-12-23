@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 14) return 'already';
+  if (window.__tm && window.__tm.version === 15) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -345,9 +345,32 @@
 
   // ---------- volume ----------
   // Ears hear loudness by ratio, so the slider follows a curve: half way sounds about half as loud, and the low end gets
-  // really quiet. It's set on the <video> itself (YouTube's own volume only has whole steps), and kept there: the page
-  // likes to put its own volume back when the song changes.
-  const level = { v: null, el: null, at: 0, quiet: false };
+  // really quiet. It's set on the <video> itself (YouTube's own volume only has whole steps), and only the app sets it: the page
+  // puts its own volume (100) back when a song starts, and that was heard as a jump to full. What the page sets is kept for the
+  // page to read, and never reaches the speakers.
+  const level = { v: null, quiet: false };
+  const sound = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
+  const heard = (el) => sound.get.call(el); // how loud it really is
+  const pages = new WeakMap(); // <video> -> what the page thinks it is
+  Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+    ...sound,
+    get() {
+      return pages.get(this) ?? heard(this);
+    },
+    set(x) {
+      if (level.v == null) return sound.set.call(this, x); // (the app hasn't said yet)
+      const n = Number(x);
+      if (!(n >= 0 && n <= 1)) return sound.set.call(this, x); // (not a volume: the usual error)
+      pages.set(this, n);
+      setSound(this);
+    },
+  });
+  function setSound(el) {
+    const to = Math.max(0, Math.min(1, wanted()));
+    if (Math.abs(heard(el) - to) > 0.00002) sound.set.call(el, to);
+  }
+  // a new song or a new <video> is at the right loudness before it makes a sound
+  for (const ev of ['loadstart', 'loadedmetadata', 'play', 'playing']) document.addEventListener(ev, (e) => level.v != null && e.target instanceof HTMLMediaElement && setSound(e.target), true);
   /** Muted or not is the app's say. (Only when it really changes: unmuting makes YouTube jump to its own full volume for a moment.) */
   function keepMute() {
     const p = player();
@@ -365,18 +388,12 @@
   }
   function keepLevel() {
     const el = level.v == null ? null : video();
-    if (!el) return;
-    if (level.el !== el) {
-      level.el = el;
-      el.addEventListener('volumechange', () => performance.now() - level.at > 60 && keepLevel()); // (never a tug-of-war)
-    }
-    const to = Math.max(0, Math.min(1, wanted()));
-    if (Math.abs(el.volume - to) > 0.00002) ((level.at = performance.now()), (el.volume = to));
+    if (el) setSound(el);
   }
   /** What the listening parts hear, as if the volume were all the way up. */
   function listen(an, into) {
     an.getFloatFrequencyData(into);
-    const k = eq.el && eq.el.volume;
+    const k = eq.el && heard(eq.el);
     if (k > 0 && k < 0.95) {
       const up = -20 * Math.log10(k);
       for (let i = 0; i < into.length; i++) into[i] += up;
@@ -444,7 +461,7 @@
     const buf = new Float32Array(512);
     eq.guard = setInterval(() => {
       const v = eq.el;
-      if (!v || v.paused || v.muted || !v.volume || !eq.analyser) return (silentFor = 0);
+      if (!v || v.paused || v.muted || !heard(v) || !eq.analyser) return (silentFor = 0);
       eq.analyser.getFloatTimeDomainData(buf);
       // a sound that isn't let through is exactly zero; quiet music never is. Heard anything at all: it works.
       if (buf.some((x) => x !== 0)) return clearInterval(eq.guard);
@@ -571,7 +588,7 @@
     af.an.getFloatTimeDomainData(af.time);
     let rms = 0;
     for (let i = 0; i < af.time.length; i++) rms += af.time[i] * af.time[i];
-    rms = Math.sqrt(rms / af.time.length) / Math.max(1e-4, v.volume);
+    rms = Math.sqrt(rms / af.time.length) / Math.max(1e-4, heard(v));
     const lo = band(35, 160);
     const vo = band(280, 3400);
     const hi = band(4500, 12000);
@@ -718,7 +735,7 @@
   };
 
   window.__tm = {
-    version: 14,
+    version: 15,
     accounts,
     api,
     timedLyrics,
