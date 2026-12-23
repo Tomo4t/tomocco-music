@@ -295,6 +295,17 @@
     trail.push([Date.now(), what, Math.round(video()?.currentTime || 0)]);
     if (trail.length > 14) trail.shift();
   }
+  // The last pieces of song data that came in. An answer can be "fine" and still hold no music: the size tells
+  const pieces = [];
+  try {
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        if (!/^https:\/\/[^/]+\.googlevideo\.com\/videoplayback/.test(e.name)) continue;
+        pieces.push([e.responseEnd, e.encodedBodySize || e.transferSize, e.responseStatus]);
+        if (pieces.length > 16) pieces.shift();
+      }
+    }).observe({ type: 'resource', buffered: true });
+  } catch {}
   /** The message YouTube's player shows over the song, if any. */
   function message() {
     for (const el of document.querySelectorAll('.ytp-error-content, .ytp-error, ytmusic-player-error-message-renderer, yt-playability-error-supported-renderers')) {
@@ -314,6 +325,9 @@
         reason: play?.reason ? String(play.reason).slice(0, 160) : undefined,
         media: v ? { error: v.error ? `${v.error.code} ${String(v.error.message || '').split(/https?:/)[0].slice(0, 120)}` : undefined, ready: v.readyState, network: v.networkState } : 'no video element',
         signedIn: !!cfg('LOGGED_IN'),
+        equalizer: !!eq.ctx,
+        page: Math.round(performance.now() / 1000) + 's old',
+        pieces: pieces.map(([at, size, status]) => `-${Math.round((performance.now() - at) / 1000)}s ${Math.round(size / 1024)}KB ${status || '?'}`),
         before: trail.map(([t, w, at]) => `-${Math.round((Date.now() - t) / 1000)}s ${w} @${at}`),
       });
     } catch {}

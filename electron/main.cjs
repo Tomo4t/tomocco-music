@@ -56,6 +56,7 @@ function trouble(what, detail) {
 }
 // How YouTube's servers answered the player lately: only the kind of request and the answer, never the full address
 const answers = []; // [when, 'song data 200']
+const checks = {}; // YouTube's own check runs when the player starts, long before a song stops: kept for the whole run
 function watchAnswers(ses) {
   const kind = (url) => {
     const u = new URL(url);
@@ -69,6 +70,7 @@ function watchAnswers(ses) {
     try {
       const k = kind(d.url) || (bad ? `other (${new URL(d.url).hostname})` : null);
       if (!k) return;
+      if (k === "YouTube's check") checks[answer] = { n: (checks[answer]?.n || 0) + 1, at: Date.now() };
       answers.push([Date.now(), `${k} ${answer}`]);
       if (answers.length > 300) answers.splice(0, 100);
     } catch {}
@@ -84,8 +86,9 @@ function answersLately() {
   for (const [at, k] of answers) if (now - at < 120000) out[k] = { n: (out[k]?.n || 0) + 1, at };
   return Object.fromEntries(Object.entries(out).slice(-20).map(([k, v]) => [k, `${v.n}x, last ${Math.round((now - v.at) / 1000)}s ago`]));
 }
+const checksSoFar = () => Object.fromEntries(Object.entries(checks).map(([k, v]) => [k, `${v.n}x, last ${Math.round((Date.now() - v.at) / 1000)}s ago`]));
 function songTrouble(what, d) {
-  trouble(what, JSON.stringify({ song: d?.videoId, at: Math.round(d?.time) || 0, of: Math.round(d?.duration) || undefined, loadedAhead: d?.ahead, state: d?.state, code: d?.code, ...d?.why, answers: answersLately() }));
+  trouble(what, JSON.stringify({ song: d?.videoId, at: Math.round(d?.time) || 0, of: Math.round(d?.duration) || undefined, loadedAhead: d?.ahead, state: d?.state, code: d?.code, ...d?.why, check: checksSoFar(), answers: answersLately() }));
 }
 /** One file to send to whoever helps. Nothing is sent by the app itself. */
 function logText() {
@@ -106,6 +109,7 @@ function logText() {
     `Tomocco Music ${APP_VERSION} (shell ${app.getVersion()}, Electron ${process.versions.electron})`,
     `${process.platform} ${os.release()} ${process.arch}`,
     `Saved ${new Date().toISOString()}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
+    `YouTube's check since the app started: ${JSON.stringify(checksSoFar())}`,
     `YouTube's answers in the last two minutes: ${JSON.stringify(answersLately())}`,
     '',
     past.trim() || 'Nothing went wrong so far.',
