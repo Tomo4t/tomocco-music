@@ -413,7 +413,25 @@ function openLogin({ add = false, back = null } = {}) {
   loginWin.webContents.on('did-navigate', (_e, url) => done(url));
   loginWin.webContents.on('did-redirect-navigation', (_e, url) => done(url));
   loginWin.on('closed', () => ((loginWin = null), add && sendToMain('accounts:changed')));
-  loginWin.loadURL(add ? ADD_URL : LOGIN_URL);
+  // no internet, or Google said no: say so and offer another go, instead of leaving an empty or stuck window
+  const me = loginWin;
+  const start = () => me.loadURL(add ? ADD_URL : LOGIN_URL).catch(() => {});
+  let asking = false;
+  const trouble = async (message, detail) => {
+    if (asking || me.isDestroyed()) return;
+    asking = true;
+    const r = await dialog.showMessageBox(me, { type: 'info', message, detail, buttons: ['Try again', 'Close'], defaultId: 0, cancelId: 1 }).catch(() => ({ response: 1 }));
+    asking = false;
+    if (me.isDestroyed()) return;
+    r.response === 0 ? start() : me.close();
+  };
+  me.webContents.on('did-fail-load', (_e, code, _d, _u, isMainFrame) => {
+    if (isMainFrame && code !== -3) trouble('The sign-in page didn’t load', 'Check your internet connection, then try again.'); // (-3: replaced by another page)
+  });
+  me.webContents.on('did-navigate', (_e, url) => {
+    if (/^https:\/\/accounts\.google\.com\/[^?#]*signin\/rejected/.test(url)) trouble('Google didn’t allow this sign-in', 'This happens now and then. Trying again a little later usually helps.');
+  });
+  start();
 }
 
 async function logout() {

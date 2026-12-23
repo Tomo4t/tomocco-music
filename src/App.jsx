@@ -128,6 +128,7 @@ function SignIn({ state, onFiles }) {
         <button className="pill-btn big" onClick={() => bridge.login()}>
           Sign in with Google
         </button>
+        <p className="muted small">Google’s own sign-in page opens in a small window and closes by itself when you’re done. You stay signed in on this computer.</p>
         <button className="pill-btn ghost" onClick={onFiles}>
           Just play my own files
         </button>

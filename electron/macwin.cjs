@@ -74,7 +74,7 @@ function load() {
     const getClass = objc.func('uint64 objc_getClass(const char *name)');
     const NSWindowClass = getClass('NSWindow');
     const S = {};
-    for (const n of ['window', 'setCollectionBehavior:', 'collectionBehavior', 'setLevel:', 'setHidesOnDeactivate:', 'setCanHide:', 'orderFrontRegardless'])
+    for (const n of ['window', 'setCollectionBehavior:', 'collectionBehavior', 'setLevel:', 'setHidesOnDeactivate:', 'setCanHide:'])
       S[n] = sel(n);
     for (const n of ['windowNumber', 'setWantsLayer:', 'layer', 'setCornerRadius:', 'setMasksToBounds:']) S[n] = sel(n);
     // --- SkyLight (private) for "fixed while swiping": a space that sits above all Spaces ---
@@ -157,6 +157,11 @@ function guarded(fn, kind) {
   }
 }
 
+/** Bring a window to the front without taking the keyboard. Always through Electron, never through koffi: macOS may move or
+ *  resize the window on the way (a lyrics box as tall as the screen, say), and Electron then runs our JavaScript in
+ *  the middle of the call. koffi makes its calls on a stack of its own, where V8 stops the whole app. */
+const toFront = (win) => win.showInactive(); // (does orderFrontRegardless itself)
+
 /** mode: 'follow' | 'pin'. Returns true if the native path was used. */
 function applyMode(win, mode, onTop = true) {
   if (process.platform !== 'darwin' || !win || win.isDestroyed()) return false;
@@ -171,7 +176,7 @@ function applyMode(win, mode, onTop = true) {
     const all = B.CanJoinAllSpaces | B.Stationary | B.IgnoresCycle | B.FullScreenAuxiliary | B.CanJoinAllApplications;
     a.setBehavior(w, all);
     lastBehavior = Number(a.send0(w, a.S['collectionBehavior']));
-    a.send0(w, a.S['orderFrontRegardless']);
+    toFront(win);
     if (mode === 'pin') {
       // it's now on the Space you're looking at; stop following -> it stays on this Space
       setTimeout(() => {
@@ -305,9 +310,7 @@ function setSticky(wins, on, toSpace) {
     }
     // bring them to the front so the change shows right away
     for (const w of wins) {
-      if (!w || w.isDestroyed()) continue;
-      const nsw = nsWindow(w);
-      if (nsw) a.send0(nsw, a.S['orderFrontRegardless']);
+      if (w && !w.isDestroyed()) toFront(w);
     }
     writeGuard({ ok: true });
     return Number(target) || true;
