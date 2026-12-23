@@ -1952,6 +1952,9 @@ function roamTick() {
   if (lastPlayerState?.playing && !sceneBusy && Date.now() - sceneAt > 1100) lookAtScreen(d);
 }
 const inTime = (ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('no picture in time')), ms))]);
+// Asking for a window's own picture holds up the whole app on Windows (a quarter of a second each time), and many full-screen
+// programs give a black one there too: then it's asked for only now and then. The quick picture is still tried every time.
+let askedWin = { id: 0, next: 0 };
 /** A small picture of the screen; if macOS won't give one (some full-screen games), of the game's own window. */
 async function lookAt(d, front) {
   try {
@@ -1964,10 +1967,16 @@ async function lookAt(d, front) {
   } catch (e) {
     grabbed.p = null;
     if (!front?.full) throw e;
+    if (isWin) {
+      if (askedWin.id === front.id && Date.now() < askedWin.next) throw e;
+      askedWin = { id: front.id, next: Date.now() + 120000 };
+    }
     const list = await inTime(4000, desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 480, height: Math.round((d.bounds.height * 480) / d.bounds.width) } }));
     const src = list.find((x) => x.id.split(':')[1] === String(front.id)) || list.find((x) => front.app && x.name === front.app);
     if (!src || src.thumbnail.isEmpty()) throw e;
-    return src.thumbnail.resize({ width: 480, height: Math.round((d.bounds.height * 480) / d.bounds.width) });
+    const own = src.thumbnail.resize({ width: 480, height: Math.round((d.bounds.height * 480) / d.bounds.width) });
+    if (isWin && own.toBitmap().some((v, i) => i % 4 < 3 && v > 6)) askedWin.next = Date.now() + 15000; // (it works: a little more often)
+    return own;
   }
 }
 async function lookAtScreen(d) {
