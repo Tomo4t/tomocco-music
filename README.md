@@ -170,7 +170,8 @@ src/
 
 - **Stuck on "Connecting…" or music won't start:** Settings → *Reload player*. *Show / hide player window* shows the hidden YouTube Music page, handy for accepting a consent screen.
 - **Google says the browser isn't secure when signing in:** close the sign-in window and try again. If it keeps happening, sign in through *Show / hide player window* instead.
-- **Ads play:** the signed-in account doesn't have Premium. Sign out (avatar menu) and sign in with your Premium account.
+- **Ads play:** turn on Settings → *Block ads* (it's on unless you turned it off). If they still play, YouTube has changed something; an account with Premium has none.
+- **Songs stop or won't start:** turn *Block ads* off and try again. If that helps, YouTube has changed something.
 
 ## Checks
 

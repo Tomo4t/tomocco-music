@@ -1134,6 +1134,23 @@ function SettingsModal() {
       </div>
       <div className="setting">
         <div>
+          <b>Block ads</b>
+          <div className="muted small">Songs play without YouTube's ads. If songs stop or won't start, turn this off and try again. Changes start with the next song.</div>
+        </div>
+        <label className="autoplay-toggle inline">
+          <input
+            type="checkbox"
+            checked={settings.blockAds !== false}
+            onChange={(e) => {
+              setSettings({ blockAds: e.target.checked });
+              bridge.cmd('blockAds', e.target.checked).catch(() => {});
+            }}
+          />
+          <i className="switch" />
+        </label>
+      </div>
+      <div className="setting">
+        <div>
           <b>Data saver</b>
           <div className="muted small">Music videos stream the smallest picture, since you never see it. The sound isn't lowered.</div>
         </div>

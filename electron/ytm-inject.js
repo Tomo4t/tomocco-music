@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 15) return 'already';
+  if (window.__tm && window.__tm.version === 16) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -326,6 +326,7 @@
         media: v ? { error: v.error ? `${v.error.code} ${String(v.error.message || '').split(/https?:/)[0].slice(0, 120)}` : undefined, ready: v.readyState, network: v.networkState } : 'no video element',
         signedIn: !!cfg('LOGGED_IN'),
         equalizer: !!eq.ctx,
+        blockAds: ads.block ? `on, ${ads.cut} left out` : 'off',
         page: Math.round(performance.now() / 1000) + 's old',
         pieces: pieces.map(([at, size, status]) => `-${Math.round((performance.now() - at) / 1000)}s ${Math.round(size / 1024)}KB ${status || '?'}`),
         before: trail.map(([t, w, at]) => `-${Math.round((Date.now() - t) / 1000)}s ${w} @${at}`),
@@ -342,6 +343,30 @@
     if (m && m !== said) emit('message', { videoId: expected, time: player()?.getCurrentTime?.() || 0, why: why() });
     said = m;
   }
+
+  // ---------- ads ----------
+  // YouTube sends the list of a song's ads along with the song. With "Block ads" on, the player gets the song without that list.
+  // Everything else in the answer stays as it is.
+  const ads = { block: true, cut: 0 };
+  const AD_LISTS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
+  function withoutAds(o) {
+    if (!ads.block || !o || typeof o !== 'object') return o;
+    try {
+      for (const r of [o, o.playerResponse]) {
+        if (!r?.videoDetails || !r.playabilityStatus) continue;
+        for (const k of AD_LISTS) if (k in r) (delete r[k], ads.cut++);
+      }
+    } catch {}
+    return o;
+  }
+  const parse = JSON.parse;
+  JSON.parse = function (...a) {
+    return withoutAds(parse.apply(this, a));
+  };
+  const readJson = Response.prototype.json;
+  Response.prototype.json = async function () {
+    return withoutAds(await readJson.call(this));
+  };
 
   // ---------- volume ----------
   // Ears hear loudness by ratio, so the slider follows a curve: half way sounds about half as loud, and the low end gets
@@ -723,6 +748,11 @@
       saveData();
       return saver;
     },
+    /** From the next song on. */
+    blockAds(on) {
+      ads.block = !!on;
+      return ads.block;
+    },
     setLanguage(lang) {
       hl = lang || '';
     },
@@ -735,7 +765,7 @@
   };
 
   window.__tm = {
-    version: 15,
+    version: 16,
     accounts,
     api,
     timedLyrics,

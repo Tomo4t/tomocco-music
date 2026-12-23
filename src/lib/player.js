@@ -4,12 +4,14 @@ import { createStore, loadJSON, saveJSON } from './store.js';
 import { bridge } from './api.js';
 import * as api from './api.js';
 import { sizedThumb } from './parse.js';
-import { toast } from './ui.js';
+import { toast, ui } from './ui.js';
 import { library } from './library.js';
 import { isLocal, localCmd, onLocalEvent } from './localplayer.js';
 
 // commands go to whichever player has the song: the hidden YouTube Music page, or your own files
 let engine = 'ytm';
+/** "Block ads" in Settings, also for whoever isn't signed in. */
+const tellAds = () => bridge.cmd('blockAds', ui.get().settings.blockAds !== false).catch(() => {});
 async function out(name, ...a) {
   if (name === 'load' || name === 'cue') {
     const want = isLocal(a[0]) ? 'local' : 'ytm';
@@ -808,6 +810,7 @@ export function initPlayer() {
       if (data && data.ok === false) import('./eq.js').then((m) => m.eqFailed(data));
     } else if (type === 'ready') {
       const s = player.get();
+      tellAds(); // (first, so it counts for the song that's loaded below)
       import('./eq.js').then((m) => m.restoreEq());
       out('volume', s.volume).catch(() => {});
       out('mute', s.muted && s.volume > 0).catch(() => {});
@@ -818,6 +821,8 @@ export function initPlayer() {
       }
     }
   }
+
+  tellAds();
 
   // restore last session (paused, like Spotify)
   const sess = loadJSON('tm.player.session', null);
