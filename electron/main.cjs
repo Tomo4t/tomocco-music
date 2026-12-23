@@ -29,6 +29,14 @@ const ADD_URL = LOGIN_URL.replace('/ServiceLogin?', '/AddSession?passive=false&'
 app.setName('Tomocco Music');
 let updater = null;
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+if (isWin) {
+  // The main window picks and starts the next song. Minimised, Windows would run it at its very lowest priority (a game or a
+  // busy PC then holds up the music), and after five minutes let it do something only once a minute.
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-features', [app.commandLine.getSwitchValue('disable-features'), 'IntensiveWakeUpThrottling'].filter(Boolean).join(','));
+  // the name the installer gave the app: with it Windows knows whose song that is, and which taskbar button is ours
+  if (app.isPackaged) app.setAppUserModelId('com.tomocco.music');
+}
 // Look like regular Chrome so Google sign-in and YouTube Music work normally.
 app.userAgentFallback = app.userAgentFallback
   .replace(/\sElectron\/\S+/, '')

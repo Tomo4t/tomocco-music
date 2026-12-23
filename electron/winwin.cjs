@@ -16,7 +16,7 @@ function load(guard) {
     } catch {}
     if (tries >= 3) return (off = true), null;
     if (guard) fs.writeFileSync(guard, JSON.stringify({ busy: tries + 1 }));
-    const koffi = require('koffi');
+    const koffi = require('./koffi.cjs')();
     const u = koffi.load('user32.dll');
     const dwm = koffi.load('dwmapi.dll');
     api = {
@@ -118,7 +118,7 @@ function gdiLoad(guard) {
   if (tries >= 2) return (gdiOff = true), null; // twice in a row the app never got past the first picture
   try {
     fs.writeFileSync(guard, JSON.stringify({ tries: tries + 1 }));
-    const koffi = require('koffi');
+    const koffi = require('./koffi.cjs')();
     const u = koffi.load('user32.dll');
     const g = koffi.load('gdi32.dll');
     gdi = {
