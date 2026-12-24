@@ -132,7 +132,7 @@ export function TopBar() {
             openMenu(e, [
               // every account, with the one you're in marked; another one: click to switch to it
               ...(accounts.length
-                ? accounts.map((a) => ({
+                ? accounts.filter((a) => a.main || !a.hidden).map((a) => ({
                     label: a.name,
                     note: a.main ? 'You’re here' : a.handle || '',
                     on: a.main,
@@ -726,6 +726,12 @@ function QueuePanel() {
 }
 
 // ---------------- overlays ----------------
+/** Where the window's own buttons are on Windows (they're drawn over the page, top right): { left, bottom }. Null on a Mac. */
+function windowButtons() {
+  const o = navigator.windowControlsOverlay;
+  const r = !isMac && o?.visible ? o.getTitlebarAreaRect() : null;
+  return r && r.width && r.right < window.innerWidth - 1 ? { left: r.right, bottom: r.bottom } : null;
+}
 /** Opens beside its row, moved up as far as needed to fit in the window. */
 function SubMenu({ items, left }) {
   const ref = useRef();
@@ -734,7 +740,8 @@ function SubMenu({ items, left }) {
     // (its layout size: the box itself is still growing in)
     const y = ref.current.parentElement.getBoundingClientRect().top - 4;
     const over = y + ref.current.offsetHeight - (window.innerHeight - 8);
-    if (over > 0) setTop(-4 - Math.max(0, Math.min(over, y - 8)));
+    const min = (windowButtons()?.bottom ?? 4) + 4;
+    if (over > 0) setTop(-4 - Math.max(0, Math.min(over, y - min)));
   }, [items]);
   return (
     <div className={'ctx sub' + (left ? ' left' : '')} ref={ref} style={{ top }}>
@@ -771,10 +778,19 @@ export function ContextMenu() {
       window.removeEventListener('blur', closeMenu);
     };
   }, [menu]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!menu || !ref.current) return;
-    const r = ref.current.getBoundingClientRect();
-    setPos({ x: Math.min(menu.x, window.innerWidth - r.width - 8), y: Math.min(menu.y, window.innerHeight - r.height - 8) });
+    const w = ref.current.offsetWidth; // (its layout size: the box itself is still growing in)
+    const h = ref.current.offsetHeight;
+    let x = Math.min(menu.x, window.innerWidth - w - 8);
+    let y = Math.max(8, Math.min(menu.y, window.innerHeight - h - 8));
+    // clear of the window's own buttons on Windows: under them, or beside them when there's no room below
+    const b = windowButtons();
+    if (b && y < b.bottom + 4 && x + w > b.left - 8) {
+      if (b.bottom + 4 + h <= window.innerHeight - 8) y = b.bottom + 4;
+      else x = Math.max(8, b.left - 8 - w);
+    }
+    setPos({ x, y });
   }, [menu]);
   if (!menu) return null;
   const items = menu.items;
@@ -784,7 +800,7 @@ export function ContextMenu() {
     it.onClick?.();
   };
   return (
-    <div className="ctx" ref={ref} style={{ left: pos.x, top: pos.y }}>
+    <div className="ctx" ref={ref} style={{ left: pos.x, top: pos.y, ...(items.some((it) => it.submenu?.length) ? {} : { maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }) }}>
       {items.map((it, i) =>
         it.sep ? (
           <div key={i} className="ctx-sep" />

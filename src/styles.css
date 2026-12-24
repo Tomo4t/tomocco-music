@@ -1123,6 +1123,8 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .eq-head > div { flex: 1; }
 .eq-presets { width: fit-content; max-width: 100%; }
 .modal.wide { width: min(720px, 94vw); }
+/* Windows draws its window buttons over the top right corner (64px high) */
+.os-other .modal { max-height: min(86vh, calc(100vh - 136px)); }
 .eq-presets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 0; }
 .eq-presets::-webkit-scrollbar { display: none; }
 .eq-presets button { padding: 0 11px; flex: none; }

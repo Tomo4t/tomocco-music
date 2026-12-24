@@ -84,6 +84,7 @@ const checksSoFar = () => Object.fromEntries(Object.entries(checks).map(([k, v])
 function songTrouble(what, d) {
   trouble(what, JSON.stringify({ song: d?.videoId, at: Math.round(d?.time) || 0, of: Math.round(d?.duration) || undefined, loadedAhead: d?.ahead, state: d?.state, code: d?.code, ...d?.why, check: checksSoFar(), answers: answersLately() }));
 }
+let accountRoles = null; // for the log: what YouTube says about each account in the list, without names
 /** One file to send to whoever helps. Nothing is sent by the app itself. */
 function logText() {
   const os = require('os');
@@ -105,6 +106,7 @@ function logText() {
     `Saved ${new Date().toISOString()}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
     `YouTube's check since the app started: ${JSON.stringify(checksSoFar())}`,
     `YouTube's answers in the last two minutes: ${JSON.stringify(answersLately())}`,
+    `Accounts, as YouTube lists them (no names): ${accountRoles ? JSON.stringify(accountRoles) : 'not asked yet'}`,
     '',
     past.trim() || 'Nothing went wrong so far.',
     '',
@@ -2247,7 +2249,16 @@ ipcMain.handle('ytm:timedLyrics', async (_e, browseId) => {
   if (!/^MPLY[\w-]+$/.test(String(browseId || ''))) return null;
   return ytmExec(`window.__tm.timedLyrics && window.__tm.timedLyrics(${JSON.stringify(browseId)})`);
 });
-ipcMain.handle('ytm:accounts', () => ytmExec('window.__tm.accounts()'));
+// Channels you only work on (editor, manager…) aren't your accounts, so they aren't listed. Only YouTube's own word counts: one
+// without a role, or with one that isn't known here, stays in the list. So does the one that plays.
+const WORKS_ON = /(EDITOR|MANAGER|VIEWER|MODERATOR|ANALYST)/i;
+const onlyWorksOn = (a) => !a.main && !!a.role && !/OWNER/i.test(a.role) && WORKS_ON.test(a.role);
+ipcMain.handle('ytm:accounts', async () => {
+  const list = await ytmExec('window.__tm.accounts()');
+  if (!Array.isArray(list)) return list;
+  accountRoles = list.map((a) => `${a.main ? 'main ' : ''}${a.p ? 'channel' : 'account'}: ${a.role || 'no role given'}${onlyWorksOn(a) ? ' (not shown)' : ''}`);
+  return list.filter((a) => !onlyWorksOn(a));
+});
 // does YouTube Music answer right now? (asked by the hidden player, from its own site)
 ipcMain.handle('ytm:reachable', async (e) => {
   if (!fromMain(e) || !ytmWin || ytmWin.isDestroyed()) return true;

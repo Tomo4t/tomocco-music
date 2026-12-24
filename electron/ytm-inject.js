@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 16) return 'already';
+  if (window.__tm && window.__tm.version === 17) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -89,6 +89,7 @@
             photo: th.length ? th[th.length - 1].url.replace(/^\/\//, 'https://') : null,
             key: (handle || txt(it.accountByline) || name) + '|' + (p || ''),
             signin: (s.match(/"signinUrl":"(\/signin\?[^"]+)"/) || [])[1] || null,
+            role: it.channelDelegationRole ? String(it.channelDelegationRole).slice(0, 80) : null, // what YouTube says you are on it
           });
         }
         return;
@@ -765,7 +766,7 @@
   };
 
   window.__tm = {
-    version: 16,
+    version: 17,
     accounts,
     api,
     timedLyrics,
