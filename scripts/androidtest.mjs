@@ -66,6 +66,9 @@ const session = () => { const d = sh('dumpsys media_session'); const at = d.inde
 const playing = () => js('ui', `(() => { const a = JSON.parse(localStorage.getItem('tm.player.session') || 'null'); return { t: document.querySelector('.mb-cell:nth-child(2) .t')?.textContent, line: document.querySelector('.mb-line')?.style.transform } })()`);
 
 // ---------- start ----------
+// the test phone's own home screen can freeze on a slow machine and cover everything
+sh('settings put global hide_error_dialogs 1');
+sh('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS');
 adb('install', '-r', '-g', apk);
 sh('appops set com.tomocco.music REQUEST_INSTALL_PACKAGES allow');
 note('WebView', sh('dumpsys webviewupdate').match(/Current WebView package[^\n]*/)?.[0] || '?');
