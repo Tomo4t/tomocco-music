@@ -124,6 +124,25 @@ final class LocalMusic {
         h.put("Accept-Ranges", "bytes");
         String range = null;
         for (Map.Entry<String, String> e : ask.entrySet()) if (e.getKey().equalsIgnoreCase("range")) range = e.getValue();
+        final String asked = range;
+        final long total = size;
+        int way = p.length > 2 ? Integer.parseInt(p[2]) : 1;
+        android.util.Log.w("Tomocco", "way " + way + " range " + range + " size " + size + " available " + in.available() + " headers " + ask);
+        if (way == 2) {
+            h.put("Content-Length", String.valueOf(size));
+            return new WebResourceResponse(type, null, 200, "OK", h, in);
+        }
+        if (way == 3 && range != null) {
+            long f0 = Long.parseLong(range.substring(6).split("-")[0]);
+            h.put("Content-Range", "bytes " + f0 + "-" + (size - 1) + "/" + size);
+            in.skip(f0);
+            return new WebResourceResponse(type, null, 206, "Partial Content", h, in);
+        }
+        if (way == 4 && range != null) {
+            long f0 = Long.parseLong(range.substring(6).split("-")[0]);
+            h.put("Content-Range", "bytes " + f0 + "-" + (size - 1) + "/" + size);
+            return new WebResourceResponse(type, null, 206, "Partial Content", h, in);
+        }
         if (range == null || size <= 0 || !range.matches("bytes=\\d+-\\d*")) {
             if (size > 0) h.put("Content-Length", String.valueOf(size));
             return new WebResourceResponse(type, null, 200, "OK", h, in);

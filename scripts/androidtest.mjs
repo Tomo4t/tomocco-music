@@ -88,6 +88,15 @@ shot('signin');
 note('player page', await js('yt', `({ url: location.href, ua: navigator.userAgent, tm: window.__tm?.version, call: typeof window.__tmCall, client: window.ytcfg?.get?.('INNERTUBE_CONTEXT_CLIENT_NAME') + ' ' + window.ytcfg?.get?.('INNERTUBE_CLIENT_VERSION'), app: !!document.querySelector('ytmusic-app'), mp: !!document.querySelector('#movie_player'), size: [innerWidth, innerHeight], vis: document.visibilityState, title: document.title })`));
 note('insets', await js('ui', `getComputedStyle(document.documentElement).getPropertyValue('--sat') + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--sab') + ' ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio`));
 
+
+const id = await js('ui', `window.tm.localList().then((l) => l.tracks[0].id)`);
+for (const way of [1, 2, 3, 4]) {
+  note('way ' + way, await js('ui', `(async () => { const a = new Audio(); a.crossOrigin = 'anonymous'; a.src = '/local/track/${id}/${way}'; const ev = []; for (const e of ['loadedmetadata','error','seeked','stalled']) a.addEventListener(e, () => ev.push(e)); await a.play().catch((e) => ev.push(String(e))); await new Promise((r) => setTimeout(r, 1500)); const k = a.seekable.length ? a.seekable.end(0) : 'none'; a.currentTime = 15; await new Promise((r) => setTimeout(r, 1500)); const t = a.currentTime; a.currentTime = 5; await new Promise((r) => setTimeout(r, 1000)); const t2 = a.currentTime; a.pause(); a.src = ''; return { seekable: k, to15: t, to5: t2, dur: a.duration, ev } })()`));
+  note('fetch ' + way, await js('ui', `fetch('/local/track/${id}/${way}', { headers: { Range: 'bytes=1000-' } }).then(async (r) => r.status + ' ' + r.headers.get('content-range') + ' cl ' + r.headers.get('content-length') + ' got ' + (await r.arrayBuffer()).byteLength)`));
+}
+note('blob', await js('ui', `(async () => { const t0 = performance.now(); const b = await (await fetch('/local/track/${id}')).blob(); const a = new Audio(URL.createObjectURL(b)); await a.play().catch((e) => (window.__e = String(e))); await new Promise((r) => setTimeout(r, 800)); a.currentTime = 15; await new Promise((r) => setTimeout(r, 900)); const t = a.currentTime; a.pause(); return { t, ms: performance.now() - t0, e: window.__e } })()`));
+fs.writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'time'));
+process.exit(0);
 // ---------- the library's data path, without an account ----------
 const home = await js('ui', `window.tm.api('browse', { browseId: 'FEmusic_home' }).then((r) => Object.keys(r).join() + ' ' + JSON.stringify(r).length)`);
 check(/contents/.test(String(home)), 'YouTube Music answers questions from the app', String(home).slice(0, 200));

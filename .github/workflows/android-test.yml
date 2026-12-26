@@ -2,7 +2,7 @@ name: Try the Android app
 # starts a real Android system, uses the app on it, and keeps the pictures
 on:
   push:
-    branches: [android]
+    branches: [android, android-seek]
   workflow_dispatch:
 concurrency:
   group: android-test-${{ github.ref }}
