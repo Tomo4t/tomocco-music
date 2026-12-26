@@ -18,6 +18,7 @@ android {
         targetSdk 35
         versionCode n[0] * 10000 + n[1] * 100 + n[2]
         versionName ver
+        buildConfigField 'boolean', 'INSPECT', 'false'
     }
     signingConfigs {
         if (key.file) release {
@@ -33,6 +34,12 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (key.file) signingConfig signingConfigs.release
+        }
+        // the small build people install, but one the test can look inside (throwaway signature)
+        shrunk {
+            initWith release
+            signingConfig signingConfigs.debug
+            buildConfigField 'boolean', 'INSPECT', 'true'
         }
     }
     buildFeatures { buildConfig true }
