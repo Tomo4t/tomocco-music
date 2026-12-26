@@ -156,7 +156,7 @@ await wait(1500);
 const s2 = session();
 const t2 = await js('ui', `document.querySelector('.np-times span')?.textContent`);
 const sec = (t) => { const [m, x] = String(t).split(':'); return m * 60 + +x; };
-if (!check(sec(t2) >= 14 && sec(t2) <= 20 && s2.pos > 13000, 'dragging the seek bar, from the very edge', `${t0} -> ${t2} ${JSON.stringify(s2)}`)) note('fingers', [bar, await js('ui', 'window.__fingers')]);
+if (!check(sec(t2) >= 14 && sec(t2) <= 20 && s2.pos > 13000, 'dragging the seek bar, from the very edge', `${t0} -> ${t2} ${JSON.stringify(s2)}`)) note('kept free', sh('dumpsys window').match(/[^\n]*xclusion[^\n]*/g)?.slice(0, 6)), note('fingers', [bar, await js('ui', 'window.__fingers')]);
 shot('after-seek');
 if (process.env.QUICK) { fs.writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'time')); process.exit(0); }
 await tap('.np-pill'); await wait(2500); shot('beat');

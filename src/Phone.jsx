@@ -703,10 +703,14 @@ export function PhoneShell({ offline, router }) {
   useEffect(() => {
     if (!bridge.edge) return;
     const tell = () => {
-      const b = (np || ly) && document.querySelector(ly ? '.lyp .np-seek' : '.np-page .np-seek')?.getBoundingClientRect();
-      b ? bridge.edge(Math.round(b.top) - 8, Math.round(b.bottom)) : bridge.edge();
+      const e = (np || ly) && document.querySelector(ly ? '.lyp .np-seek' : '.np-page .np-seek');
+      if (!e) return bridge.edge();
+      // where it will be once the sheet has arrived
+      const b = e.getBoundingClientRect();
+      const y = b.top - e.closest('.sheet').getBoundingClientRect().top;
+      bridge.edge(Math.round(y) - 8, Math.round(y + b.height));
     };
-    const t = setTimeout(tell, np || ly ? 700 : 0);
+    const t = setTimeout(tell, 60);
     window.addEventListener('resize', tell);
     return () => (clearTimeout(t), window.removeEventListener('resize', tell));
   }, [np, ly]);
