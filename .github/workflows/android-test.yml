@@ -34,8 +34,9 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           yes | sdkmanager --install "system-images;android-$API;google_apis;x86_64" emulator platform-tools > /dev/null
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n t -k "system-images;android-$API;google_apis;x86_64" -d pixel_6
-          printf 'hw.ramSize=4096\nhw.keyboard=no\n' >> ~/.android/avd/t.avd/config.ini
+          printf 'hw.ramSize=4096\nhw.keyboard=no\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
           nohup emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 3 > emulator.log 2>&1 &
           timeout 400 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
           adb shell input keyevent 82
