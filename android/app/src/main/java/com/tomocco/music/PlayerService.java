@@ -15,7 +15,6 @@ public class PlayerService extends Service {
         Engine e = Engine.get(this);
         e.media.service = this;
         front();
-        if (!e.media.playing) e.media.play(false);
         return START_NOT_STICKY;
     }
 

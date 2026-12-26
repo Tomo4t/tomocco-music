@@ -10,8 +10,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.PowerManager;
@@ -38,15 +36,13 @@ final class Media {
     private final Engine engine;
     private final Context app;
     final MediaSessionCompat session;
-    private final AudioManager audio;
     private final PowerManager.WakeLock awake;
-    private final AudioFocusRequest focus;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
 
     private String id, title = "", artist = "", album = "", thumb = "";
     private long duration;
     boolean playing;
-    private boolean buffering, liked, own, hasFocus, resumeAfter;
+    private boolean buffering, liked, own;
     private double time;
     private long at;
     private Bitmap art;
@@ -56,17 +52,12 @@ final class Media {
     Media(Engine e) {
         engine = e;
         app = e.app;
-        audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
         awake = ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tomocco:music");
         awake.setReferenceCounted(false);
         NotificationChannel c = new NotificationChannel(CHANNEL, "Now playing", NotificationManager.IMPORTANCE_LOW);
         c.setShowBadge(false);
         c.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         notes().createNotificationChannel(c);
-        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                .setOnAudioFocusChangeListener(this::onFocus, e.main)
-                .build();
         session = new MediaSessionCompat(app, "Tomocco Music");
         session.setSessionActivity(open());
         session.setCallback(new MediaSessionCompat.Callback() {
@@ -109,34 +100,18 @@ final class Media {
         ContextCompat.registerReceiver(app, new BroadcastReceiver() {
             @Override
             public void onReceive(Context x, Intent i) {
-                resumeAfter = false;
                 play(false);
             }
         }, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED);
     }
 
+    // (calls and other apps' sound: Android's own browser part, which plays the music, pauses for them and goes on after them)
     void play(boolean on) {
-        if (id != null && on != playing) engine.command("toggle", null);
+        if (id != null) engine.command(on ? "play" : "pause", null);
     }
 
     void toggle() {
         play(!playing);
-    }
-
-    private void onFocus(int change) {
-        if (change == AudioManager.AUDIOFOCUS_GAIN) {
-            hasFocus = true;
-            if (resumeAfter) play(true);
-            resumeAfter = false;
-        } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
-            hasFocus = false;
-            resumeAfter = false;
-            play(false);
-        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            // a call, or a voice message: on again right after
-            resumeAfter = playing;
-            play(false);
-        } // (just a "ding": Android turns the music down by itself)
     }
 
     // ---------------- from the screens ----------------
@@ -195,7 +170,6 @@ final class Media {
 
     private void started() {
         engine.main.removeCallbacks(rest);
-        if (!hasFocus) hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         awake.acquire();
         session.setActive(true);
         try {
@@ -206,10 +180,6 @@ final class Media {
     }
 
     private void stopped() {
-        if (!resumeAfter && hasFocus) {
-            audio.abandonAudioFocusRequest(focus);
-            hasFocus = false;
-        }
         engine.main.removeCallbacks(rest);
         engine.main.postDelayed(rest, REST);
     }

@@ -39,6 +39,7 @@ export const accountMenu = (account, accounts) => [
   !isPhone && { label: 'Settings', icon: <Icon.Settings />, onClick: () => openModal({ type: 'settings' }) },
   { label: 'Import from Spotify', icon: <Icon.Import />, onClick: () => go({ name: 'import' }) },
   { label: 'Refresh library', onClick: () => refreshLibrary().then((ok) => toast(ok ? 'Library refreshed' : "Couldn't refresh everything. Showing what was there before")) },
+  isPhone && { label: 'Refresh the app', icon: <Icon.Refresh />, onClick: () => bridge.refreshApp() },
   { label: 'Open in YouTube Music website', onClick: () => bridge.openExternal('https://music.youtube.com/') },
   { label: 'Offline downloads (YouTube Music website)', onClick: () => bridge.openExternal('https://music.youtube.com/library') },
   { sep: true },

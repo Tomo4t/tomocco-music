@@ -260,7 +260,8 @@ html.is-phone, html.is-phone body, html.is-phone #root { background: var(--bg); 
 .is-phone .lib-acct { position: static; min-height: 48px; }
 
 .is-phone .toasts { bottom: calc(var(--tabs) + var(--bar) + 14px); width: max-content; max-width: calc(100vw - 32px); }
-.is-phone .offline-pill { position: absolute; top: calc(var(--top) + 2px); white-space: nowrap; }
+.is-phone .offline-pill { position: absolute; top: auto; bottom: calc(var(--tabs) + var(--bar) + 12px); z-index: 24; padding: 9px 16px; white-space: nowrap; }
+.is-phone .phone:has(.offline-pill) .toasts { bottom: calc(var(--tabs) + var(--bar) + 60px); }
 .is-phone .signin { padding: calc(var(--sat) + 20px) 24px calc(var(--sab) + 20px); }
 .is-phone .boot, .is-phone .signin { background: radial-gradient(circle at 50% 0%, #2b1f1d, var(--bg) 70%); }
 .is-phone .signin-card h1 { font-size: 27px; }

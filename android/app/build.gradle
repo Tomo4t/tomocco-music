@@ -1,8 +1,7 @@
-import groovy.json.JsonSlurper
 plugins { id 'com.android.application' }
 
-// one version for every platform: the one in package.json (1.10.2 -> 11002)
-def ver = new JsonSlurper().parse(file('../../package.json')).version
+// the phone app has its own version, in android/version.txt (1.2.3 -> 10203)
+def ver = rootProject.file('version.txt').text.trim()
 def n = ver.tokenize('.')*.toInteger()
 
 // the key the app is signed with is never in the repository: Android only updates an app that's signed with the same one

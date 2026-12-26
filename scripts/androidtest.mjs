@@ -144,7 +144,7 @@ const bar = await js('ui', `(() => { const b = document.querySelector('.np-seek 
 sh(`input swipe ${bar[0] + 10} ${bar[1]} ${bar[0] + bar[2] * 0.5} ${bar[1]} 500`);
 await wait(1200);
 const s2 = session();
-check(s2.pos > 8000, 'seeking works, also in your own files', JSON.stringify(s2));
+check(s2.pos > 10000 && s2.pos < 17000, 'seeking works, also in your own files', JSON.stringify(s2));
 note('the element', await js('ui', `(() => { const t = document.querySelector('.np-times span')?.textContent; return t })()`));
 await tap('.np-pill'); await wait(2500); shot('beat');
 sh('input keyevent 4'); await wait(900);
@@ -171,12 +171,21 @@ sh('cmd media_session dispatch next'); await wait(2000);
 check(session().meta !== m0 && session().state === '3', 'next from outside', session().meta);
 sh('cmd media_session dispatch pause'); await wait(1000);
 note('own service', sh(`dumpsys activity services ${PKG}`).match(/isForeground=[^\n]*/)?.[0]);
+// a call comes in, and ends
+sh('cmd media_session dispatch play'); await wait(1500);
+adb('emu', 'gsm', 'call', '5551234'); await wait(5000);
+shot('call'); check(session().state === '2', 'a call pauses it', JSON.stringify(session()));
+adb('emu', 'gsm', 'cancel', '5551234'); await wait(5000);
+check(session().state === '3', 'after the call it goes on', JSON.stringify(session()));
+// headphones pulled out
+sh('am broadcast -a android.media.AUDIO_BECOMING_NOISY'); await wait(1200);
+note('headphones out (only Android itself may say so, so this may be refused)', session().state);
+sh('cmd media_session dispatch pause'); await wait(800);
 // swiped away while it plays
 sh('cmd media_session dispatch play'); await wait(1200);
-sh('input keyevent 187'); await wait(1800);
-const [w, h] = size();
-sh(`input swipe ${w / 2} ${h / 2} ${w / 2} ${h / 10} 180`); await wait(3000);
-shot('after-swipe');
+note('taken away', sh(`am stack remove ${(sh('dumpsys activity activities').match(/com\.tomocco\.music\/\.MainActivity t(\d+)/) || [])[1]}`));
+await wait(3000);
+check(!/MainActivity/.test(sh('dumpsys activity activities')), 'its window is gone');
 const s3 = session();
 check(s3.state === '3', 'swiped away from the recent apps: plays on', JSON.stringify(s3));
 sh(`am start -n ${PKG}/.MainActivity`); await wait(2500); shot('opened-again');
@@ -186,6 +195,20 @@ check(!!(await playing())?.t, 'opened again: the same screens, the same song', J
 sh('input keyevent 4'); await wait(500); sh('input keyevent 4'); await wait(500); sh('input keyevent 4'); await wait(1500);
 note('after back', sh('dumpsys activity activities').match(/topResumedActivity[^\n]*/)?.[0] || '');
 check(session().state === '3', 'back leaves the app, the music goes on');
+sh('cmd media_session dispatch pause');
+// a long time with the screen off, in Android's deepest sleep: the queue must go on by itself
+sh(`am start -n ${PKG}/.MainActivity`); await wait(1500); await connect();
+await js('ui', `void window.__openPlayer()`); await wait(900);
+await tap('.np-ctl .icon-btn', 3); await wait(500);
+sh('cmd media_session dispatch play'); await wait(800);
+sh('input keyevent 26'); sh('dumpsys battery unplug'); sh('dumpsys deviceidle force-idle'); await wait(1000);
+const heard = [];
+for (let i = 0; i < 26; i++) { const s = session(); heard.push(`${(s.meta || '').split(',')[0]}${s.state === '3' ? '' : ' (stopped)'}`); await wait(15000); }
+note('heard', heard);
+check(new Set(heard).size === 4 && !heard.some((x) => /stopped/.test(x)), '6 minutes with the screen off: every song followed the last');
+sh('dumpsys deviceidle unforce'); sh('dumpsys battery reset'); sh('input keyevent 224'); sh('wm dismiss-keyguard'); await wait(1000);
+await connect();
+await js('ui', `void window.__back()`); await wait(700);
 sh('cmd media_session dispatch pause');
 // on its side, and with the keyboard
 sh(`am start -n ${PKG}/.MainActivity`); await wait(1000);
