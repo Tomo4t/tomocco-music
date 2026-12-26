@@ -4,6 +4,7 @@ import * as Icon from './Icons.jsx';
 import { ColorPicker } from './ColorPicker.jsx';
 import { EqualizerModal } from './EqualizerModal.jsx';
 import { Thumb, ArtistLinks, itemMenu, trackMenu, addSuggestionOrPick } from './common.jsx';
+import { isPhone, DEVICE } from '../lib/phone.js';
 import { useStore, loadJSON, saveJSON } from '../lib/store.js';
 import { local } from '../lib/local.js';
 import { nav, go, back, forward, route, openItem } from '../lib/nav.js';
@@ -21,6 +22,29 @@ import { holdImport } from '../lib/importer.js';
 const isMac = navigator.userAgent.includes('Mac');
 
 // ---------------- top bar ----------------
+/** The menu under your picture. */
+export const accountMenu = (account, accounts) => [
+  // every account, with the one you're in marked; another one: click to switch to it
+  ...(accounts.length
+    ? accounts.filter((a) => a.main || !a.hidden).map((a) => ({
+        label: a.name,
+        note: a.main ? 'You’re here' : a.handle || '',
+        on: a.main,
+        icon: a.photo ? <img className="ctx-pic" src={a.photo} alt="" /> : <Icon.User />,
+        onClick: () => (a.main || !a.signin ? openModal({ type: 'accounts' }) : switchTo(a)),
+      }))
+    : [{ label: account?.name || 'Signed in', on: true }]),
+  { label: 'Accounts…', icon: <Icon.User />, onClick: () => openModal({ type: 'accounts' }) },
+  { sep: true },
+  !isPhone && { label: 'Settings', icon: <Icon.Settings />, onClick: () => openModal({ type: 'settings' }) },
+  { label: 'Import from Spotify', icon: <Icon.Import />, onClick: () => go({ name: 'import' }) },
+  { label: 'Refresh library', onClick: () => refreshLibrary().then((ok) => toast(ok ? 'Library refreshed' : "Couldn't refresh everything. Showing what was there before")) },
+  { label: 'Open in YouTube Music website', onClick: () => bridge.openExternal('https://music.youtube.com/') },
+  { label: 'Offline downloads (YouTube Music website)', onClick: () => bridge.openExternal('https://music.youtube.com/library') },
+  { sep: true },
+  { label: accounts.length > 1 ? 'Sign out of all accounts' : 'Sign out', onClick: signOut },
+];
+
 export function TopBar() {
   const n = useStore(nav, (s) => ({ index: s.index, len: s.stack.length, r: s.stack[s.index] }));
   const account = useStore(library, (s) => s.account);
@@ -129,27 +153,7 @@ export function TopBar() {
           className="avatar-btn"
           title={account?.name || 'Account'}
           onClick={(e) =>
-            openMenu(e, [
-              // every account, with the one you're in marked; another one: click to switch to it
-              ...(accounts.length
-                ? accounts.filter((a) => a.main || !a.hidden).map((a) => ({
-                    label: a.name,
-                    note: a.main ? 'You’re here' : a.handle || '',
-                    on: a.main,
-                    icon: a.photo ? <img className="ctx-pic" src={a.photo} alt="" /> : <Icon.User />,
-                    onClick: () => (a.main || !a.signin ? openModal({ type: 'accounts' }) : switchTo(a)),
-                  }))
-                : [{ label: account?.name || 'Signed in', on: true }]),
-              { label: 'Accounts…', icon: <Icon.User />, onClick: () => openModal({ type: 'accounts' }) },
-              { sep: true },
-              { label: 'Settings', icon: <Icon.Settings />, onClick: () => openModal({ type: 'settings' }) },
-              { label: 'Import from Spotify', icon: <Icon.Import />, onClick: () => go({ name: 'import' }) },
-              { label: 'Refresh library', onClick: () => refreshLibrary().then((ok) => toast(ok ? 'Library refreshed' : "Couldn't refresh everything. Showing what was there before")) },
-              { label: 'Open in YouTube Music website', onClick: () => bridge.openExternal('https://music.youtube.com/') },
-              { label: 'Offline downloads (YouTube Music website)', onClick: () => bridge.openExternal('https://music.youtube.com/library') },
-              { sep: true },
-              { label: accounts.length > 1 ? 'Sign out of all accounts' : 'Sign out', onClick: signOut },
-            ])
+            openMenu(e, accountMenu(account, accounts))
           }
         >
           {account?.photo ? <img src={account.photo} alt="" /> : <Icon.User size={18} />}
@@ -199,7 +203,7 @@ function DesktopLyricsBtn() {
   );
 }
 
-function UpdatePill() {
+export function UpdatePill() {
   const u = useStore(ui, (s) => s.update);
   // it keeps failing: say so, instead of staying silently on an old version
   if (u?.status === 'error' && u.fails >= 2 && navigator.onLine)
@@ -217,7 +221,7 @@ function UpdatePill() {
     );
   return (
     <button className="update-pill" onClick={() => bridge.restartToUpdate()} title={u.notes || ''}>
-      Update {u.latest} ready · Restart
+      {isPhone ? 'Update' : `Update ${u.latest} ready · Restart`}
     </button>
   );
 }
@@ -226,7 +230,7 @@ function UpdatePill() {
 export function Sidebar() {
   const lib = useStore(library, (s) => ({ playlists: s.playlists, albums: s.albums, artists: s.artists, loaded: s.loaded, likedCount: s.likedCount, others: s.others, account: s.account }));
   const files = useStore(local, (s) => s.tracks.length);
-  const collapsed = useStore(ui, (s) => s.sidebarCollapsed);
+  const collapsed = useStore(ui, (s) => s.sidebarCollapsed) && !isPhone;
   const r = useStore(nav, (s) => s.stack[s.index]);
   const playingCtx = useStore(player, (s) => ({ id: s.context?.id, playing: s.playing }));
   const [filter, setFilter] = useState(null);
@@ -317,13 +321,13 @@ export function Sidebar() {
         </>
       )}
       <div className="lib-list">
-        <div className={'lib-item' + (r.name === 'local' ? ' open' : '') + (playingCtx.id === 'local' ? ' playing' : '')} onClick={() => go({ name: 'local' })} title="On this computer">
+        <div className={'lib-item' + (r.name === 'local' ? ' open' : '') + (playingCtx.id === 'local' ? ' playing' : '')} onClick={() => go({ name: 'local' })} title={`On this ${DEVICE}`}>
           <div className="liked-art local-art">
             <Icon.Note size={20} />
           </div>
           {!collapsed && (
             <div className="lib-text">
-              <div className="t">On this computer</div>
+              <div className="t">On this {DEVICE}</div>
               <div className="s">{files ? `${files} songs • works offline` : 'Your own music files'}</div>
             </div>
           )}
@@ -394,7 +398,7 @@ export function Sidebar() {
 
 // ---------------- player bar ----------------
 /** Takes effect while you drag. onSeek(v) for every step, onDone(v) at letting go, onDrag(v | null) to show it elsewhere. */
-function ProgressBar({ value, max, onSeek, onDone = onSeek, onDrag, buffered = 0, className = '' }) {
+export function ProgressBar({ value, max, onSeek, onDone = onSeek, onDrag, buffered = 0, className = '' }) {
   const ref = useRef();
   const [drag, setDrag] = useState(null);
   const pct = max ? Math.min(100, ((drag ?? value) / max) * 100) : 0;
@@ -421,7 +425,7 @@ function ProgressBar({ value, max, onSeek, onDone = onSeek, onDrag, buffered = 0
   );
 }
 
-function useSmoothTime() {
+export function useSmoothTime() {
   const st = useStore(player, (s) => ({ id: s.current?.videoId, time: s.status.time || 0, state: s.status.state, playing: s.playing, dur: s.status.duration || s.current?.durationSec || 0, buffered: s.status.buffered || 0 }));
   // the counted-on time only counts for the report it started from: anything new shows right away, never for one frame next to
   // the length of another song (that drew the bar full)
@@ -666,18 +670,18 @@ function QueueRow({ track, onPlay, onRemove, active }) {
   );
 }
 
-function QueuePanel() {
+export function QueuePanel({ onClose = () => setPanel('queue') }) {
   const s = useStore(player, (x) => ({ current: x.current, context: x.context, userQueue: x.userQueue, pos: x.pos, order: x.order, ctx: x.contextTracks, autoplay: x.autoplay, smart: x.smart, shuffle: x.shuffle }));
   const up = s.order.slice(s.pos + 1, s.pos + 61).map((i, k) => ({ t: s.ctx[i], pos: s.pos + 1 + k })).filter((x) => x.t);
   return (
     <div className="queue">
       <div className="rp-head">
         <span className="rp-title">Queue</span>
-        <button className="icon-btn" onClick={() => setPanel('queue')} title="Close">
+        <button className="icon-btn" onClick={onClose} title="Close">
           <Icon.Close />
         </button>
       </div>
-      <div className="queue-scroll">
+      <div className="queue-scroll sheet-scroll">
         <h4>Now playing</h4>
         {s.current ? <QueueRow track={s.current} active onPlay={P.togglePlay} /> : <div className="muted small">Nothing playing</div>}
         {s.userQueue.length > 0 && (
@@ -838,6 +842,8 @@ export function Toasts() {
   );
 }
 
+export const ModalBody = ({ modal }) => (modal.type === 'newPlaylist' ? <NewPlaylist {...modal} /> : modal.type === 'settings' ? <SettingsModal /> : modal.type === 'accounts' ? <AccountsModal /> : modal.type === 'eq' ? <EqualizerModal /> : null);
+
 export function Modal() {
   const modal = useStore(ui, (s) => s.modal);
   useEffect(() => {
@@ -850,7 +856,7 @@ export function Modal() {
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
       <div className={'modal' + (modal.type === 'eq' ? ' wide' : '')}>
-        {modal.type === 'newPlaylist' ? <NewPlaylist {...modal} /> : modal.type === 'settings' ? <SettingsModal /> : modal.type === 'accounts' ? <AccountsModal /> : modal.type === 'eq' ? <EqualizerModal /> : null}
+        <ModalBody modal={modal} />
       </div>
     </div>
   );
@@ -1033,7 +1039,7 @@ function AccountsModal() {
   return (
     <>
       <h2>Accounts</h2>
-      <p className="muted small">Every account's library gets its own group in the sidebar. The main account plays the music, so make it the one with Premium.</p>
+      <p className="muted small">Every account's library gets its own group in Your Library. The main account plays the music, so make it the one with Premium.</p>
       {accounts.map((a) => (
         <div className={'setting acct-row' + (a.main ? ' on' : '')} key={a.key} aria-current={a.main || undefined}>
           <span className="acct-pic">
@@ -1182,37 +1188,41 @@ function SettingsModal() {
           <i className="switch" />
         </label>
       </div>
-      <div className="setting">
-        <div>
-          <b>Mini player</b>
-          <div className="muted small">
-            {mini?.isMac ? 'Choose whether it follows you across Spaces and full-screen apps, or stays pinned to one.' : 'Floating window that stays on top.'} Right-click the mini player for more options.
+      {!isPhone && (
+        <>
+          <div className="setting">
+            <div>
+              <b>Mini player</b>
+              <div className="muted small">
+                {mini?.isMac ? 'Choose whether it follows you across Spaces and full-screen apps, or stays pinned to one.' : 'Floating window that stays on top.'} Right-click the mini player for more options.
+              </div>
+            </div>
+            <div className="col-gap">
+              {mini?.isMac && (
+                <select value={mini?.pin || 'all'} onChange={(e) => bridge.setMini({ pin: e.target.value })}>
+                  <option value="all">All Spaces & full-screen apps</option>
+                  <option value="here">Pinned to one Space / app</option>
+                </select>
+              )}
+              {mini?.displays?.length > 1 && (
+                <select value={mini.display || ''} onChange={(e) => bridge.setMini({ display: e.target.value })}>
+                  {mini.displays.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                      {d.primary ? ' (main)' : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button className="pill-btn ghost small" onClick={() => bridge.toggleMini()}>
+                {mini?.open ? 'Close mini player' : 'Open mini player'}
+              </button>
+            </div>
           </div>
-        </div>
-        <div className="col-gap">
-          {mini?.isMac && (
-            <select value={mini?.pin || 'all'} onChange={(e) => bridge.setMini({ pin: e.target.value })}>
-              <option value="all">All Spaces & full-screen apps</option>
-              <option value="here">Pinned to one Space / app</option>
-            </select>
-          )}
-          {mini?.displays?.length > 1 && (
-            <select value={mini.display || ''} onChange={(e) => bridge.setMini({ display: e.target.value })}>
-              {mini.displays.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label}
-                  {d.primary ? ' (main)' : ''}
-                </option>
-              ))}
-            </select>
-          )}
-          <button className="pill-btn ghost small" onClick={() => bridge.toggleMini()}>
-            {mini?.open ? 'Close mini player' : 'Open mini player'}
-          </button>
-        </div>
-      </div>
-      <DesktopLyricsSettings />
-      <PermissionSettings />
+          <DesktopLyricsSettings />
+          <PermissionSettings />
+        </>
+      )}
       <div className="setting">
         <div>
           <b>Equalizer</b>
@@ -1235,11 +1245,13 @@ function SettingsModal() {
           <button className="pill-btn ghost small" onClick={() => bridge.reloadPlayer()}>
             Reload player
           </button>
-          <button className="pill-btn ghost small" onClick={() => bridge.showPlayerWindow()}>
-            Show / hide player window
-          </button>
+          {!isPhone && (
+            <button className="pill-btn ghost small" onClick={() => bridge.showPlayerWindow()}>
+              Show / hide player window
+            </button>
+          )}
           <button className="pill-btn ghost small" onClick={async () => (await bridge.saveLog())?.error && toast("The log file couldn't be saved there. Try another folder")}>
-            Save log file
+            {isPhone ? 'Send log file' : 'Save log file'}
           </button>
         </div>
       </div>
@@ -1253,7 +1265,7 @@ function SettingsModal() {
         <div className="col-gap">
           {upd?.status === 'ready' ? (
             <button className="pill-btn small" onClick={() => bridge.restartToUpdate()}>
-              Restart to update
+              {isPhone ? 'Install update' : 'Restart to update'}
             </button>
           ) : (
             <button className="pill-btn ghost small" onClick={() => bridge.checkUpdate()}>

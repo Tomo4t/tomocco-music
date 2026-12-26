@@ -1,5 +1,6 @@
 // The list of your own music files.
 import { createStore } from './store.js';
+import { localURL, DEVICE } from './phone.js';
 import { bridge } from './api.js';
 import { toast } from './ui.js';
 import { secToDuration } from './parse.js';
@@ -13,7 +14,7 @@ const toTrack = (f) => ({
   album: f.album ? { name: f.album } : null,
   durationSec: f.dur,
   duration: f.dur ? secToDuration(f.dur) : '',
-  thumb: f.cover ? 'tmlocal://cover/' + f.id : null,
+  thumb: f.cover ? localURL('cover', f.id) : null,
 });
 let scans = 0; // progress can still come in after the answer: that would look busy for ever
 const scan = async (ask) => {
@@ -39,7 +40,7 @@ export async function addFolder() {
   const r = await scan(() => bridge.localAdd());
   if (!r) return;
   take(r);
-  toast(`${r.tracks.length} songs on this computer`);
+  toast(`${r.tracks.length} songs on this ${DEVICE}`);
 }
 export async function removeFolder(f) {
   local.set({ folders: local.get().folders.filter((x) => x !== f) });

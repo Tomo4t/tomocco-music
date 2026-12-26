@@ -8,6 +8,7 @@ const isLBadge = location.hash === '#lbadge';
 const isPop = location.hash === '#mini-pop';
 const isLEdit = location.hash === '#lyrics-edit';
 document.documentElement.classList.add(isPop ? 'is-lyrics' : isLEdit ? 'is-lyrics' : isLBadge ? 'is-badge' : isLyrics ? 'is-lyrics' : isBadge ? 'is-badge' : isMini ? 'is-mini' : 'is-main');
+if (window.tm?.phone || location.hash === '#phone') document.documentElement.classList.add('is-phone');
 document.documentElement.classList.add(navigator.userAgent.includes('Mac') ? 'os-mac' : 'os-other');
 
 const root = createRoot(document.getElementById('root'));

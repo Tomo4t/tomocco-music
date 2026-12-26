@@ -13,6 +13,8 @@ import { bridge, isMock } from './lib/api.js';
 import * as P from './lib/player.js';
 import { player, initPlayer } from './lib/player.js';
 import * as api from './lib/api.js';
+import { isPhone, DEVICE } from './lib/phone.js';
+import { PhoneShell } from './Phone.jsx';
 import { loadLocal } from './lib/local.js';
 import { library, refreshLibrary, refreshOthers, resetForNewMain, currentMain, noteAccounts, forgetMain } from './lib/library.js';
 
@@ -98,6 +100,9 @@ function Router() {
     case 'explore':
       view = <ExploreView />;
       break;
+    case 'library':
+      view = <Sidebar />; // (a phone: Your Library is a page of its own)
+      break;
     case 'local':
       view = <LocalView />;
       break;
@@ -128,7 +133,7 @@ function SignIn({ state, onFiles }) {
         <button className="pill-btn big" onClick={() => bridge.login()}>
           Sign in with Google
         </button>
-        <p className="muted small">Google’s own sign-in page opens in a small window and closes by itself when you’re done. You stay signed in on this computer.</p>
+        <p className="muted small">Google’s own sign-in page {isPhone ? 'opens here' : 'opens in a small window'} and closes by itself when you’re done. You stay signed in on this {DEVICE}.</p>
         <button className="pill-btn ghost" onClick={onFiles}>
           Just play my own files
         </button>
@@ -466,13 +471,20 @@ export default function App() {
     );
   if (!auth.loggedIn && !offline) return <SignIn state={auth} onFiles={ownFiles} />;
 
+  const pill = offline && <div className="offline-pill">{auth.choice ? <button onClick={() => (sessionStorage.removeItem('tm.files'), setAuth({ loggedIn: false }))}>Sign in to YouTube Music</button> : `No internet · playing from this ${DEVICE}`}</div>;
+  if (isPhone)
+    return (
+      <Safe>
+        <PhoneShell offline={pill} router={<Router />} />
+      </Safe>
+    );
   return (
     <div className={'app' + (panel ? ' with-panel' : '') + (collapsed ? ' sidebar-collapsed' : '')}>
       <TopBar />
       <Safe>
         <Sidebar />
       </Safe>
-      {offline && <div className="offline-pill">{auth.choice ? <button onClick={() => (sessionStorage.removeItem('tm.files'), setAuth({ loggedIn: false }))}>Sign in to YouTube Music</button> : 'No internet · playing from this computer'}</div>}
+      {pill}
       <Router />
       <Safe>
         <RightPanel />

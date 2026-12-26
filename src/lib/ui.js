@@ -35,7 +35,8 @@ export function openMenu(e, items) {
   const r = e.clientX || e.clientY ? null : e.currentTarget?.getBoundingClientRect?.();
   const x = r ? r.left : e.clientX || 0;
   const y = r ? r.bottom : e.clientY || 0;
-  ui.set({ menu: { x, y, items: items.filter(Boolean) } });
+  ui.set({ menu: { x, y, items: items.filter(Boolean), head: items.head } });
+  if (e.type === 'contextmenu') window.tm?.haptic?.(); // (held down on a phone)
 }
 export const closeMenu = () => ui.set({ menu: null });
 

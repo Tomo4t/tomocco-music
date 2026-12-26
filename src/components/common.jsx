@@ -4,6 +4,7 @@ import { sizedThumb, secToDuration } from '../lib/parse.js';
 import { go, openItem } from '../lib/nav.js';
 import { player, playItem, playContext, playRadio, addToQueue, playNext, toggleLike, togglePlay, addToCurrentPlaylist, addToPlaylistId } from '../lib/player.js';
 import { library, ownedPlaylists } from '../lib/library.js';
+import { isPhone } from '../lib/phone.js';
 import { useStore } from '../lib/store.js';
 import { openMenu, toast, openModal } from '../lib/ui.js';
 import * as api from '../lib/api.js';
@@ -57,6 +58,9 @@ export function PlayButton({ size = 48, playing, onClick, className = '' }) {
   );
 }
 
+/** On a phone one tap anywhere on a song plays it (its "more" button aside); there's no double-click or pointing at things there. */
+const tap = (play) => (isPhone ? (e) => !e.target.closest('.more, .hover-show') && (e.stopPropagation(), play()) : undefined);
+
 /** Is this item (card / context) the one playing right now? */
 export function useIsPlayingContext(id) {
   return useStore(player, (s) => ({ active: !!id && s.context?.id === id, playing: s.playing }));
@@ -76,8 +80,7 @@ export async function addSuggestionOrPick(track, e) {
   ]);
 }
 
-export function itemMenu(item) {
-  if (item.videoId) return trackMenu(item);
+function itemItems(item) {
   const items = [
     { label: 'Play', icon: <Icon.Play />, onClick: () => playItem(item) },
     item.kind !== 'artist' && { label: 'Shuffle play', icon: <Icon.Shuffle />, onClick: () => playItem(item, { shuffle: true, randomStart: true }) },
@@ -103,7 +106,11 @@ export function itemMenu(item) {
   return items;
 }
 
-export function trackMenu(track, opts = {}) {
+const withHead = (items, x) => Object.assign(items.filter(Boolean), { head: { title: x.title, sub: (x.artists || []).map((a) => a.name).join(', ') || x.subtitle || '', thumb: x.thumb } });
+export const trackMenu = (track, opts) => withHead(trackItems(track, opts), track);
+export const itemMenu = (item) => (item.videoId ? trackMenu(item) : withHead(itemItems(item), item));
+
+function trackItems(track, opts = {}) {
   if (track.local)
     return [
       { label: 'Add to queue', icon: <Icon.Queue />, onClick: () => addToQueue(track) },
@@ -302,6 +309,7 @@ function MiniTrack({ track, list, context }) {
     <div
       className={'mini-track' + (active ? ' active' : '')}
       onDoubleClick={() => playContext(list, list.indexOf(track), context)}
+      onClickCapture={tap(() => (active ? togglePlay() : playContext(list, list.indexOf(track), context)))}
       onContextMenu={(e) => openMenu(e, trackMenu(track))}
     >
       <div className="mini-track-art" onClick={() => (active ? togglePlay() : playContext(list, list.indexOf(track), context))}>
@@ -373,6 +381,7 @@ export function TrackList({ tracks, context, showAlbum = true, showArtwork = tru
             key={(t.setVideoId || t.videoId) + i}
             className={'tl-row' + (active ? ' active' : '') + (sel === i ? ' selected' : '') + (t.available === false ? ' unavailable' : '')}
             onClick={() => setSel(i)}
+            onClickCapture={tap(() => (active ? togglePlay() : playAt(i)))}
             onDoubleClick={() => playAt(i)}
             onContextMenu={(e) => {
               setSel(i);

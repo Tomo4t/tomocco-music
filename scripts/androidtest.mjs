@@ -1,0 +1,211 @@
+// Uses the Android app on a real Android system (an emulator) and writes down what happens: pictures, logs, and checks.
+// node scripts/androidtest.mjs <apk> <out folder>   (adb on the PATH, one device running)
+import { execFileSync, execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const [apk, out] = process.argv.slice(2);
+const PKG = 'com.tomocco.music';
+fs.mkdirSync(out, { recursive: true });
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000 });
+const sh = (c) => { try { return adb('shell', c); } catch (e) { return String(e.stdout || e.message); } };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let n = 0;
+const shot = (name) => { try { fs.writeFileSync(path.join(out, `${String(++n).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 })); } catch (e) { console.log('no picture', e.message); } };
+let bad = 0;
+const check = (ok, what, more = '') => { console.log(`${ok ? 'OK  ' : 'FAIL'} ${what} ${more}`); if (!ok) bad++; return ok; };
+const note = (what, v) => console.log(`     ${what}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
+
+// ---------- the pages inside the app ----------
+let links = {};
+async function connect() {
+  const pid = sh(`pidof ${PKG}`).trim();
+  if (!pid) return false;
+  try { adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`); } catch {}
+  let list = [];
+  for (let i = 0; i < 20; i++) {
+    list = await fetch('http://127.0.0.1:9333/json').then((r) => r.json()).catch(() => []);
+    if (list.length >= 2) break;
+    await wait(500);
+  }
+  for (const k in links) links[k].ws.close();
+  links = {};
+  for (const t of list) {
+    const k = t.url.startsWith('https://appassets') ? 'ui' : /youtube|google/.test(t.url) ? 'yt' : null;
+    if (!k || links[k]) continue;
+    const ws = new WebSocket(t.webSocketDebuggerUrl);
+    await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
+    const l = { ws, id: 0, w: new Map(), log: [] };
+    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) l.w.get(m.id)?.(m); else if (m.method === 'Runtime.exceptionThrown') l.log.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') l.log.push(m.params.args.map((a) => a.value ?? a.description).join(' ')); };
+    links[k] = l;
+    await send(k, 'Runtime.enable');
+  }
+  return list.map((t) => t.url);
+}
+const send = (k, method, params = {}) => new Promise((r, j) => { const l = links[k]; if (!l) return j(new Error('no page ' + k)); const id = ++l.id; const t = setTimeout(() => j(new Error('no answer from ' + k)), 45000); l.w.set(id, (m) => (clearTimeout(t), r(m))); l.ws.send(JSON.stringify({ id, method, params })); });
+async function js(k, expression) {
+  try {
+    const m = await send(k, 'Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    return m.result?.exceptionDetails ? 'ERROR ' + (m.result.exceptionDetails.exception?.description || m.result.exceptionDetails.text) : m.result?.result?.value;
+  } catch (e) { return 'ERROR ' + e.message; }
+}
+/** Really touches the screen, at the middle of something on the page. */
+async function tap(sel, i = 0) {
+  const r = await js('ui', `(() => { const e = document.querySelectorAll(${JSON.stringify(sel)})[${i}]; if (!e) return null; const b = e.getBoundingClientRect(); return [(b.left + b.width / 2) * devicePixelRatio, (b.top + b.height / 2) * devicePixelRatio] })()`);
+  if (!Array.isArray(r)) return check(false, 'something to tap: ' + sel, String(r));
+  sh(`input tap ${Math.round(r[0])} ${Math.round(r[1])}`);
+}
+const size = () => sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+const session = () => { const d = sh('dumpsys media_session'); const at = d.indexOf(PKG); const s = at < 0 ? '' : d.slice(at, at + 2500); return { state: (s.match(/state=PlaybackState \{state=(?:[A-Z]+\()?(\d)/) || [])[1], pos: +(s.match(/position=(\d+)/) || [])[1], speed: (s.match(/speed=([\d.]+)/) || [])[1], meta: (s.match(/description=([^\n]*)/) || [])[1], active: /active=true/.test(s) }; };
+const playing = () => js('ui', `(() => { const a = JSON.parse(localStorage.getItem('tm.player.session') || 'null'); return { t: document.querySelector('.mb-cell:nth-child(2) .t')?.textContent, line: document.querySelector('.mb-line')?.style.transform } })()`);
+
+// ---------- start ----------
+adb('install', '-r', '-g', apk);
+sh('appops set com.tomocco.music REQUEST_INSTALL_PACKAGES allow');
+note('WebView', sh('dumpsys webviewupdate').match(/Current WebView package[^\n]*/)?.[0] || '?');
+sh('settings put global window_animation_scale 1');
+adb('logcat', '-c');
+sh(`am start -W -n ${PKG}/.MainActivity`);
+await wait(1500);
+shot('start');
+let urls;
+for (let i = 0; i < 15 && !(links.ui && links.yt); i++) { urls = await connect(); if (!(links.ui && links.yt)) await wait(2000); }
+note('pages', urls);
+check(!!links.ui, 'the screens are there');
+check(!!links.yt, 'the hidden player page is there');
+note('bridge', await js('ui', 'typeof window.tm + " phone=" + window.tm?.phone + " " + document.documentElement.className'));
+let auth;
+for (let i = 0; i < 40; i++) { auth = await js('ui', 'window.tm.authState()'); if (auth && auth.loggedIn !== null) break; await wait(1000); }
+note('sign-in state', auth);
+check(auth?.loggedIn === false && !auth.offline && !auth.error, 'YouTube Music answered: not signed in');
+shot('signin');
+note('player page', await js('yt', `({ url: location.href, ua: navigator.userAgent, tm: window.__tm?.version, call: typeof window.__tmCall, client: window.ytcfg?.get?.('INNERTUBE_CONTEXT_CLIENT_NAME') + ' ' + window.ytcfg?.get?.('INNERTUBE_CLIENT_VERSION'), app: !!document.querySelector('ytmusic-app'), mp: !!document.querySelector('#movie_player'), size: [innerWidth, innerHeight], vis: document.visibilityState, title: document.title })`));
+note('insets', await js('ui', `getComputedStyle(document.documentElement).getPropertyValue('--sat') + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--sab') + ' ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio`));
+
+// ---------- the library's data path, without an account ----------
+const home = await js('ui', `window.tm.api('browse', { browseId: 'FEmusic_home' }).then((r) => Object.keys(r).join() + ' ' + JSON.stringify(r).length)`);
+check(/contents/.test(String(home)), 'YouTube Music answers questions from the app', String(home).slice(0, 200));
+
+// ---------- Google's sign-in page ----------
+await js('ui', 'void window.tm.login()');
+await wait(9000);
+shot('google-signin');
+note('front window', sh('dumpsys activity activities').match(/topResumedActivity[^\n]*/)?.[0] || '');
+check(/PageActivity/.test(sh('dumpsys activity activities').match(/topResumedActivity[^\n]*/)?.[0] || ''), 'the sign-in window opened');
+const all = await fetch('http://127.0.0.1:9333/json').then((r) => r.json()).catch(() => []);
+note('sign-in page', all.filter((t) => t.url.includes('accounts.google')).map((t) => t.title + ' ' + t.url.slice(0, 80)));
+sh('input keyevent 4');
+await wait(1500);
+if (/PageActivity/.test(sh('dumpsys activity activities').match(/topResumedActivity[^\n]*/)?.[0] || '')) { sh('input keyevent 4'); await wait(1500); }
+
+// ---------- a song from YouTube Music, not signed in ----------
+await js('ui', `(window.__seen = [], window.tm.onYtmEvent((e) => window.__seen.push(e)), 1)`);
+note('load', await js('ui', `window.tm.cmd('load', 'lYBUbBu4W08', { title: 'test' }, 0)`));
+await wait(12000);
+const st = await js('ui', `(() => { const s = window.__seen.filter((e) => e.type === 'status').map((e) => e.data); const l = s.at(-1); return { n: s.length, first: s[0]?.time, last: l && { state: l.state, time: l.time, dur: l.duration, ad: l.ad }, other: window.__seen.filter((e) => e.type !== 'status').slice(0, 5) } })()`);
+note('YouTube song', st);
+note('its element', await js('yt', `(() => { const v = document.querySelector('video'); return v ? { t: v.currentTime, paused: v.paused, ready: v.readyState, err: v.error?.code, vol: v.volume, muted: v.muted } : 'none' })()`));
+note('what YouTube says', await js('yt', `document.querySelector('#movie_player')?.getPlayerResponse?.()?.playabilityStatus?.status + ' ' + (document.querySelector('#movie_player')?.getPlayerResponse?.()?.playabilityStatus?.reason || '')`));
+if (st?.last?.time > 3) {
+  note('audio focus', sh('dumpsys audio').match(/Audio Focus stack[\s\S]{0,900}/)?.[0]);
+  sh('input keyevent 3');
+  const a = (await js('yt', `document.querySelector('video').currentTime`));
+  await wait(15000);
+  const b = (await js('yt', `document.querySelector('video').currentTime`));
+  check(b - a > 12, 'YouTube song plays on in the background', `${a} -> ${b}`);
+  sh('input keyevent 26'); await wait(15000);
+  const c = (await js('yt', `document.querySelector('video').currentTime`));
+  check(c - b > 12, 'and with the screen off', `${b} -> ${c}`);
+  sh('input keyevent 224'); sh('wm dismiss-keyguard'); await wait(1000);
+  sh(`am start -n ${PKG}/.MainActivity`); await wait(1500);
+}
+await js('ui', `window.tm.cmd('stop')`);
+
+// ---------- your own files ----------
+await js('ui', `[...document.querySelectorAll('button')].find((b) => /own files/.test(b.textContent))?.click()`);
+await wait(2500);
+shot('own-files');
+const list = await js('ui', `window.tm.localList().then((l) => ({ n: l.tracks.length, first: l.tracks[0], folders: l.folders }))`);
+note('files', list);
+check(list?.n >= 3, 'your files are found');
+await tap('.tl-row .t', 0);
+await wait(3500);
+shot('playing');
+const s1 = session();
+note('media session', s1); note('screen', await playing());
+check(s1.state === '3', 'Android knows music is playing');
+note('audio focus', sh('dumpsys audio').match(/Audio Focus stack[\s\S]{0,900}/)?.[0]);
+await tap('.minibar .mb-cell:nth-child(2) .t');
+await wait(1500);
+shot('player');
+check((await js('ui', `getComputedStyle(document.querySelector('.np-sheet')).visibility`)) === 'visible', 'tapping the bar opens the player');
+// seek: drag along the bar
+const bar = await js('ui', `(() => { const b = document.querySelector('.np-seek .progress').getBoundingClientRect(); return [b.left, b.top + b.height / 2, b.width].map((x) => x * devicePixelRatio) })()`);
+sh(`input swipe ${bar[0] + 10} ${bar[1]} ${bar[0] + bar[2] * 0.5} ${bar[1]} 500`);
+await wait(1200);
+const s2 = session();
+check(s2.pos > 8000, 'seeking works, also in your own files', JSON.stringify(s2));
+note('the element', await js('ui', `(() => { const t = document.querySelector('.np-times span')?.textContent; return t })()`));
+await tap('.np-pill'); await wait(2500); shot('beat');
+sh('input keyevent 4'); await wait(900);
+await tap('.np-more .icon-btn', 2); await wait(1200); shot('queue');
+sh('input keyevent 4'); await wait(900);
+// home: plays on, next song by itself
+sh('input keyevent 3'); await wait(1500);
+sh('cmd statusbar expand-notifications'); await wait(2500); shot('notification');
+sh('cmd statusbar collapse'); await wait(500);
+const before = session();
+sh('input keyevent 26');
+await wait(28000);
+const after = session();
+check(after.state === '3' && after.meta !== before.meta, 'screen off: it goes on to the next song by itself', `${before.meta} -> ${after.meta}`);
+sh('input keyevent 224'); await wait(1500); shot('lockscreen');
+sh('wm dismiss-keyguard'); sh('input keyevent 82'); await wait(1000);
+// headset / lock screen buttons
+sh('cmd media_session dispatch pause'); await wait(1200);
+check(session().state === '2', 'pause from outside');
+sh('cmd media_session dispatch play'); await wait(1500);
+check(session().state === '3', 'play from outside');
+const m0 = session().meta;
+sh('cmd media_session dispatch next'); await wait(2000);
+check(session().meta !== m0 && session().state === '3', 'next from outside', session().meta);
+sh('cmd media_session dispatch pause'); await wait(1000);
+note('own service', sh(`dumpsys activity services ${PKG}`).match(/isForeground=[^\n]*/)?.[0]);
+// swiped away while it plays
+sh('cmd media_session dispatch play'); await wait(1200);
+sh('input keyevent 187'); await wait(1800);
+const [w, h] = size();
+sh(`input swipe ${w / 2} ${h / 2} ${w / 2} ${h / 10} 180`); await wait(3000);
+shot('after-swipe');
+const s3 = session();
+check(s3.state === '3', 'swiped away from the recent apps: plays on', JSON.stringify(s3));
+sh(`am start -n ${PKG}/.MainActivity`); await wait(2500); shot('opened-again');
+await connect();
+check(!!(await playing())?.t, 'opened again: the same screens, the same song', JSON.stringify(await playing()));
+// back: closes things, then leaves the app without stopping it
+sh('input keyevent 4'); await wait(500); sh('input keyevent 4'); await wait(500); sh('input keyevent 4'); await wait(1500);
+note('after back', sh('dumpsys activity activities').match(/topResumedActivity[^\n]*/)?.[0] || '');
+check(session().state === '3', 'back leaves the app, the music goes on');
+sh('cmd media_session dispatch pause');
+// on its side, and with the keyboard
+sh(`am start -n ${PKG}/.MainActivity`); await wait(1000);
+sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); await wait(2500); shot('landscape');
+sh('settings put system user_rotation 0'); await wait(2000);
+await tap('.tabs button', 2); await wait(1200); await tap('.ptop input'); await wait(2500); shot('keyboard');
+note('with keyboard', await js('ui', `innerHeight + ' ' + document.querySelector('.minibar')?.getBoundingClientRect().bottom`));
+sh('input keyevent 4'); await wait(800);
+// no internet
+sh('svc wifi disable'); sh('svc data disable'); sh('cmd connectivity airplane-mode enable'); await wait(2500);
+sh(`am force-stop ${PKG}`); sh(`am start -n ${PKG}/.MainActivity`); await wait(9000); shot('no-internet');
+await connect();
+note('no internet', await js('ui', 'window.tm.authState()'));
+check((await js('ui', `document.body.innerText`))?.includes?.('No internet'), 'without internet it opens on your own files');
+sh('cmd connectivity airplane-mode disable'); sh('svc wifi enable'); sh('svc data enable');
+for (const k in links) note('errors in ' + k, links[k].log.slice(0, 12));
+fs.writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'time'));
+fs.writeFileSync(path.join(out, 'trouble.txt'), sh(`run-as ${PKG} cat files/trouble.log`));
+const crash = fs.readFileSync(path.join(out, 'logcat.txt'), 'utf8').split('\n').filter((l) => /FATAL EXCEPTION|ANR in com.tomocco/.test(l));
+check(!crash.length, 'no crashes', crash.join(' / '));
+note('written down by the app', fs.readFileSync(path.join(out, 'trouble.txt'), 'utf8').slice(0, 2500));
+console.log(bad ? `${bad} problem(s)` : 'all good');
+process.exit(0);

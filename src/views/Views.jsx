@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as Icon from '../components/Icons.jsx';
 import { Thumb, ArtistLinks, PlayButton, Card, Shelf, TrackList, Loading, ErrorBox, useAsync, itemMenu, trackMenu, useIsPlayingContext, GenreTile } from '../components/common.jsx';
 import * as api from '../lib/api.js';
+import { isPhone, DEVICE } from '../lib/phone.js';
 import { useStore } from '../lib/store.js';
 import { player, playContext, playItem, togglePlay, playPlaylistId, seek, toggleLike, addToQueue, playTrack } from '../lib/player.js';
 import { secToDuration } from '../lib/parse.js';
@@ -563,7 +564,7 @@ function SearchResults({ q, filter }) {
         )}
         {data && filter && (
           <>
-            {data.items.some((i) => i.videoId) && <TrackList tracks={data.items.filter((i) => i.videoId)} context={{ ...ctx, id: ctx.id + filter.label }} showAlbum />}
+            {data.items.some((i) => i.videoId) && <TrackList numbered={!isPhone} tracks={data.items.filter((i) => i.videoId)} context={{ ...ctx, id: ctx.id + filter.label }} showAlbum />}
             {data.items.some((i) => !i.videoId) && (
               <div className="card-grid">
                 {data.items
@@ -773,16 +774,16 @@ export function LocalView() {
   const s = useStore(local, (x) => x);
   const [q, setQ] = useState('');
   const [show, setShow] = useState(1500);
-  const context = { type: 'local', id: 'local', title: 'On this computer', route: { name: 'local' } };
+  const context = { type: 'local', id: 'local', title: `On this ${DEVICE}`, route: { name: 'local' } };
   const ctx = useIsPlayingContext('local');
   const tracks = q ? s.tracks.filter((t) => `${t.title} ${t.artists[0]?.name || ''} ${t.album?.name || ''}`.toLowerCase().includes(q.toLowerCase())) : s.tracks;
   return (
     <div className="view local">
       <div className="local-head">
-        <h1>On this computer</h1>
+        <h1>On this {DEVICE}</h1>
         <p className="muted">Music files you own (MP3, M4A, FLAC, WAV, OGG). They play without internet and are never uploaded.</p>
         <div className="local-folders">
-          {s.folders.map((f) => (
+          {!isPhone && s.folders.map((f) => (
             <span className="chip" key={f} title={f}>
               {f.split(/[\\/]/).filter(Boolean).pop()}
               <button title="Stop using this folder (your files stay where they are)" onClick={() => removeFolder(f)}>
@@ -790,9 +791,9 @@ export function LocalView() {
               </button>
             </span>
           ))}
-          <button className={'pill-btn small' + (s.folders.length ? ' ghost' : '')} onClick={addFolder}>
-            {s.folders.length ? 'Add folder' : 'Choose a music folder'}
-          </button>
+          {!(isPhone && s.folders.length) && <button className={'pill-btn small' + (s.folders.length ? ' ghost' : '')} onClick={addFolder}>
+            {isPhone ? 'Find my music' : s.folders.length ? 'Add folder' : 'Choose a music folder'}
+          </button>}
           {(s.folders.length > 0 || s.busy) && (
             <button className="pill-btn ghost small" disabled={!!s.busy} onClick={rescan}>
               {s.busy ? (s.busy.total ? `Reading ${s.busy.done} of ${s.busy.total}…` : 'Looking…') : 'Look for new files'}
@@ -820,7 +821,7 @@ export function LocalView() {
             Show more ({(tracks.length - show).toLocaleString()} left)
           </button>
         )}
-        {!tracks.length && s.loaded && s.folders.length > 0 && !s.busy && <div className="empty">{q ? 'No matches' : 'No music files found in this folder.'}</div>}
+        {!tracks.length && s.loaded && s.folders.length > 0 && !s.busy && <div className="empty">{q ? 'No matches' : isPhone ? 'No music files on this phone yet.' : 'No music files found in this folder.'}</div>}
       </div>
     </div>
   );

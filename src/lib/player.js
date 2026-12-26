@@ -1,5 +1,6 @@
 // Spotify-style playback engine: our own queue (context + "next in queue"), shuffle,
 // repeat, autoplay radio. Actual audio comes from the hidden YouTube Music player.
+import { isPhone } from './phone.js';
 import { createStore, loadJSON, saveJSON } from './store.js';
 import { bridge } from './api.js';
 import * as api from './api.js';
@@ -39,6 +40,9 @@ if (!prefs.curve) {
   prefs.curve = 2;
   saveJSON('tm.player.prefs', prefs);
 }
+
+// a phone has its own volume buttons: the app itself always plays at full
+if (isPhone) Object.assign(prefs, { volume: 100, muted: false });
 
 export const player = createStore({
   current: null, // track
@@ -504,8 +508,11 @@ export function pause() {
 let sleepT = null;
 let sleepFade = null;
 let sleepAtEnd = false;
+const sleepEnds = new Set();
+export const onSleepEnd = (f) => (sleepEnds.add(f), () => sleepEnds.delete(f));
 function endSleep() {
   sleepAtEnd = false;
+  sleepEnds.forEach((f) => f());
   bridge.sleepDone?.();
 }
 export function setSleep(v, fadeMs = 8000) {

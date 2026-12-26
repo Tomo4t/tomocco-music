@@ -1,0 +1,58 @@
+import groovy.json.JsonSlurper
+plugins { id 'com.android.application' }
+
+// one version for every platform: the one in package.json (1.10.2 -> 11002)
+def ver = new JsonSlurper().parse(file('../../package.json')).version
+def n = ver.tokenize('.')*.toInteger()
+
+// the key the app is signed with is never in the repository: Android only updates an app that's signed with the same one
+def key = new Properties()
+def keyFile = rootProject.file('keystore.properties')
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace 'com.tomocco.music'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.tomocco.music'
+        minSdk 26
+        targetSdk 35
+        versionCode n[0] * 10000 + n[1] * 100 + n[2]
+        versionName ver
+    }
+    signingConfigs {
+        if (key.file) release {
+            storeFile file(key.file)
+            storePassword key.password
+            keyAlias key.alias
+            keyPassword key.password
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (key.file) signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false }
+    androidResources { ignoreAssetsPattern '' }
+}
+
+// the screens (npm run build) and the player script are the same files the computer version uses
+def assets = tasks.register('copyWeb', Copy) {
+    into layout.buildDirectory.dir('web')
+    from('../../dist') { into 'web' }
+    from('../../electron') { include 'ytm-inject.js', 'ears.js' }
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('web'))
+tasks.named('preBuild') { dependsOn assets }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.media:media:1.7.0'
+    implementation 'androidx.core:core:1.13.1'
+}

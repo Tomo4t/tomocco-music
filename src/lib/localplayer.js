@@ -1,5 +1,6 @@
 // Plays your own files with a plain <audio> element, and reports to the app exactly like the hidden
 // YouTube Music player does, so the queue, pop-out player and lyrics don't need to know the difference.
+import { isPhone, localURL } from './phone.js';
 import { listenTo } from './locallisten.js';
 
 let el = null;
@@ -26,7 +27,7 @@ function make() {
   timer = setInterval(() => !el.paused && status(), 500);
 }
 function session(m) {
-  if (!('mediaSession' in navigator)) return;
+  if (!('mediaSession' in navigator) || isPhone) return; // (the Android app has its own)
   const ms = navigator.mediaSession;
   ms.metadata = m ? new MediaMetadata({ title: m.title || '', artist: m.artist || '', album: m.album || '' }) : null;
   const act = (a, action) => ms.setActionHandler(a, m ? (d) => report({ type: 'remote', data: { action, time: d?.seekTime } }) : null);
@@ -40,7 +41,7 @@ export async function localCmd(name, ...a) {
   make();
   if (name === 'load' || name === 'cue') {
     id = a[0];
-    el.src = 'tmlocal://track/' + id.slice(6);
+    el.src = localURL('track', id.slice(6));
     if (a[2]) el.currentTime = a[2];
     session(a[1]);
     if (name === 'load') await el.play();
