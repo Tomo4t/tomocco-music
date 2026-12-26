@@ -149,11 +149,16 @@ check((await js('ui', `getComputedStyle(document.querySelector('.np-sheet')).vis
 // seek: drag along the bar, from the screen's edge
 await wait(1500);
 const bar = await js('ui', `(() => { const b = document.querySelector('.np-seek .progress').getBoundingClientRect(); return [b.left, b.top + b.height / 2, b.width].map((x) => x * devicePixelRatio) })()`);
-sh(`input swipe ${bar[0] + 10} ${bar[1]} ${bar[0] + bar[2] * 0.5} ${bar[1]} 500`);
-await wait(1200);
+await js('ui', `window.__fingers = []; for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchcancel']) window.addEventListener(t, (e) => window.__fingers.push(t.slice(5) + ' ' + Math.round(e.clientX) + ',' + Math.round(e.clientY) + ' ' + (e.target.className || e.target.tagName)), true); 1`);
+const t0 = await js('ui', `document.querySelector('.np-times span')?.textContent`);
+sh(`input swipe ${Math.round(bar[0] + 10)} ${Math.round(bar[1])} ${Math.round(bar[0] + bar[2] * 0.6)} ${Math.round(bar[1])} 700`);
+await wait(1500);
 const s2 = session();
-check(s2.pos > 10000 && s2.pos < 17000, 'seeking works, also in your own files', JSON.stringify(s2));
-note('time shown', await js('ui', `document.querySelector('.np-times span')?.textContent`));
+const t2 = await js('ui', `document.querySelector('.np-times span')?.textContent`);
+const sec = (t) => { const [m, x] = String(t).split(':'); return m * 60 + +x; };
+if (!check(sec(t2) >= 14 && sec(t2) <= 20 && s2.pos > 13000, 'dragging the seek bar, from the very edge', `${t0} -> ${t2} ${JSON.stringify(s2)}`)) note('fingers', [bar, await js('ui', 'window.__fingers')]);
+shot('after-seek');
+if (process.env.QUICK) { fs.writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'time')); process.exit(0); }
 await tap('.np-pill'); await wait(2500); shot('beat');
 sh('input keyevent 4'); await wait(900);
 await tap('.np-more .icon-btn', 2); await wait(1200); shot('queue');
