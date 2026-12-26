@@ -55,6 +55,12 @@ async function tap(sel, i = 0) {
   if (!Array.isArray(r)) return check(false, 'something to tap: ' + sel, String(r));
   sh(`input tap ${Math.round(r[0])} ${Math.round(r[1])}`);
 }
+/** A sheet has arrived (the emulator draws slowly). */
+async function settled(sel = '.np-sheet') {
+  let was = null;
+  for (let i = 0; i < 30; i++) { const y = await js('ui', `document.querySelector('${sel}')?.getBoundingClientRect().top`); if (y === was && Math.abs(y) < 1) return true; was = y; await wait(300); }
+  return false;
+}
 const size = () => sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
 const session = () => { const d = sh('dumpsys media_session'); const at = d.indexOf(PKG); const s = at < 0 ? '' : d.slice(at, at + 2500); return { state: (s.match(/state=PlaybackState \{state=(?:[A-Z]+\()?(\d)/) || [])[1], pos: +(s.match(/position=(\d+)/) || [])[1], speed: (s.match(/speed=([\d.]+)/) || [])[1], meta: (s.match(/description=([^\n]*)/) || [])[1], active: /active=true/.test(s) }; };
 const playing = () => js('ui', `(() => { const a = JSON.parse(localStorage.getItem('tm.player.session') || 'null'); return { t: document.querySelector('.mb-cell:nth-child(2) .t')?.textContent, line: document.querySelector('.mb-line')?.style.transform } })()`);
@@ -137,7 +143,7 @@ note('media session', s1); note('screen', await playing());
 check(s1.state === '3', 'Android knows music is playing');
 note('audio focus', sh('dumpsys audio').match(/Audio Focus stack[\s\S]{0,900}/)?.[0]);
 await tap('.minibar .mb-cell:nth-child(2) .t');
-await wait(1500);
+check(await settled(), 'the player slides up');
 shot('player');
 check((await js('ui', `getComputedStyle(document.querySelector('.np-sheet')).visibility`)) === 'visible', 'tapping the bar opens the player');
 // seek: drag along the bar
@@ -146,14 +152,14 @@ sh(`input swipe ${bar[0] + 10} ${bar[1]} ${bar[0] + bar[2] * 0.5} ${bar[1]} 500`
 await wait(1200);
 const s2 = session();
 check(s2.pos > 10000 && s2.pos < 17000, 'seeking works, also in your own files', JSON.stringify(s2));
-note('the element', await js('ui', `(() => { const t = document.querySelector('.np-times span')?.textContent; return t })()`));
+note('time shown', await js('ui', `document.querySelector('.np-times span')?.textContent`));
 await tap('.np-pill'); await wait(2500); shot('beat');
 sh('input keyevent 4'); await wait(900);
 await tap('.np-more .icon-btn', 2); await wait(1200); shot('queue');
 sh('input keyevent 4'); await wait(900);
 // home: plays on, next song by itself
 sh('input keyevent 3'); await wait(1500);
-sh('cmd statusbar expand-notifications'); await wait(2500); shot('notification');
+sh('cmd statusbar expand-notifications'); await wait(5000); shot('notification');
 sh('cmd statusbar collapse'); await wait(500);
 const before = session();
 sh('input keyevent 26');
@@ -199,8 +205,9 @@ check(session().state === '3', 'back leaves the app, the music goes on');
 sh('cmd media_session dispatch pause');
 // a long time with the screen off, in Android's deepest sleep: the queue must go on by itself
 sh(`am start -n ${PKG}/.MainActivity`); await wait(1500); await connect();
-await js('ui', `void window.__openPlayer()`); await wait(900);
-await tap('.np-ctl .icon-btn', 3); await wait(500);
+await js('ui', `void window.__openPlayer()`); await settled();
+await tap('.np-ctl .icon-btn', 3); await wait(900);
+check(await js('ui', `document.querySelectorAll('.np-ctl .icon-btn')[3].classList.contains('on')`), 'repeat is on');
 sh('cmd media_session dispatch play'); await wait(800);
 sh('input keyevent 26'); sh('dumpsys battery unplug'); sh('dumpsys deviceidle force-idle'); await wait(1000);
 const heard = [];

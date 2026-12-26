@@ -49,12 +49,13 @@ function Sheet({ open, onClose, onOpen, full = false, keep = false, className = 
     cancelAnimationFrame(s.raf);
     s.last = 0;
     const tick = (t) => {
-      const dt = Math.min(0.032, s.last ? (t - s.last) / 1000 : 0.016);
+      const dt = Math.min(0.12, s.last ? (t - s.last) / 1000 : 0.016);
       s.last = t;
-      // two half steps: steady even when a frame is late
-      for (let i = 0; i < 2; i++) {
-        s.v += (-340 * (s.y - s.to) - 35 * s.v) * (dt / 2);
-        s.y += s.v * (dt / 2);
+      // in steps of at most 8 ms: just as long, and as smooth as it can be, on a phone that draws few frames
+      const n = Math.max(2, Math.ceil(dt / 0.008));
+      for (let i = 0; i < n; i++) {
+        s.v += (-340 * (s.y - s.to) - 35 * s.v) * (dt / n);
+        s.y += s.v * (dt / n);
       }
       if (Math.abs(s.y - s.to) < 0.5 && Math.abs(s.v) < 12) {
         s.y = s.to;
@@ -160,9 +161,10 @@ function usePager(strip, { prev, next, onPrev, onNext }) {
     cancelAnimationFrame(st.raf);
     let last = 0;
     const tick = (t) => {
-      const dt = Math.min(0.032, last ? (t - last) / 1000 : 0.016);
+      const dt = Math.min(0.12, last ? (t - last) / 1000 : 0.016);
       last = t;
-      for (let i = 0; i < 2; i++) ((st.v += (-420 * (st.x - to) - 38 * st.v) * (dt / 2)), (st.x += st.v * (dt / 2)));
+      const n = Math.max(2, Math.ceil(dt / 0.008));
+      for (let i = 0; i < n; i++) ((st.v += (-420 * (st.x - to) - 38 * st.v) * (dt / n)), (st.x += st.v * (dt / n)));
       if (Math.abs(st.x - to) < 0.6 && Math.abs(st.v) < 14) return ((st.x = to), (st.v = 0), paint(), done?.());
       paint();
       st.raf = requestAnimationFrame(tick);
