@@ -699,6 +699,18 @@ export function PhoneShell({ offline, router }) {
     (setNp(false), setLy(false), setQu(false));
   }, [JSON.stringify(r)]);
 
+  // the seek bar you see: Android's "back" swipe from the edge keeps its hands off it
+  useEffect(() => {
+    if (!bridge.edge) return;
+    const tell = () => {
+      const b = (np || ly) && document.querySelector(ly ? '.lyp .np-seek' : '.np-page .np-seek')?.getBoundingClientRect();
+      b ? bridge.edge(Math.round(b.top) - 8, Math.round(b.bottom)) : bridge.edge();
+    };
+    const t = setTimeout(tell, np || ly ? 700 : 0);
+    window.addEventListener('resize', tell);
+    return () => (clearTimeout(t), window.removeEventListener('resize', tell));
+  }, [np, ly]);
+
   // Android's back: the topmost thing closes first. False: nothing left, the app goes to the background
   const st = useRef({});
   st.current = { np, ly, qu };

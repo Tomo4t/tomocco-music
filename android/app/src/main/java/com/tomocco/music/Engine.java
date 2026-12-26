@@ -10,7 +10,9 @@ import android.content.MutableContextWrapper;
 import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -561,6 +563,13 @@ final class Engine {
                 return;
             case "state":
                 media.update(a.getJSONObject(0));
+                return;
+            case "edge":
+                // the seek bar reaches the screen's edges, where Android would take the finger for its "back" swipe
+                if (Build.VERSION.SDK_INT >= 29) {
+                    float d = app.getResources().getDisplayMetrics().density;
+                    ui.setSystemGestureExclusionRects(a.isNull(0) ? Collections.emptyList() : Collections.singletonList(new Rect(0, Math.round(a.getInt(0) * d), ui.getWidth(), Math.round(a.getInt(1) * d))));
+                }
                 return;
             case "haptic":
                 ui.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);

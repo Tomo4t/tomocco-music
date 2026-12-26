@@ -1,0 +1,37 @@
+name: Check the published Android app
+# the signed app from the "android" release: opens, and an older one updates itself to it
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'the version that is published', required: true }
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      API: '34'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Start Android
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          yes | sdkmanager --install "system-images;android-$API;google_apis;x86_64" emulator platform-tools > /dev/null
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n t -k "system-images;android-$API;google_apis;x86_64" -d pixel_6
+          printf 'hw.ramSize=4096\nhw.keyboard=no\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
+          nohup emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 3 > emulator.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          adb shell input keyevent 82
+          sleep 15
+      - run: curl -fsSL -o old.apk https://github.com/Tomo4t/tomocco-music/releases/download/android/check-old.apk
+      - run: node scripts/androidcheck.mjs old.apk "${{ inputs.version }}" shots | tee result.txt; mv result.txt shots/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots, retention-days: 5 }

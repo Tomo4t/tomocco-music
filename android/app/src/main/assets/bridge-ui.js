@@ -49,6 +49,7 @@
   window.tm = {
     phone: true,
     haptic: () => tell('haptic'),
+    edge: (top, bottom) => tell('edge', top ?? null, bottom ?? null),
     reachable: () => ask('online'),
     api: async (endpoint, body, acct) => {
       if (typeof endpoint !== 'string' || !/^[a-z_/]+(\?[\w=&%.-]*)?$/i.test(endpoint)) throw new Error('bad endpoint');

@@ -146,7 +146,8 @@ await tap('.minibar .mb-cell:nth-child(2) .t');
 check(await settled(), 'the player slides up');
 shot('player');
 check((await js('ui', `getComputedStyle(document.querySelector('.np-sheet')).visibility`)) === 'visible', 'tapping the bar opens the player');
-// seek: drag along the bar
+// seek: drag along the bar, from the screen's edge
+await wait(1500);
 const bar = await js('ui', `(() => { const b = document.querySelector('.np-seek .progress').getBoundingClientRect(); return [b.left, b.top + b.height / 2, b.width].map((x) => x * devicePixelRatio) })()`);
 sh(`input swipe ${bar[0] + 10} ${bar[1]} ${bar[0] + bar[2] * 0.5} ${bar[1]} 500`);
 await wait(1200);

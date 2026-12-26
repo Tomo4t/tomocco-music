@@ -125,14 +125,13 @@ final class LocalMusic {
         String range = null;
         for (Map.Entry<String, String> e : ask.entrySet()) if (e.getKey().equalsIgnoreCase("range")) range = e.getValue();
         if (range == null || size <= 0 || !range.matches("bytes=\\d+-\\d*")) {
-            if (size > 0) h.put("Content-Length", String.valueOf(size));
             return new WebResourceResponse(type, null, 200, "OK", h, in);
         }
         String[] q = range.substring(6).split("-");
         long from = Long.parseLong(q[0]);
         long to = Math.min(size - 1, q.length > 1 && !q[1].isEmpty() ? Long.parseLong(q[1]) : size - 1);
         h.put("Content-Range", "bytes " + from + "-" + to + "/" + size);
-        h.put("Content-Length", String.valueOf(to - from + 1));
+        // (the browser part skips to the right place in the file by itself, and says how long it is)
         return new WebResourceResponse(type, null, 206, "Partial Content", h, in);
     }
 }
