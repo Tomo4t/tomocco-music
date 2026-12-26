@@ -94,9 +94,10 @@ note('front window', sh('dumpsys activity activities').match(/topResumedActivity
 check(/PageActivity/.test(sh('dumpsys activity activities').match(/topResumedActivity[^\n]*/)?.[0] || ''), 'the sign-in window opened');
 const all = await fetch('http://127.0.0.1:9333/json').then((r) => r.json()).catch(() => []);
 note('sign-in page', all.filter((t) => t.url.includes('accounts.google')).map((t) => t.title + ' ' + t.url.slice(0, 80)));
-sh('input keyevent 4');
-await wait(1500);
-if (/PageActivity/.test(sh('dumpsys activity activities').match(/topResumedActivity[^\n]*/)?.[0] || '')) { sh('input keyevent 4'); await wait(1500); }
+const top = () => sh('dumpsys activity activities').match(/topResumedActivity[^\n]*/)?.[0] || '';
+let backs = 0;
+while (/PageActivity/.test(top()) && backs < 6) { sh('input keyevent 4'); backs++; await wait(1800); }
+check(/MainActivity/.test(top()), 'back closes the sign-in window', `after ${backs}`);
 
 // ---------- a song from YouTube Music, not signed in ----------
 await js('ui', `(window.__seen = [], window.tm.onYtmEvent((e) => window.__seen.push(e)), 1)`);

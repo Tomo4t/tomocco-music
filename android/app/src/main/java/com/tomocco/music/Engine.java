@@ -132,7 +132,7 @@ final class Engine {
     void insets(int t, int b) {
         top = t;
         bottom = b;
-        ui.evaluateJavascript("(s=>{s.setProperty('--sat','" + t + "px');s.setProperty('--sab','" + b + "px')})(document.documentElement.style)", null);
+        ui.evaluateJavascript("(s=>{if(!s)return;s.setProperty('--sat','" + t + "px');s.setProperty('--sab','" + b + "px')})(document.documentElement?.style)", null);
     }
 
     void back(Activity a) {
