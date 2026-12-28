@@ -91,7 +91,7 @@ export class BeatShow {
     this.energy = 0.4;
     this.spin = 0;
     this.last = 0;
-    this.lite = false;
+    this.lite = 0; // 1 and 2: this computer can't keep up
     this.slow = 0;
     this.cols = null;
     this.spots = [];
@@ -444,10 +444,10 @@ export class BeatShow {
     const dt = clamp((t - (this.last || t)) / 1000, 0, 0.05);
     this.last = t;
     // can't keep up? fewer pieces and a coarser picture
-    if (dt > 0) this.slow = clamp(this.slow + (dt > 0.024 ? dt : -dt * 0.5), 0, 2);
-    if (this.slow > 1.4 && !this.lite) ((this.lite = true), (this.size = null));
+    if (dt > 0) this.slow = clamp(this.slow + (dt > (this.lite ? 0.037 : 0.024) ? dt : -dt * 0.5), 0, 2);
+    if (this.slow > 1.4 && this.lite < 2) (this.lite++, (this.slow = 0), (this.size = null));
     const { w, h } = this.env.size();
-    const res = Math.min(window.devicePixelRatio || 1, this.lite ? 1 : 1.5);
+    const res = Math.min(window.devicePixelRatio || 1, [1.5, 1, 0.66][this.lite]);
     if (!this.size || this.size.w !== w || this.size.h !== h || this.size.res !== res) {
       this.size = { w, h, res };
       this.el.width = Math.round(w * res);

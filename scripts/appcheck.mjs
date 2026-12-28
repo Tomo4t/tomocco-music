@@ -87,7 +87,7 @@ try {
     const f = await ly(FRAMES);
     await song('Love me like a shooting star', 'check' + k);
     await W(2600);
-    const r = JSON.parse(await ly(`JSON.stringify({look:document.querySelector('.stage')?.dataset.look,words:document.querySelectorAll('.st-w').length,size:innerWidth+'x'+innerHeight,screen:screen.width+'x'+screen.height,now:localStorage.getItem('tm.lookNow'),font:[...document.fonts].filter(x=>x.status==='loaded').length})`));
+    const r = JSON.parse(await ly(`JSON.stringify({look:document.querySelector('.stage')?.dataset.look,words:document.querySelectorAll('.stage:not(.st-warm) .st-w').length,size:innerWidth+'x'+innerHeight,screen:screen.width+'x'+screen.height,now:localStorage.getItem('tm.lookNow'),font:[...document.fonts].filter(x=>x.status==='loaded').length})`));
     pic('show-' + k); // (the title leaves again after a few seconds)
     ok('look ' + k, r.look === k && r.words > 0, `${r.words} words, ${r.size} of ${r.screen}, ${r.font} fonts, frames ${f}`);
   }

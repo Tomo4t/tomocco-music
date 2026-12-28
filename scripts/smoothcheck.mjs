@@ -102,6 +102,7 @@ async function run(name, dir, round) {
     await main('tm.setLyrics({roam:true,locked:true,beats:"auto"})');
     await W(3000);
     let n = 0;
+    if (round === 0) say(`  ${name}: got ready for the looks:`, await ly(`new Promise((r) => { const a = performance.now(); const f = () => { const l = document.querySelector('.st-warm'); if (performance.now() - a > 30000 || (!l && performance.now() - a > 1500)) return r(Math.round(performance.now() - a) + ' ms, ' + localStorage.getItem('tm.warm')); setTimeout(f, 200); }; f(); })`));
     const cases = [['nothing playing', null]];
     for (const k of ['neon', 'bubble', 'sticker']) cases.push([k + ', no pattern', { style: k, patterns: 'off' }]);
     if (has('comic')) {

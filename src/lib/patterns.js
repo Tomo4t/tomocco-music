@@ -10,6 +10,7 @@ const rnd = (a = 1, b) => (b == null ? Math.random() * a : a + Math.random() * (
 const frac = (v) => v - Math.floor(v);
 /** A fixed random number 0..1 for a number: the same cell always gets the same one. */
 const FIRE = ['255,122,36', '255,196,72', '226,58,34']; // orange, yellow, red
+const MOST = 45000; // pixels of new letters in one frame, about one big word
 const chance = (n) => frac(Math.sin(n * 127.1 + 11.7) * 43758.5453);
 const smooth = (t) => t * t * (3 - 2 * t);
 /** Soft hills between -1 and 1. */
@@ -795,6 +796,10 @@ export class Patterns {
     this.held = null;
     this.mix = 1;
     this.sprites = new Map();
+    this.before = new Map(); // the newest picture of each thing, in any colour
+    this.wide = new Map(); // how wide each text is
+    this.made = 0; // how much was drawn anew in this frame
+    this.behind = false;
   }
   get awake() {
     return (this.amount > 0 && !!this.want) || this.now * this.fade > 0.004 || this.bits.length > 0;
@@ -916,7 +921,8 @@ export class Patterns {
       if (this.mix > 0 && this.held) return;
       this.mix = 0;
       this.held = s && { id: now, line: s.line, word: s.line.reduce((a, b) => (b.length > a.length ? b : a), ''), font: s.font, w: s.w };
-    } else this.mix = Math.min(1, this.mix + dt * 2.6);
+    } else this.mix = Math.min(1, this.mix + dt * 2.6 * (this.behind ? 0.35 : 1)); // (waits a little for letters still being made)
+    this.behind = false;
   }
   word() {
     return this.held?.word || '';
@@ -938,23 +944,35 @@ export class Patterns {
     if (typeof c === 'string') return '';
     return this.s.rgb[c].split(',').map((v) => v >> 4).join('.');
   }
-  sprite(key, make) {
+  /**
+   * A picture made once and used again. as: what it shows, whatever its colour; with it, only a few new ones are made
+   * in one frame (a whole new line of big letters at once is what makes a frame late), and until its turn comes the
+   * one in the colour before is used, or nothing (null) if there was none.
+   */
+  sprite(key, make, as = null) {
     let v = this.sprites.get(key);
     if (v) (this.sprites.delete(key), this.sprites.set(key, v)); // most recently used last
     else {
+      if (as && this.made > MOST) return (this.behind = true), this.before.get(as) || null;
       v = make();
+      this.made += v.width * v.height;
       this.sprites.set(key, v);
-      if (this.sprites.size > 150) this.sprites.delete(this.sprites.keys().next().value);
+      if (this.sprites.size > 170) this.sprites.delete(this.sprites.keys().next().value);
+      if (as) (this.before.delete(as), this.before.set(as, v), this.before.size > 170 && this.before.delete(this.before.keys().next().value));
     }
     return v;
   }
   width(text, size) {
     const ty = this.type;
-    return this.sprite('w' + ty.font + ty.w + text, () => {
+    const key = ty.w + ty.font + text;
+    let v = this.wide.get(key);
+    if (v == null) {
       const g = (this.pen ??= document.createElement('canvas').getContext('2d'));
       g.font = `${ty.w} 100px ${ty.font}`;
-      return { w: Math.max(4, g.measureText(text).width) };
-    }).w * (size / 100);
+      if (this.wide.size > 600) this.wide.clear();
+      this.wide.set(key, (v = Math.max(4, g.measureText(text).width)));
+    }
+    return v * (size / 100);
   }
   /** Text around a middle point. how: 'fill' or 'line' (outline only). flip: mirrored. squash: its height, 1 = normal. */
   text(text, x, y, size, rot, a, how = 'fill', c = 0, flip = 0, squash = 1) {
@@ -964,8 +982,9 @@ export class Patterns {
     if (x < -reach || y < -reach || x > this.w + reach || y > this.h + reach) return;
     const ty = this.type;
     // drawn once at a fitting resolution, then only moved, turned and scaled
-    const res = size > 130 ? 160 : size > 60 ? 96 : size > 30 ? 52 : 28;
-    const spr = this.sprite([how, c, this.tone(c), res, ty.font, ty.w, text].join('|'), () => {
+    const res = size > 130 ? 128 : size > 60 ? 96 : size > 30 ? 52 : 28;
+    const as = how + c + '|' + res + ty.w + ty.font + text;
+    const spr = this.sprite(this.tone(c) + as, () => {
       const k = document.createElement('canvas');
       const pad = res * 0.22;
       k.width = Math.min(4096, Math.ceil(this.width(text, res) + pad * 2));
@@ -978,7 +997,8 @@ export class Patterns {
       if (how === 'line') ((g.lineWidth = Math.max(1.2, res * 0.028)), (g.strokeStyle = this.ink(c, 1)), g.strokeText(text, k.width / 2, k.height / 2));
       else ((g.fillStyle = this.ink(c, 1)), g.fillText(text, k.width / 2, k.height / 2));
       return k;
-    });
+    }, as);
+    if (!spr) return;
     const g = this.g;
     const k = size / res;
     g.save();
@@ -1035,6 +1055,7 @@ export class Patterns {
   /** The pattern itself (before the mask goes over it). */
   frame(g, dt, w, h, quiet) {
     Object.assign(this, { g, dt, w, h, lite: this.s.lite, v: this.s.v, th: this.s.thump, e: this.s.energy, spin: this.s.spin });
+    this.made = 0;
     this.hits = this.heard;
     this.heard = {};
     if (!quiet) this.t += dt * (0.8 + this.e * 0.5); // paused: it holds still while it fades

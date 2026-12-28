@@ -12,7 +12,7 @@ permissions:
   contents: write
 jobs:
   show:
-    if: "!contains(github.event.head_commit.message, '[only app]') && !contains(github.event.head_commit.message, '[smooth]')"
+    if: "!contains(github.event.head_commit.message, '[only app]')"
     strategy:
       fail-fast: false
       matrix:
@@ -21,7 +21,6 @@ jobs:
           - { os: ubuntu-latest, parts: 'patterns,layouts,personal,editor', name: pictures }
           - { os: ubuntu-latest, parts: 'clips', name: clips1, only: 'clip-[13458]' }
           - { os: ubuntu-latest, parts: 'clips', name: clips2, only: 'clip-[267]' }
-          - { os: macos-latest, parts: 'speed,personal,editor', name: mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -44,10 +43,9 @@ jobs:
           git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
   app:
-    if: "!contains(github.event.head_commit.message, '[smooth]')"
     strategy:
       fail-fast: false
-      matrix: { os: [windows-latest, macos-latest] }
+      matrix: { os: "${{ fromJSON(contains(github.event.head_commit.message, '[smooth]') && '[\"windows-latest\"]' || '[\"windows-latest\",\"macos-latest\"]') }}" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -67,7 +65,7 @@ jobs:
           git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
   layout:
-    if: "!contains(github.event.head_commit.message, '[only app]') && !contains(github.event.head_commit.message, '[smooth]')"
+    if: "!contains(github.event.head_commit.message, '[only app]')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

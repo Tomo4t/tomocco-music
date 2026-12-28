@@ -186,7 +186,7 @@ function pageSetup({ slow, init, desk }) {
 
 /** Words that stick out of the screen or lie over each other, and what's on. */
 const inspect = () => {
-  const ws = [...document.querySelectorAll('.st-w:not(.old)')].filter((e) => !e.getAnimations().length && +getComputedStyle(e).opacity > 0.5).map((e) => ({ t: e.querySelector('.st-t')?.textContent, r: e.getBoundingClientRect() }));
+  const ws = [...document.querySelectorAll('.stage:not(.st-warm) .st-w:not(.old)')].filter((e) => !e.getAnimations().length && +getComputedStyle(e).opacity > 0.5).map((e) => ({ t: e.querySelector('.st-t')?.textContent, r: e.getBoundingClientRect() }));
   const off = ws.filter(({ r }) => r.left < -3 || r.top < -3 || r.right > innerWidth + 3 || r.bottom > innerHeight + 3).map((x) => x.t);
   const s = document.querySelector('.stage');
   return { look: s?.dataset.look, mode: s?.dataset.mode, words: ws.length, off, now: localStorage.getItem('tm.lookNow'), font: s && getComputedStyle(s).getPropertyValue('--ff').slice(0, 30) };
@@ -249,7 +249,7 @@ try {
     await p.run(() => (__set({ style: 'neon' }), __play(12.95)));
     await W(2700);
     const kept = await p.run(async () => {
-      const w = [...document.querySelectorAll('.st-w')].slice(-3);
+      const w = [...document.querySelectorAll('.stage:not(.st-warm) .st-w')].slice(-3);
       const font = (e) => getComputedStyle(e.querySelector('.st-t')).fontFamily;
       const was = w.map(font);
       __set({ style: 'gothic' });

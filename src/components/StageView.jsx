@@ -6,6 +6,7 @@ import { BeatShow } from '../lib/beatshow.js';
 import { coverHues } from '../lib/color.js';
 import { sizedThumb } from '../lib/parse.js';
 import { LOOKS, loadLooks } from '../lib/looks.js';
+import { PATTERNS } from '../lib/patterns.js';
 import { Stage } from '../lib/stage.js';
 
 /** How much of the beat show there is right now: all of it without words, a lot in a break, little or none under the singing. */
@@ -18,6 +19,67 @@ function beatAmount(mode, entry, wordless) {
   return mode === 'always' ? 0.45 : 0;
 }
 
+/**
+ * The first time the graphics card meets a new kind of glow, edge or blur it needs a moment to get ready for it, and
+ * everything stands still meanwhile. So every look is performed once, too faint to see, while nobody is singing:
+ * once after an install or update, then the computer remembers. free: is this a good moment?
+ */
+function warmUp(free) {
+  const id = [Object.keys(LOOKS).length, Object.keys(PATTERNS).length, (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0]].join('|');
+  let from = 0;
+  try {
+    const [was, n] = (localStorage.getItem('tm.warm') || '').split('#');
+    if (was === id) from = +n || 0;
+  } catch {}
+  const list = Object.keys(LOOKS);
+  const pats = Object.keys(PATTERNS);
+  if (from >= list.length) return () => {};
+  const el = document.createElement('div');
+  el.className = 'stage glow st-warm';
+  el.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(el);
+  const look = (i) => ({
+    demo: true, size: 40, weight: 800, font: 'sans-serif', track: 0, palette: 'song', style: list[i], loved: [], pins: {}, patterns: 'pick', pats: [pats[i % pats.length]], lays: ['poster'], amount: 'line', act: true, words: i % 3 ? '' : 'star',
+    hues: [22, 205, 62], accent: '#D9553F', color: '#7FD8F5', hl: '#F5D76E', opacity: 1, where: 'anywhere', beats: 'off', calm: false, power: 1, glow: true, sparks: true, echo: true, rings: false, pulse: false,
+  });
+  const ACTS = ['fire', 'rain', 'love', 'cold', 'dream', 'gone', 'ghost', 'light', 'break'];
+  let st = null;
+  let raf = 0;
+  let i = from;
+  let t0 = 0;
+  let wait = 0;
+  const stop = () => (cancelAnimationFrame(raf), st?.destroy(), el.remove());
+  const step = (ms) => {
+    if (!t0) {
+      if (i >= list.length) return void stop();
+      if (!free()) return void (wait = setTimeout(() => (raf = requestAnimationFrame(step)), 250));
+      if (!st) st = new Stage(el, look(i));
+      else st.setPrefs(look(i));
+      st.wasDark = i % 3 !== 0; // (glowing on dark, solid on light)
+      st.beat.set(i % 4 === 0 ? 0.6 : 0);
+      st.show({ kind: 'line', text: 'x' + i, t: 0, words: [{ text: 'Sing', t: 0.02 }, { text: ACTS[i % ACTS.length], t: 0.1 }, { text: 'star', t: 0.17 }], sungEnd: 0.6 }, 0);
+      t0 = ms;
+    }
+    raf = requestAnimationFrame(step);
+    const t = (ms - t0) / 1000;
+    st.tick(t);
+    const p = st.beat.pat;
+    if (p.key !== p.want) Object.assign(p, { key: p.want, st: {}, held: null });
+    p.fade = p.now = p.mix = 1;
+    if (st.beat.awake) st.beat.frame(ms);
+    if (t < 0.3) return;
+    st.exitLine();
+    t0 = 0;
+    i++;
+    try {
+      localStorage.setItem('tm.warm', id + '#' + i);
+    } catch {}
+  };
+  // (the lettering has to be there first)
+  wait = setTimeout(() => (raf = requestAnimationFrame(step)), 900);
+  return () => (clearTimeout(wait), stop());
+}
+
 export function StageView({ rootRef, wordless, entry, epoch, nowFn, running, look, title, artist, song, lines }) {
   const stage = useRef(null);
   const now = useRef(nowFn);
@@ -25,7 +87,8 @@ export function StageView({ rootRef, wordless, entry, epoch, nowFn, running, loo
   useEffect(() => {
     const st = (stage.current = new Stage(rootRef.current, look, { grab: (on) => bridge.stageGrab?.(on), own: (l) => bridge.stageOwn?.(l) }));
     const offs = [bridge.onLyricsScene?.((s) => st.setScene(s)), bridge.onLyricsSpace?.((s) => st.setSpace(s)), onFeatures((f) => 'o' in f && st.feel(f)), onHits((f) => st.beat.hits(f))];
-    return () => (offs.forEach((f) => f?.()), st.destroy(), (stage.current = null));
+    const cold = warmUp(() => !st.line && !st.leaving.size);
+    return () => (cold(), offs.forEach((f) => f?.()), st.destroy(), (stage.current = null));
   }, []);
   useEffect(() => void stage.current?.setPrefs(look), [JSON.stringify(look)]);
   // what's playing, and its words: they help choose the looks and patterns
