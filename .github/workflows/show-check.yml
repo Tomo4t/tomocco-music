@@ -1,5 +1,6 @@
 name: Try the whole-screen lyrics
 # opens the built lyrics in a browser with a made-up song: pictures, clips, speed, errors. Publishes nothing.
+# Each job keeps its pictures on a throwaway branch of its own (check-<name>), replaced every time.
 on:
   push:
     branches: [lyrics-looks]
@@ -8,7 +9,7 @@ concurrency:
   group: show-check-${{ github.ref }}
   cancel-in-progress: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   show:
     if: "!contains(github.event.head_commit.message, '[only windows]')"
@@ -16,8 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, parts: 'looks,patterns,layouts,personal,editor', name: pictures }
-          - { os: ubuntu-latest, parts: 'clips', name: clips }
+          - { os: ubuntu-latest, parts: 'looks', name: looks }
+          - { os: ubuntu-latest, parts: 'patterns,layouts,personal,editor', name: pictures }
+          - { os: ubuntu-latest, parts: 'clips', name: clips1, only: 'clip-[13458]' }
+          - { os: ubuntu-latest, parts: 'clips', name: clips2, only: 'clip-[267]' }
           - { os: macos-latest, parts: 'speed,personal,editor', name: mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -29,9 +32,15 @@ jobs:
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
       - run: npx vite build
       - run: node scripts/showcheck.mjs show "${{ matrix.parts }}"
-      - uses: actions/upload-artifact@v4
+        env: { ONLY: "${{ matrix.only }}" }
+      - name: Keep the pictures
         if: always()
-        with: { name: "${{ matrix.name }}", path: show, retention-days: 7 }
+        shell: bash
+        env: { NAME: "${{ matrix.name }}", DIR: show, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .profile .f-* .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
   layout:
     if: "!contains(github.event.head_commit.message, '[only windows]')"
     runs-on: ubuntu-latest
@@ -43,6 +52,11 @@ jobs:
       - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund puppeteer-core
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
       - run: npx vite build && mkdir -p shots && (cd dist && python3 -m http.server 8765 > /dev/null 2>&1 &) ; sleep 2; CHROME=/usr/bin/google-chrome node scripts/uicheck.js shots editor | tee shots/result.txt
-      - uses: actions/upload-artifact@v4
+      - name: Keep the pictures
         if: always()
-        with: { name: layout, path: shots, retention-days: 7 }
+        shell: bash
+        env: { NAME: "layout", DIR: shots, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .profile .f-* .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
