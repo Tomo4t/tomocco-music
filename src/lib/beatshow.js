@@ -5,6 +5,7 @@
 // Like the lyrics, it stays out of your way: things are placed and sized to fit the empty parts of your screen, and a soft
 // mask hides whatever would still run over text, buttons, the middle of a game or the pointer, as if it passed behind them.
 import { lch, vivid } from './contrast.js';
+import { Patterns, PIECES } from './patterns.js';
 
 const TAU = Math.PI * 2;
 const mix = (a, b, t) => a + (b - a) * t;
@@ -28,6 +29,25 @@ const KIT = {
   neon: { bars: 'tube', kick: 'tubes', shard: 'dash', orbit: 'tube' },
   sticker: { bars: 'fat', kick: 'star', shard: 'confetti', orbit: 'dots' },
   marker: { bars: 'sketch', kick: 'scribble', shard: 'stroke', orbit: 'sketch' },
+  comic: { bars: 'fat', kick: 'pow', shard: 'spark', orbit: 'dots' },
+  cutout: { bars: 'blocks', kick: 'scraps', shard: 'confetti', orbit: 'blocks' },
+  karaoke: { bars: 'round', kick: 'flat', shard: 'star', orbit: 'dots' },
+  flap: { bars: 'cells', kick: 'scraps', shard: 'dash', orbit: 'ticks', grid: 1 },
+  label: { bars: 'blocks', kick: 'brackets', shard: 'stripe', orbit: 'ticks', grid: 1 },
+  vhs: { bars: 'hair', kick: 'brackets', shard: 'stripe', orbit: 'line', grid: 1 },
+  chalk: { bars: 'sketch', kick: 'scribble', shard: 'stroke', orbit: 'sketch' },
+  graffiti: { bars: 'fat', kick: 'splat', shard: 'drop', orbit: 'dots' },
+  chrome: { bars: 'tube', kick: 'glint', shard: 'spark', orbit: 'line' },
+  groovy: { bars: 'wave', kick: 'flower', shard: 'petal', orbit: 'dots' },
+  gothic: { bars: 'blades', kick: 'rune', shard: 'flame', orbit: 'blades' },
+  liquid: { bars: 'wave', kick: 'splat', shard: 'drop', orbit: 'line' },
+  patch: { bars: 'round', kick: 'star', shard: 'star', orbit: 'dots' },
+  stars: { bars: 'hair', kick: 'glint', shard: 'spark', orbit: 'ticks' },
+  led: { bars: 'cells', kick: 'pixels', shard: 'pixel', orbit: 'dots' },
+  kawaii: { bars: 'round', kick: 'heart', shard: 'heart', orbit: 'dots' },
+  paper: { bars: 'hair', kick: 'scraps', shard: 'leaf', orbit: 'ticks' },
+  script: { bars: 'wave', kick: 'flower', shard: 'petal', orbit: 'line' },
+  spooky: { bars: 'blades', kick: 'splat', shard: 'drop', orbit: 'blades' },
 };
 /** What plays together. A new scene comes in on a kick, so changes land on the beat too. */
 const SCENES = [
@@ -82,12 +102,19 @@ export class BeatShow {
     this.quietUntil = 0;
     this.lowP = 0.35;
     this.highP = 0.65;
+    this.veil = 1; // 0 while stepping aside
+    this.alphaTop = 1;
+    this.pat = new Patterns(this); // the moving pattern behind the words (patterns.js)
   }
   destroy() {
     this.el.remove();
   }
   /** Is there anything to draw? */
   get awake() {
+    return this.playing || this.pat.awake;
+  }
+  /** Is the drum kit itself on? (the pattern behind the words can be on without it) */
+  get playing() {
     return this.amount > 0 || this.now > 0.004;
   }
   set(amount) {
@@ -107,7 +134,11 @@ export class BeatShow {
   hits(f) {
     if (!this.awake) return;
     this.heard = performance.now();
-    for (const h of f.hits) this.hit(h.k, h.s, f.p);
+    for (const h of f.hits) {
+      this.pat.hit(h.k, h.s);
+      if (this.playing) this.hit(h.k, h.s, f.p);
+      else if (h.k === 'k') this.thump = Math.max(this.thump, 0.5 + h.s * 0.4);
+    }
   }
   hit(k, s, p) {
     const pow = this.opts.power * (0.55 + s * 0.45) * (1 + this.hype * 0.35);
@@ -142,7 +173,7 @@ export class BeatShow {
   }
   /** A big moment: everything at once, and a few seconds of more. */
   drop() {
-    if (!this.awake) return;
+    if (!this.playing || !this.size) return;
     const { w, h } = this.size;
     this.hype = 1;
     this.newScene();
@@ -200,6 +231,61 @@ export class BeatShow {
     for (let j = Math.max(0, Math.floor((y - r) / ch)); j <= Math.min(m.rows - 1, Math.floor((y + r) / ch)); j++)
       for (let i = Math.max(0, Math.floor((x - r) / cw)); i <= Math.min(m.cols - 1, Math.floor((x + r) / cw)); i++) this.inkAt[j * m.cols + i] = this.last;
   }
+  /** The same for the pattern, which is only drawn where the mask lets it through: the rest of the screen stays watched. */
+  markSeen(x, y, r = 0) {
+    const m = this.mask;
+    if (!m) return;
+    const cw = this.size.w / m.cols;
+    const ch = this.size.h / m.rows;
+    for (let j = Math.max(0, Math.floor((y - r) / ch)); j <= Math.min(m.rows - 1, Math.floor((y + r) / ch)); j++)
+      for (let i = Math.max(0, Math.floor((x - r) / cw)); i <= Math.min(m.cols - 1, Math.floor((x + r) / cw)); i++) if (m.a[j * m.cols + i] > 0.05) this.inkAt[j * m.cols + i] = this.last;
+  }
+  markBox(x, y, w, h) {
+    const m = this.mask;
+    if (!m) return;
+    const cw = this.size.w / m.cols;
+    const ch = this.size.h / m.rows;
+    for (let j = Math.max(0, Math.floor(y / ch)); j <= Math.min(m.rows - 1, Math.floor((y + h) / ch)); j++)
+      for (let i = Math.max(0, Math.floor(x / cw)); i <= Math.min(m.cols - 1, Math.floor((x + w) / cw)); i++) if (m.a[j * m.cols + i] > 0.05) this.inkAt[j * m.cols + i] = this.last;
+  }
+  /** Where we drew lately, as a few rectangles: the app leaves these out when it reads your screen's colours. */
+  drawn(now, most = 50) {
+    const m = this.mask;
+    if (!m || !this.size) return [];
+    const cw = this.size.w / m.cols;
+    const ch = this.size.h / m.rows;
+    const out = [];
+    let open = [];
+    for (let y = 0; y < m.rows; y++) {
+      const row = [];
+      for (let x = 0; x < m.cols; x++) {
+        if (now - this.inkAt[y * m.cols + x] >= 700) continue;
+        const from = x;
+        // (small gaps don't matter)
+        while (x + 1 < m.cols && (now - this.inkAt[y * m.cols + x + 1] < 700 || (x + 2 < m.cols && now - this.inkAt[y * m.cols + x + 2] < 700))) x++;
+        row.push([from, x + 1]);
+      }
+      // the same stretch as in the row above, more or less: one rectangle
+      const next = [];
+      for (const [a, b] of row) {
+        const o = open.find((q) => Math.abs(q.a - a) <= 2 && Math.abs(q.b - b) <= 2);
+        if (o) ((o.a = Math.min(o.a, a)), (o.b = Math.max(o.b, b)), (o.y2 = y + 1), next.push(o));
+        else {
+          const q = { a, b, y, y2: y + 1 };
+          out.push(q);
+          next.push(q);
+        }
+      }
+      open = next;
+    }
+    return out.sort((p, q) => (q.b - q.a) * (q.y2 - q.y) - (p.b - p.a) * (p.y2 - p.y)).slice(0, most).map((q) => ({ x: q.a * cw, y: q.y * ch, w: (q.b - q.a) * cw, h: (q.y2 - q.y) * ch }));
+  }
+  /** How freely something may be drawn here (0 = there's text or a button). */
+  openAt(x, y) {
+    const m = this.mask;
+    if (!m?.open) return 1;
+    return m.open[clamp(Math.floor((y / this.size.h) * m.rows), 0, m.rows - 1) * m.cols + clamp(Math.floor((x / this.size.w) * m.cols), 0, m.cols - 1)];
+  }
   markRing(x, y, r) {
     for (let i = 0, n = Math.max(10, Math.round(r / 6)); i < n; i++) this.mark(x + Math.cos((i / n) * TAU) * r, y + Math.sin((i / n) * TAU) * r, 5);
   }
@@ -217,9 +303,19 @@ export class BeatShow {
       m.d = m.g.createImageData(want.cols, want.rows);
       this.inkAt = new Float64Array(n).fill(-1e9);
     }
+    m.open = want.a;
+    // under the words themselves everything else steps back, so they stay easy to read
+    const calm = (this.calmer = this.calmer?.length === n ? this.calmer.fill(1) : new Float32Array(n).fill(1));
+    for (const b of this.env.keep?.() || []) {
+      const cw = w / m.cols;
+      const ch = h / m.rows;
+      for (let y = Math.max(0, Math.floor((b.y - ch * 0.4) / ch)); y <= Math.min(m.rows - 1, Math.floor((b.y + b.h + ch * 0.4) / ch)); y++)
+        for (let x = Math.max(0, Math.floor((b.x - cw * 0.4) / cw)); x <= Math.min(m.cols - 1, Math.floor((b.x + b.w + cw * 0.4) / cw)); x++) calm[y * m.cols + x] = 0.16;
+    }
     // closes quickly, opens slowly
     for (let i = 0; i < n; i++) {
-      const v = m.a[i] + (want.a[i] - m.a[i]) * (1 - Math.exp(-dt * (want.a[i] < m.a[i] ? 14 : 2.5)));
+      const to = want.a[i] * calm[i];
+      const v = m.a[i] + (to - m.a[i]) * (1 - Math.exp(-dt * (to < m.a[i] ? 14 : 2.5)));
       m.a[i] = v;
       m.d.data[i * 4 + 3] = v * 255;
     }
@@ -252,6 +348,7 @@ export class BeatShow {
     do n = Math.floor(rnd(SCENES.length));
     while (n === this.scene);
     this.scene = n;
+    this.onScene?.();
     this.sceneAt = performance.now();
     this.kicks = 0;
     this.spots = this.env.spots(3) || [];
@@ -356,8 +453,9 @@ export class BeatShow {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.el.width, this.el.height);
     const hushed = t < this.quietUntil;
-    this.now += ((hushed ? 0 : this.amount) - this.now) * (1 - Math.exp(-dt * (hushed ? 11 : 3.2)));
-    if (hushed && this.now < 0.01) return void (this.g.setTransform(1, 0, 0, 1, 0, 0), this.waitOut(dt));
+    this.now += (this.amount - this.now) * (1 - Math.exp(-dt * 3.2));
+    this.veil += ((hushed ? 0 : 1) - this.veil) * (1 - Math.exp(-dt * (hushed ? 11 : 3.2)));
+    if (hushed && this.veil < 0.01) return void (this.g.setTransform(1, 0, 0, 1, 0, 0), this.waitOut(dt));
     if (this.wasHushed && !hushed) this.newScene();
     this.wasHushed = hushed;
     if (!this.awake) return void (this.now = 0);
@@ -379,8 +477,17 @@ export class BeatShow {
     const sc = SCENES[Math.max(0, this.scene)];
     const deep = this.amount > 0.6;
     for (const k in this.weight) this.weight[k] += ((deep ? sc[k] || 0 : k === 'field' ? 0.5 : 0) - this.weight[k]) * (1 - Math.exp(-dt * 2.6));
-    this.alpha = this.now * this.opts.opacity;
+    this.alpha = this.now * this.veil * this.opts.opacity;
+    this.alphaTop = this.veil * this.opts.opacity;
     this.boxes = [];
+    g.globalAlpha = 1;
+    this.pat.frame(g, dt, w, h, quiet);
+    if (this.alpha < 0.003) {
+      // only the pattern is on
+      for (const l of [this.shapes, this.shards, this.waves, this.ticks, this.motes]) l.length = 0;
+      this.applyMask(dt, w, h);
+      return void this.pat.drawBits();
+    }
     this.drawField(dt, w, h);
     this.drawStrings(dt, w, h);
     this.drawOrbit(w, h, t);
@@ -390,12 +497,13 @@ export class BeatShow {
     this.drawShards(dt, h);
     this.drawTicks(dt, w, h);
     this.applyMask(dt, w, h);
+    this.pat.drawBits();
     this.drawBars(w, h, t); // (they keep their distance themselves: see room)
   }
   /** Hidden for a moment: things keep ageing, nothing is drawn. */
   waitOut(dt) {
     this.wasHushed = true;
-    for (const l of [this.shapes, this.shards, this.waves, this.ticks, this.motes]) l.length = 0;
+    for (const l of [this.shapes, this.shards, this.waves, this.ticks, this.motes, this.pat.bits]) l.length = 0;
     for (const n of this.notes) n.age += dt;
   }
   /** Dots that are only there while a wave runs through them: water over your screen. */
@@ -686,6 +794,16 @@ export class BeatShow {
       const l = k === 'stripe' ? s * 2.3 : s * 1.2;
       return this.line(o.c, a, k === 'stroke' ? 4 : k === 'stripe' ? 3.4 : 2.4, (g) => (g.moveTo(x - c * l, y - d * l), g.lineTo(x + c * l, y + d * l)));
     }
+    if (PIECES[k]) {
+      const up = k === 'drop' || k === 'flame' || k === 'heart';
+      this.g.save();
+      this.g.translate(x, y);
+      this.g.rotate(up ? 0 : o.rot);
+      this.fill(3, a * 0.5, (g) => PIECES[k](g, s * 0.95 + 1.6));
+      this.fill(o.c, a, (g) => PIECES[k](g, s * 0.95));
+      this.g.restore();
+      return;
+    }
     const p = (o2) => (g) => {
       const q = s * 0.62 + o2;
       if (k === 'pixel') g.rect(Math.round(x / 5) * 5 - q, Math.round(y / 5) * 5 - q, q * 2, q * 2);
@@ -834,6 +952,74 @@ export class BeatShow {
         case 'tubes':
           this.tube(c, a, 3.4, circle(r));
           this.tube(2, a * 0.85, 2.6, circle(r * 0.68));
+          break;
+        case 'pow': {
+          // a comic-book burst: uneven spikes
+          const spikes = (k) => (g) => {
+            for (let i = 0; i < 24; i++) {
+              const an = (i / 24) * TAU + s.rot;
+              const q = r * k * (i % 2 ? 0.62 : 0.95 + wobble(s.seed + i) * 0.5);
+              i ? g.lineTo(x + Math.cos(an) * q * 1.15, y + Math.sin(an) * q) : g.moveTo(x + Math.cos(an) * q * 1.15, y + Math.sin(an) * q);
+            }
+            g.closePath();
+          };
+          this.fill(3, a, spikes(1.13));
+          this.fill(c, a, spikes(1));
+          this.fill(2, a, spikes(0.58));
+          break;
+        }
+        case 'scraps':
+          // squares of paper tossed on top of each other
+          for (let i = 0; i < 4; i++) {
+            const an = s.rot + i * 0.55 + e * 0.5 * (i % 2 ? -1 : 1);
+            const k = r * (0.95 - i * 0.2);
+            this.fill(i === 1 ? 3 : i % 3, a * 0.9, poly(4, k, an));
+          }
+          break;
+        case 'splat':
+          this.fill(c, a, (g) => {
+            for (let i = 0; i <= 40; i++) {
+              const an = (i / 40) * TAU + s.rot;
+              const q = r * (0.62 + 0.26 * Math.sin(an * 5 + s.seed) * Math.sin(an * 3 + s.seed * 2));
+              i ? g.lineTo(x + Math.cos(an) * q, y + Math.sin(an) * q) : g.moveTo(x + Math.cos(an) * q, y + Math.sin(an) * q);
+            }
+            for (let i = 0; i < 9; i++) {
+              const an = (i / 9) * TAU + s.seed;
+              const d = r * (0.95 + Math.abs(wobble(s.seed + i)) * 0.5);
+              const q = r * (0.04 + Math.abs(wobble(s.seed + i * 3)) * 0.14);
+              (g.moveTo(x + Math.cos(an) * d + q, y + Math.sin(an) * d), g.arc(x + Math.cos(an) * d, y + Math.sin(an) * d, q, 0, TAU));
+            }
+          });
+          this.fill(2, a * 0.9, (g) => g.arc(x - r * 0.2, y - r * 0.22, r * 0.12, 0, TAU));
+          break;
+        case 'glint':
+          // a four-pointed gleam
+          for (const [k, rot, col] of [[1.25, 0, c], [0.6, Math.PI / 4, 2]])
+            this.fill(col, a, (g) => {
+              for (let i = 0; i < 8; i++) {
+                const an = rot + (i / 8) * TAU;
+                const q = r * k * (i % 2 ? 0.13 : 1);
+                i ? g.lineTo(x + Math.cos(an) * q, y + Math.sin(an) * q) : g.moveTo(x + Math.cos(an) * q, y + Math.sin(an) * q);
+              }
+              g.closePath();
+            });
+          this.line(1, a * 0.8, 1.6, circle(r * 0.9));
+          break;
+        case 'flower':
+          for (let i = 0; i < 7; i++) {
+            const an = (i / 7) * TAU + s.rot + e * 0.5;
+            this.fill(i % 2 ? 1 : c, a * 0.8, (g) => g.ellipse(x + Math.cos(an) * r * 0.55, y + Math.sin(an) * r * 0.55, r * 0.46, r * 0.24, an, 0, TAU));
+          }
+          this.fill(2, a, circle(r * 0.24 * (1 + this.thump * 0.3)));
+          break;
+        case 'heart':
+          for (const [k, col] of [[1.1, 3], [0.95, c], [0.45, 2]]) {
+            this.g.save();
+            this.g.translate(x, y);
+            this.g.rotate(s.rot * 0.4);
+            this.fill(col, a, (g) => PIECES.heart(g, r * k * 0.8));
+            this.g.restore();
+          }
           break;
         case 'star':
           this.fill(3, a * 0.9, poly(20, r * 1.12, s.rot + e * 0.3, 0.7));

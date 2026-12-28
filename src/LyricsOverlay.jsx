@@ -8,10 +8,12 @@ import { useSlidePill } from './lib/slide.js';
 import { ColorPicker } from './components/ColorPicker.jsx';
 import { useAudioReactive, useFakeGroove, onFeatures } from './lib/audiofx.js';
 import { useRetimed, useLearnedWords, readWords } from './lib/autocal.js';
-import { StageView, BeatLine } from './components/StageView.jsx';
+import { StageView, StagePreview, BeatLine } from './components/StageView.jsx';
 import { coverHues } from './lib/color.js';
 import { sizedThumb } from './lib/parse.js';
 import { LOOKS, loadLooks } from './lib/looks.js';
+import { PATTERNS } from './lib/patterns.js';
+import { LAYOUTS } from './lib/stagelayout.js';
 import { usePerms } from './lib/perms.js';
 import { SungLine } from './components/SungLine.jsx';
 import { useAutoSync, plainToLines } from './lib/autosync.js';
@@ -231,6 +233,7 @@ export default function LyricsOverlay() {
     return () => (live = false);
   }, [thumb]);
   const artist = (s?.track?.artists || []).map((a) => a.name).join(', ');
+  const allLines = useMemo(() => (lyr?.synced ? lyr.synced.map((l) => l.text) : lyr?.plain ? lyr.plain.split('\n') : []), [lyr]);
   if (tl.length) {
     const nowSlot =
       !entry || (entry.kind === 'gap' && entry.intro)
@@ -425,6 +428,8 @@ export default function LyricsOverlay() {
         running={running}
         title={title}
         artist={artist}
+        song={trackId || ''}
+        lines={allLines}
         look={{
           size: prefs.fontSize ?? 34,
           weight: prefs.weight ?? 800,
@@ -432,6 +437,14 @@ export default function LyricsOverlay() {
           track: (prefs.tracking ?? -1) * 0.01,
           palette: prefs.palette || 'screen',
           style: prefs.style || 'auto',
+          loved: prefs.loved || [],
+          pins: prefs.pins || {},
+          patterns: motion === 'off' ? 'off' : prefs.patterns || 'auto',
+          pats: prefs.pats || [],
+          lays: prefs.lays || [],
+          amount: prefs.amount || 'line',
+          act: prefs.act !== false,
+          words: prefs.words || '',
           hues,
           accent: accentHex,
           color: /^#/.test(color) ? color : accentHex,
@@ -553,7 +566,7 @@ function StageSees() {
     </span>
   );
 }
-const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', adapt: 'off', textCase: 'normal', tracking: -1, radius: 18, lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, sparks: true, echo: true, pulse: true, rings: true, beats: 'auto', fx: 'normal', motion: 'smooth' };
+const LOOK_DEFAULTS = { fontSize: 34, weight: 800, font: 'system', color: 'white', hl: 'same', textOpacity: 1, bgOpacity: 0.35, bgColor: 'dark', bgStyle: 'shadow', adapt: 'off', textCase: 'normal', tracking: -1, radius: 18, lines: 2, align: 'center', lineGap: 4, karaoke: true, glow: true, shadow: true, sparks: true, echo: true, pulse: true, rings: true, beats: 'auto', fx: 'normal', motion: 'smooth', patterns: 'auto', pats: [], lays: [], amount: 'line', act: true };
 
 // Sends at most once per frame; the last value always lands.
 let pend = null;
@@ -760,7 +773,8 @@ function Gallery({ children, sel }) {
   };
   useEffect(() => {
     const e = ref.current?.querySelector('.on');
-    if (e) ref.current.scrollTo({ left: e.offsetLeft - ref.current.clientWidth / 2 + e.offsetWidth / 2, behavior: 'smooth' });
+    const card = e?.closest('.ed-look') || e;
+    if (card) ref.current.scrollTo({ left: card.offsetLeft - ref.current.clientWidth / 2 + card.offsetWidth / 2, behavior: 'smooth' });
     look();
   }, [sel]);
   const by = (d) => ref.current.scrollBy({ left: d * 330, behavior: 'smooth' });
@@ -772,6 +786,84 @@ function Gallery({ children, sel }) {
       <button className="ed-arrow l" tabIndex={-1} onClick={() => by(-1)} title="Back"><Icon.Back size={14} /></button>
       <button className="ed-arrow r" tabIndex={-1} onClick={() => by(1)} title="More styles"><Icon.Fwd size={14} /></button>
     </div>
+  );
+}
+
+/** Switch several things on and off. None of them on means: all of them, the show picks. */
+function Picks({ all, on, onChange, label }) {
+  return (
+    <div className="ed-chips picks" role="group" aria-label={label}>
+      {Object.entries(all).map(([k, name]) => (
+        <button key={k} className={'ed-chip small' + (on.includes(k) ? ' on' : '')} aria-pressed={on.includes(k)} onClick={() => onChange(on.includes(k) ? on.filter((x) => x !== k) : [...on, k])}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+const PATTERN_NAMES = Object.fromEntries(Object.entries(PATTERNS).map(([k, v]) => [k, v.name]));
+
+/** The song that's playing can keep a look of its own, whatever is set for the rest. */
+function KeepLook({ p, set }) {
+  const [song, setSong] = useState(getNowShowing());
+  useEffect(() => onNowShowing(setSong), []);
+  const [seen, setSeen] = useState(null);
+  useEffect(() => {
+    const read = () => {
+      try {
+        setSeen(JSON.parse(localStorage.getItem('tm.lookNow') || 'null'));
+      } catch {}
+    };
+    read();
+    window.addEventListener('storage', read);
+    return () => window.removeEventListener('storage', read);
+  }, []);
+  if (!song?.id) return <span className="lyo-note">Play a song to keep a look just for it.</span>;
+  const pin = p.pins?.[song.id];
+  const save = (x) => {
+    const pins = { ...(p.pins || {}) };
+    delete pins[song.id];
+    if (x) pins[song.id] = x;
+    set({ pins, pin: { id: song.id, ...(x || {}) } });
+  };
+  const now = LOOKS[p.style] ? { style: p.style } : seen?.id === song.id && LOOKS[seen.style] ? { style: seen.style, ...(seen.pattern ? { pattern: seen.pattern } : {}) } : null;
+  return (
+    <Row label="This song" wide>
+      {pin ? (
+        <>
+          <span className="lyo-note">Always {LOOKS[pin.style]?.name || 'its own look'}</span>
+          <button className="ed-chip" onClick={() => save(null)}>Let go</button>
+        </>
+      ) : now ? (
+        <button className="ed-chip" onClick={() => save(now)} title={`“${song.title || 'This song'}” will always look like this`}>
+          Always use {LOOKS[now.style].name}
+        </button>
+      ) : (
+        <span className="lyo-note">Start the show once, then keep its look here</span>
+      )}
+    </Row>
+  );
+}
+
+/** Names and words that get a little crown whenever they're sung. */
+function SpecialWords({ value, onChange }) {
+  const [v, setV] = useState(value || '');
+  const typing = useRef(false);
+  useEffect(() => {
+    if (!typing.current) setV(value || '');
+  }, [value]);
+  return (
+    <input
+      className="ed-input"
+      dir="auto"
+      value={v}
+      maxLength={400}
+      placeholder="Names or words, like: Recco, moon"
+      aria-label="Special words"
+      onFocus={() => (typing.current = true)}
+      onBlur={() => (typing.current = false)}
+      onChange={(e) => (setV(e.target.value), onChange(e.target.value))}
+    />
   );
 }
 
@@ -797,7 +889,7 @@ export function EditBar({ prefs, onLocal }) {
   const style = p.style || 'auto';
   const palette = p.palette || 'screen';
   const own = !full || style === 'mine'; // your own text settings are in use
-  const tabs = [...(own ? [['text', 'Text']] : []), ['color', 'Colour'], ...(full ? [['place', 'Place']] : [['layout', 'Layout'], ['back', 'Backdrop']]), ['fx', 'Effects'], ['sync', 'Timing']];
+  const tabs = [...(own ? [['text', 'Text']] : []), ['color', 'Colour'], ...(full ? [['patterns', 'Patterns'], ['words', 'Words'], ['place', 'Place']] : [['layout', 'Layout'], ['back', 'Backdrop']]), ['fx', 'Effects'], ['sync', 'Timing']];
   const at = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
   const flag = (k, name, title) => (
     <button key={k} className={'ed-chip' + (p[k] !== false ? ' on' : '')} onClick={() => set({ [k]: !(p[k] !== false) })} title={title}>
@@ -815,22 +907,41 @@ export function EditBar({ prefs, onLocal }) {
       </div>
 
       {full ? (
-        <Gallery key="full" sel={style}>
-          <button className={'ed-card auto' + (style === 'auto' ? ' on' : '')} onClick={() => set({ style: 'auto' })} title="Typeface, colours and motion follow the app or game you're in">
-            <div><Icon.Sparkle size={20} /></div>
-            <span>Match my app</span>
-          </button>
-          {Object.entries(LOOKS).map(([k, l]) => (
-            <button key={k} className={'ed-card' + (style === k ? ' on' : '')} onClick={() => set({ style: k })} title={l.name}>
-              <div className={'lk lk-' + k} style={{ fontFamily: l.font, fontWeight: l.w, textTransform: l.upper ? 'uppercase' : 'none' }}><b>Sing</b></div>
-              <span>{l.name}</span>
+        <>
+          <Gallery key="full" sel={style}>
+            {[
+              ['auto', 'Match my app', Icon.Sparkle, 'Lettering, colours and motion follow the app or game you’re in; each song gets its own from what fits there'],
+              ['song', 'Match the song', Icon.Note, 'Picked by how lively the song is and what its words are about'],
+              ['mix', 'My favourites', Icon.Heart, 'Only the looks you gave a heart, one per song'],
+              ['surprise', 'Surprise me', Icon.Shuffle, 'Something else in every part of the song'],
+            ].map(([k, name, I, title]) => (
+              <button key={k} className={'ed-card auto m-' + k + (style === k ? ' on' : '')} onClick={() => set({ style: k })} title={title}>
+                <div><I size={20} /></div>
+                <span>{name}</span>
+              </button>
+            ))}
+            {Object.entries(LOOKS).map(([k, l]) => {
+              const fav = (p.loved || []).includes(k);
+              return (
+                <div key={k} className="ed-look">
+                  <button className={'ed-card' + (style === k ? ' on' : '')} onClick={() => set({ style: k })} title={l.name}>
+                    <div className={'lk lk-' + k} style={{ fontFamily: l.font, fontWeight: l.w, textTransform: l.upper ? 'uppercase' : 'none' }}><b>{l.cell ? [...'Sing'].map((c, i) => <i key={i}>{c}</i>) : 'Sing'}</b></div>
+                    <span>{l.name}</span>
+                  </button>
+                  <button className={'ed-heart' + (fav ? ' on' : '')} aria-pressed={fav} onClick={() => set({ loved: fav ? p.loved.filter((x) => x !== k) : [...(p.loved || []), k] })} title={fav ? 'Take out of my favourites' : 'Add to my favourites'}>
+                    {fav ? <Icon.HeartFill size={13} /> : <Icon.Heart size={13} />}
+                  </button>
+                </div>
+              );
+            })}
+            <button className={'ed-card' + (style === 'mine' ? ' on' : '')} onClick={() => set({ style: 'mine' })} title="Your own typeface and weight, set under Fine-tune">
+              <div className="lk" style={{ fontFamily: FONTS[p.font] || FONTS.system, fontWeight: p.weight }}><b>Mine</b></div>
+              <span>My own</span>
             </button>
-          ))}
-          <button className={'ed-card' + (style === 'mine' ? ' on' : '')} onClick={() => set({ style: 'mine' })} title="Your own typeface and weight, set under Fine-tune">
-            <div className="lk" style={{ fontFamily: FONTS[p.font] || FONTS.system, fontWeight: p.weight }}><b>Mine</b></div>
-            <span>My own</span>
-          </button>
-        </Gallery>
+          </Gallery>
+          {style === 'mix' && !(p.loved || []).length && <span className="lyo-note ed-hint">Press the heart on the looks you like. Until then it picks from all of them.</span>}
+          <StagePreview prefs={p} font={FONTS[p.font] || FONTS.system} />
+        </>
       ) : (
         <Gallery key="bar" sel={PRESETS.find((x) => samePreset(p, x[2]))?.[0]}>
           {PRESETS.filter(([k]) => k !== 'glass' || p.canGlass).map(([k, name, l]) => (
@@ -894,10 +1005,40 @@ export function EditBar({ prefs, onLocal }) {
                   <Row label="Sung words" wide><Swatches value={p.hl} onPick={(c) => set({ hl: c })} withSame onCustom={() => setPicking('hl')} /></Row>
                 </>
               ))}
+            {at === 'patterns' && (
+              <>
+                <Row label="Behind the words" wide>
+                  <Seg value={p.patterns || 'auto'} onPick={(k) => set({ patterns: k })} label="Patterns" options={[['auto', 'Fit the song'], ['pick', 'I’ll pick'], ['off', 'Off']]} />
+                </Row>
+                {p.patterns === 'pick' ? (
+                  <Picks all={PATTERN_NAMES} on={p.pats || []} onChange={(l) => set({ pats: l })} label="Which patterns" />
+                ) : (
+                  <span className="lyo-note">{p.patterns === 'off' ? 'Only the words, nothing moving behind them.' : 'Every part of a song gets its own pattern, and the chorus always brings the same one back.'}</span>
+                )}
+              </>
+            )}
+            {at === 'words' && (
+              <>
+                <Row label="On the screen" wide>
+                  <Seg value={p.amount || 'line'} onPick={(k) => set({ amount: k })} label="How many words" options={[['word', 'One word'], ['line', 'One line'], ['stay', 'Two lines']]} />
+                </Row>
+                <Row label="Words act out what they mean" wide>
+                  <button className={'ed-chip' + (p.act !== false ? ' on' : '')} aria-pressed={p.act !== false} onClick={() => set({ act: p.act === false })} title="“Fall” falls, “fire” burns, “love” beats like a heart">
+                    {p.act !== false ? 'On' : 'Off'}
+                  </button>
+                </Row>
+                <Row label="Special to me" wide><SpecialWords value={p.words} onChange={(v) => set({ words: v })} /></Row>
+                <KeepLook p={p} set={set} />
+              </>
+            )}
             {at === 'place' && (
+              <>
               <Row label="Words may cover" wide>
                 <Seg value={p.where || 'anywhere'} onPick={(k) => set({ where: k })} label="Where words may go" options={[['anywhere', 'Any calm spot'], ['empty', 'Only empty space']]} />
               </Row>
+              <span className="lyo-note">{(p.lays || []).length ? 'Lines only appear in the ways you picked.' : 'How lines appear. Pick the ones you like, or none for all of them.'}</span>
+              <Picks all={LAYOUTS} on={p.lays || []} onChange={(l) => set({ lays: l })} label="How lines appear" />
+              </>
             )}
             {at === 'layout' && (
               <>

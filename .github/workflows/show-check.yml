@@ -1,0 +1,48 @@
+name: Try the whole-screen lyrics
+# opens the built lyrics in a browser with a made-up song: pictures, clips, speed, errors. Publishes nothing.
+on:
+  push:
+    branches: [lyrics-looks]
+  workflow_dispatch:
+concurrency:
+  group: show-check-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  show:
+    if: "!contains(github.event.head_commit.message, '[only windows]')"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, parts: 'looks,patterns,layouts,personal,editor', name: pictures }
+          - { os: ubuntu-latest, parts: 'clips', name: clips }
+          - { os: macos-latest, parts: 'speed,personal,editor', name: mac }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - run: npx vite build
+      - run: node scripts/showcheck.mjs show "${{ matrix.parts }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "${{ matrix.name }}", path: show, retention-days: 7 }
+  layout:
+    if: "!contains(github.event.head_commit.message, '[only windows]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund puppeteer-core
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - run: npx vite build && mkdir -p shots && (cd dist && python3 -m http.server 8765 > /dev/null 2>&1 &) ; sleep 2; CHROME=/usr/bin/google-chrome node scripts/uicheck.js shots editor | tee shots/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: layout, path: shots, retention-days: 7 }

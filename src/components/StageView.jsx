@@ -18,7 +18,7 @@ function beatAmount(mode, entry, wordless) {
   return mode === 'always' ? 0.45 : 0;
 }
 
-export function StageView({ rootRef, wordless, entry, epoch, nowFn, running, look, title, artist }) {
+export function StageView({ rootRef, wordless, entry, epoch, nowFn, running, look, title, artist, song, lines }) {
   const stage = useRef(null);
   const now = useRef(nowFn);
   now.current = nowFn;
@@ -28,6 +28,9 @@ export function StageView({ rootRef, wordless, entry, epoch, nowFn, running, loo
     return () => (offs.forEach((f) => f?.()), st.destroy(), (stage.current = null));
   }, []);
   useEffect(() => void stage.current?.setPrefs(look), [JSON.stringify(look)]);
+  // what's playing, and its words: they help choose the looks and patterns
+  useEffect(() => void stage.current?.setSong({ id: song, title, artist, lines }), [song, title, artist, lines]);
+  useEffect(() => void stage.current?.setWordless(wordless), [wordless]);
   // the beat show comes in when the words stop, and bows out just before they're back
   const beats = look.beats;
   useEffect(() => {
@@ -87,6 +90,91 @@ export function StageView({ rootRef, wordless, entry, epoch, nowFn, running, loo
   return (
     <div ref={rootRef} className={'stage' + (look.glow ? ' glow' : '') + (running ? '' : ' paused') + (look.pulse ? ' pulse' : '')} style={{ '--to': look.opacity, '--fxk': look.power }}>
       <i className="st-edge" />
+    </div>
+  );
+}
+
+// What the little preview in the editor sings.
+const TRY = [
+  { text: 'Turn it up and dance', chorus: true },
+  { text: 'we fall like the rain' },
+  { text: 'fire under the stars' },
+  { text: 'all my love is yours', chorus: true },
+  { text: 'fly away with me tonight' },
+];
+const LEN = 2.9;
+/** The full-screen show, small, with a made-up song: whatever you pick in the editor, you see at once. */
+export function StagePreview({ prefs: p, font }) {
+  const ref = useRef(null);
+  const stage = useRef(null);
+  const restart = useRef(null);
+  const look = {
+    demo: true, size: p.fontSize ?? 34, weight: p.weight ?? 800, font, track: (p.tracking ?? -1) * 0.01, palette: p.palette === 'mine' ? 'mine' : 'song', style: p.style || 'auto', loved: p.loved || [], pins: {},
+    patterns: p.motion === 'off' ? 'off' : p.patterns || 'auto', pats: p.pats || [], lays: (p.lays || []).filter((k) => !/perch|peek/.test(k)), amount: p.amount || 'line', act: p.act !== false, words: p.words || '',
+    hues: [22, 205, 62], accent: '#D9553F', color: /^#/.test(p.color) ? p.color : '#7FD8F5', hl: /^#/.test(p.hl) ? p.hl : '#F5D76E', upper: p.textCase === 'upper', lower: p.textCase === 'lower', opacity: p.textOpacity ?? 1, where: 'anywhere', beats: 'off',
+    calm: p.motion === 'calm' || p.motion === 'off', power: p.fx === 'subtle' ? 0.55 : p.fx === 'max' ? 1.6 : 1, glow: p.glow !== false, sparks: p.sparks !== false && p.motion !== 'off', echo: p.echo !== false && p.motion !== 'off', rings: false, pulse: p.pulse !== false && p.motion !== 'off',
+  };
+  useEffect(() => {
+    const root = ref.current;
+    loadLooks();
+    const st = (stage.current = new Stage(root, look));
+    const [cols, rows] = [60, 14];
+    st.setScene({ cols, rows, d: new Uint8Array(cols * rows), m: new Uint8Array(cols * rows), rgb: new Uint8Array(cols * rows * 3).fill(26), inset: { l: 0, t: 0, r: 0, b: 0 } });
+    st.setSong({ id: 'preview', title: '', lines: TRY.map((x) => x.text) });
+    let raf = 0;
+    let t0 = performance.now() + 250; // (fonts are on their way)
+    let n = -1;
+    let beat = -1;
+    let step = 0;
+    restart.current = () => {
+      st.clear();
+      t0 = performance.now() + 60 - Math.max(0, n + 1) * LEN * 1000;
+    };
+    const loop = (ms) => {
+      raf = requestAnimationFrame(loop);
+      if (document.hidden || !root.clientWidth) return;
+      const t = (performance.now() - t0) / 1000;
+      if (t < 0) return;
+      const i = Math.floor(t / LEN);
+      if (i !== n) {
+        n = i;
+        const line = TRY[i % TRY.length];
+        const words = line.text.split(' ');
+        const each = (LEN - 0.75) / words.length;
+        st.show({ kind: 'line', text: line.text, chorus: line.chorus, t: i * LEN, words: words.map((text, k) => ({ text, t: i * LEN + 0.3 + k * each })), sungEnd: i * LEN + LEN - 0.4 }, t);
+      }
+      st.tick(t);
+      // a drummer to go with it
+      const b = Math.floor(t * 4);
+      const hit = b !== beat;
+      if (hit) {
+        beat = b;
+        const hits = [{ k: 'h', s: 0.5 }];
+        if (b % 4 === 0) hits.push({ k: 'k', s: 0.9 });
+        if (b % 8 === 4) hits.push({ k: 's', s: 0.8 });
+        st.beat.hits({ hits, p: 0.5 });
+      }
+      if (step++ % 3 === 0) st.feel({ e: 0.55, v: 0.5, b: hit && b % 4 === 0 ? 1 : 0, lv: Array.from({ length: 28 }, (_, k) => 45 + 32 * Math.sin(t * 5 + k * 0.8) + 18 * Math.sin(t * 11 + k * 1.7)) });
+      root.style.setProperty('--beat', Math.exp(-(t % 1) * 6).toFixed(3));
+      if (st.beat.awake) st.beat.frame(ms);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => (cancelAnimationFrame(raf), st.destroy(), (stage.current = null));
+  }, []);
+  const seen = JSON.stringify(look);
+  const first = useRef(true);
+  useEffect(() => {
+    stage.current?.setPrefs(look);
+  }, [seen]);
+  // another look, pattern or layout: show it right away, not after the line
+  const big = JSON.stringify([look.style, look.patterns, look.pats, look.lays, look.amount]);
+  useEffect(() => {
+    if (!first.current) restart.current?.();
+    first.current = false;
+  }, [big]);
+  return (
+    <div className="ed-preview" aria-hidden>
+      <div ref={ref} className={'stage' + (look.glow ? ' glow' : '') + (look.pulse ? ' pulse' : '')} style={{ '--to': look.opacity, '--fxk': look.power }} />
     </div>
   );
 }

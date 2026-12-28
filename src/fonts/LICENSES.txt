@@ -1,6 +1,6 @@
 The typefaces in this folder come from the Fontsource packages on npm and are free to use, share and bundle.
-SIL Open Font License 1.1 (https://openfontlicense.org): JetBrains Mono, Space Grotesk, Pixelify Sans, Playfair Display, Fredoka, Kreon, Anton, Unbounded, Lilita One, Lalezar
-Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0): Permanent Marker
+SIL Open Font License 1.1 (https://openfontlicense.org): JetBrains Mono, Space Grotesk, Pixelify Sans, Playfair Display, Fredoka, Kreon, Anton, Unbounded, Lilita One, Lalezar, Bangers, Barlow Condensed, Overpass Mono, VT323, Fredericka the Great, Rubik Wet Paint, Audiowide, Shrikhand, Pirata One, Titan One, Alfa Slab One, Cinzel Decorative, Doto, Mochiy Pop One, Pacifico, Creepster, Baloo 2
+Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0): Permanent Marker, Special Elite
 
 == jetbrains-mono
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
@@ -22,6 +22,79 @@ Copyright 2017 The Playfair Display Project Authors (https://github.com/clausegg
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
+== bangers
+Copyright 2010 The Bangers Project Authors (https://github.com/googlefonts/bangers)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== barlow-condensed
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== overpass-mono
+Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== vt323
+Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== fredericka-the-great
+Copyright (c) 2011, Tart Workshop (a DBA of Font Diner, Inc) (www.fontdiner.com),
+with Reserved Font Name "Fredericka the Great".
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== rubik-wet-paint
+Copyright 2020 The Rubik Filtered Project Authors (https://https://github.com/NaN-xyz/Rubik-Filtered)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== audiowide
+Copyright (c) 2012, Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names "Audiowide"
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== shrikhand
+Copyright (c) 2015 Jonny Pinhorn (jonpinhorn.typedesign@gmail.com)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== pirata-one
+Copyright (c) 2012, Rodrigo Fuenzalida, Nicolas Massi (www.taip.com.ar / abc.taip.com.ar), with Reserved Font Name 'Pirata'
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== titan-one
+Copyright (c) 2011, Rodrigo Fuenzalida (www.rfuenzalida.com|hello@rfuenzalida.com),
+with Reserved Font Name Titan.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== alfa-slab-one
+Copyright 2016 The Alfa Slab One Project Authors (http://www.jmsole.cl | info@jmsole.cl), with Reserved Font Name "Alfa Slab".
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== cinzel-decorative
+Copyright (c) 2012 Natanael Gama (info@ndiscovered.com), with Reserved Font Name 'Cinzel'
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== doto
+Copyright 2024 The Doto Project Authors (https://github.com/oliverlalan/Doto)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== mochiy-pop-one
+Copyright 2020 The Mochiypop Project Authors (https://github.com/fontdasu/Mochiypop)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== special-elite
+Special Elite, by Astigmatic. Licensed under the Apache License 2.0, copied below.
+== pacifico
+Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== creepster
+Copyright (c) 2011, Font Diner, Inc (diner@fontdiner.com),
+with Reserved Font Names "Creepster"
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+== baloo-2
+Copyright 2019 The Baloo 2 Project Authors (https://github.com/EkType/Baloo2)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
 == kreon
 Copyright 2018 The Kreon Project Authors (https://github.com/googlefonts/kreon), with Reserved Font Name "Kreon"
 == fredoka

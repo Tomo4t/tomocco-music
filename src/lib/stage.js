@@ -1,9 +1,11 @@
 // The full-screen lyric show: puts the director's layouts (stagelayout.js) on the screen and keeps them alive.
 // It knows the screen from the app: a coarse map of detail / movement / colours, the open windows, the pointer.
-import { joined } from './lyricsync.js';
+import { joined, rtl } from './lyricsync.js';
 import { costMap, layoutLine, freeRects, outer, safeArea } from './stagelayout.js';
-import { LOOKS, loadLooks, lookFor, lookReady } from './looks.js';
+import { LOOKS, loadLooks, lookFor, lookForSong, lookInApp, lookReady } from './looks.js';
 import { BeatShow, plainSpots } from './beatshow.js';
+import { patternFor } from './patterns.js';
+import { actOf, special, themesOf, topTheme } from './wordacts.js';
 import { css, hex, hueOf, lch, oklab, standOut, vivid } from './contrast.js';
 
 const EASE = { out: 'cubic-bezier(0.16, 1, 0.3, 1)', back: 'cubic-bezier(0.3, 1.7, 0.45, 1)', in: 'cubic-bezier(0.6, 0, 0.9, 0.4)' };
@@ -25,6 +27,21 @@ function heldVowel(word) {
 const mixn = (a, b, t) => a + (b - a) * t;
 const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180); // distance between two hues
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+/** Small things remembered between songs: how lively each one is, and the looks of the last few. */
+const kept = (key, back) => {
+  try {
+    return JSON.parse(localStorage.getItem(key)) || back;
+  } catch {
+    return back;
+  }
+};
+const keep = (key, v) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch {}
+};
+/** Parts of a look that move together with the word (the others only frame the word being sung). */
+const WITH = /^(tape|paper|patch|panel|ears|eyes|spray|osd|glint)$/;
 
 /** How long (seconds) after its start each move has the word solid, sharp and in place: that moment lands on the beat. */
 const len = (it) => Math.max(0.15, Math.min(0.34, it.dur * 0.7));
@@ -42,6 +59,19 @@ const HIT = {
   flip: (d) => d * 0.4,
   step: () => 0.13,
   flicker: () => 0.06,
+  flap: () => 0.2,
+  print: () => 0.07,
+  write: () => 0.06,
+  scan: () => 0.1,
+  stamp: () => 0.1,
+  spin: (d) => d * 0.42,
+  swing: () => 0.11,
+  assemble: (d) => d * 0.5,
+  haunt: (d) => d * 0.42,
+  bounce: () => 0.13,
+  stretch: (d) => d * 0.34,
+  focus: (d) => d * 0.5,
+  spray: (d) => d * 0.4,
 };
 
 export class Stage {
@@ -77,7 +107,14 @@ export class Stage {
       room: (n, H) => this.room(n, H),
       mask: () => this.mask(),
       lane: () => this.lane(),
+      words: () => this.said(),
+      keep: () => this.live().concat((this.older?.items || []).filter((it) => it.el && !it.gone)).map((it) => (Math.abs(it.rot || 0) > 60 ? outer({ ...it.box, rot: it.rot }) : it.box)),
     });
+    // a song without words: each new scene of the beat show brings another pattern
+    this.beat.onScene = () => this.wordless && this.newPattern();
+    this.song = { id: '', title: '', themes: {}, energy: null };
+    this.part = 0; // which verse we're in
+    this.styles = new Map(); // the look picked for each app and song, so it never changes halfway
   }
   /** The middle of a full-screen game is where you play: nothing big there. */
   central(x, y) {
@@ -184,23 +221,29 @@ export class Stage {
   setPrefs(p) {
     this.prefs = p;
     Object.assign(this.beat.opts, { power: p.power, calm: p.calm, opacity: Math.max(0.35, p.opacity ?? 1) });
+    const was = [this.prefs_, (this.prefs_ = JSON.stringify([p.style, p.loved, p.pins]))];
+    if (was[0] !== was[1]) this.styles.clear();
+    this.bow = special(p.words);
     this.widths = null;
     this.lookName = null;
+    if (!this.line) this.chooseLook();
+    this.pattern = null;
+    this.setPattern();
   }
   /** Typeface, weight and so on of the current look (or your own text settings). */
   get type() {
     const l = LOOKS[this.lookName];
     const p = this.prefs;
-    return l ? { font: l.font, w: l.w, track: l.track, pad: l.pad, size: l.size, rot: l.rot, upper: l.upper } : { font: p.font, w: p.weight, track: p.track || 0, pad: 0, size: 1, rot: 1 };
+    return l ? { font: l.font, w: l.w, track: l.track, pad: l.pad, size: l.size, rot: l.rot, upper: l.upper, cell: l.cell } : { font: p.font, w: p.weight, track: p.track || 0, pad: 0, size: 1, rot: 1 };
   }
   /** Settle on a look for the next line. It only changes when you change app (or your setting). */
   chooseLook() {
-    const want = this.prefs.style || 'auto';
-    let k = want === 'mine' ? null : want !== 'auto' && LOOKS[want] ? want : lookFor(this.app, this.mood);
+    let k = this.styleNow();
     if (k && !lookReady(k)) k = null;
     if (k !== this.lookName) {
       this.lookName = k;
       this.widths = null;
+      this.pattern = null;
     }
     const t = this.type;
     const st = this.root.style;
@@ -209,6 +252,7 @@ export class Stage {
     st.setProperty('--trk', t.track + 'em');
     st.setProperty('--pad', t.pad + 'em');
     this.root.dataset.look = k || 'plain';
+    this.tell();
   }
   width(word) {
     this.widths = this.widths || new Map();
@@ -219,9 +263,107 @@ export class Stage {
       // (the word being sung turns italic in the editorial look: leave room for whichever is wider)
       const w = this.lookName === 'editorial' ? Math.max(at('normal'), at('italic')) : at('normal');
       v = w / 100 + t.track * [...word].length + t.pad * 2;
+      // every letter on its own piece: a piece is never narrower than its letter
+      if (t.cell && !joined.test(word)) v = [...word].reduce((a, ch) => a + Math.max(t.cell, this.ctx.measureText(ch).width / 100 + 0.14) + 0.045, 0) + t.pad * 2;
       this.widths.set(word, v);
     }
     return v;
+  }
+
+  // ---------- the song ----------
+  /** A new song, or its words have arrived: what it's about helps choose looks, patterns and layouts. */
+  setSong({ id = '', title = '', artist = '', lines = [] }) {
+    const same = this.song.id === id;
+    const themes = themesOf([title, title, ...lines]);
+    this.song = { id, title, artist, themes, energy: same ? this.song.energy : kept('tm.feel', {})[id] ?? null };
+    if (same && !lines.length) return;
+    this.theme = topTheme(themes);
+    if (!same) {
+      this.part = 0;
+      this.said_ = null;
+      this.heardFor = 0;
+      this.sum = 0;
+    }
+    if (!same || !this.line) this.styles.clear();
+    if (!this.line) this.lookName = null;
+    // every song leans towards its own few layouts
+    this.taste = {};
+    for (const k of ['poster', 'scatter', 'spread', 'spray', 'giant', 'wave', 'hero', 'tower', 'stairs', 'arch', 'badge', 'snake', 'vortex', 'cone', 'pile', 'edge']) this.taste[k] = 0.55 + ((hash(id + k) % 100) / 100) * 1.1;
+  }
+  /** What the listener asked for: a look kept for this song wins over the general setting. */
+  wish() {
+    const pin = this.prefs.pins?.[this.song.id];
+    return { style: pin?.style || this.prefs.style || 'auto', pattern: pin?.pattern || null };
+  }
+  /** The look for right now. */
+  styleNow() {
+    const want = this.wish().style;
+    if (LOOKS[want]) return want;
+    if (want === 'mine') return null;
+    const loved = (this.prefs.loved || []).filter((k) => LOOKS[k]);
+    const key = want + '|' + this.song.id + (want === 'auto' ? '|' + lookFor(this.app, this.mood) : want === 'surprise' ? '|' + this.part + (this.inChorus ? 'c' : '') : '');
+    const had = this.styles.get(key);
+    if (had) return had;
+    const last = kept('tm.looks', []);
+    const how = { loved, not: want === 'mix' ? last.slice(-Math.min(3, loved.length - 1)) : last.slice(-4) };
+    const song = want === 'surprise' ? { ...this.song, id: this.song.id + key + Math.random() } : this.song;
+    const k = want === 'auto' ? lookInApp(this.app, this.mood, song, how) : lookForSong(song, { ...how, from: want === 'mix' && loved.length ? loved : null });
+    this.styles.set(key, k);
+    if (last[last.length - 1] !== k && !this.prefs.demo) keep('tm.looks', last.concat(k).slice(-6));
+    return k;
+  }
+  /** What's on right now, for "Keep this look for this song" in the editor. */
+  tell() {
+    if (this.prefs.demo || !this.song.id) return;
+    const now = JSON.stringify({ id: this.song.id, style: this.lookName || 'mine', pattern: this.prefs.patterns === 'off' ? null : this.pattern });
+    if (now === this.told) return;
+    this.told = now;
+    try {
+      localStorage.setItem('tm.lookNow', now);
+    } catch {}
+  }
+  /** The words patterns are made of. */
+  said() {
+    const l = this.line;
+    const s = this.said_;
+    const ty = this.type;
+    const it = l && l.items[l.at];
+    const up = this.prefs.upper || ty.upper;
+    const line = s?.line || (this.song.title ? this.song.title.split(/\s+/) : []);
+    // (one object, filled in again each time: this is asked for many times a frame)
+    const o = (this.saidNow ??= {});
+    const word = it?.text || s?.word || line[0] || '';
+    Object.assign(o, { word, line, font: ty.font, w: ty.w, at: it?.el && !it.gone ? { text: it.text, x: it.box.x + it.box.w / 2, y: it.box.y + it.box.h / 2, size: it.size } : null });
+    if (up && o.up !== line) ((o.up = line), (o.upper = line.map((w) => w.toUpperCase())));
+    if (up) o.line = o.upper;
+    return o;
+  }
+  /** How much pattern there is: a hint of it under a verse, more in a chorus and when nobody sings. */
+  setPattern() {
+    const p = this.prefs;
+    const pat = this.beat.pat;
+    if (p.patterns === 'off') return pat.set(null, 0);
+    const base = this.wordless ? 0.8 : this.line ? (this.inChorus ? 0.85 : 0.5) : 0.7;
+    if (!this.pattern) this.newPattern();
+    pat.set(this.pattern, Math.min(1, base * (p.calm ? 0.55 : 1) * (0.7 + 0.3 * p.power)));
+  }
+  newPattern() {
+    const p = this.prefs;
+    this.drawn = (this.drawn || 0) + 1;
+    // the chorus always brings its own pattern back
+    const seed = hash(this.song.id + (this.wordless ? 'x' + this.drawn : this.inChorus ? 'chorus' : 'verse' + this.part));
+    const own = this.wish().pattern;
+    this.pattern = own || patternFor(this.lookName || 'sticker', { energy: this.inChorus ? Math.min(1, this.energy + 0.2) : this.energy, theme: this.theme, seed, words: !!this.said().line.length, pool: p.patterns === 'pick' ? p.pats : null });
+    if (this.wordless || !this.line) this.setPattern();
+    this.tell();
+  }
+  /** Nobody sings in this one. */
+  setWordless(on) {
+    if (on === !!this.wordless) return;
+    this.wordless = on;
+    this.pattern = null;
+    if (on) this.chooseLook();
+    this.setPattern();
   }
 
   // ---------- what the app sees ----------
@@ -229,7 +371,7 @@ export class Stage {
     const now = performance.now();
     this.recent = this.recent.filter((r) => r.until > now);
     if (s.look) this.read(s.look, s);
-    const show = this.beat.awake ? this.beat.boxes.map(([x, y, w, h]) => ({ x, y, w, h })) : [];
+    const show = this.beat.awake ? (this.beat.pat.awake ? this.beat.drawn(now) : this.beat.boxes.map(([x, y, w, h]) => ({ x, y, w, h }))) : [];
     this.own?.(this.live().map((it) => it.box).concat(show, this.ghosts, this.recent).map((r) => [r.x, r.y, r.w, r.h].map(Math.round)));
     const old = this.scene;
     this.sceneRev = (this.sceneRev || 0) + 1;
@@ -545,7 +687,7 @@ export class Stage {
    * Dark background: glowing colour. Light: rich, saturated colour. Mixed or in between: rich colour with a white sticker edge.
    * i: which word (some lines change colour from word to word).
    */
-  colours(r, big = false) {
+  colours(r, big = false, hue = null) {
     const p = this.prefs;
     const s = this.scene;
     let behind = null;
@@ -581,14 +723,14 @@ export class Stage {
     const deep = this.dark;
     const edge = deep ? lch(0.2, 0.06, this.game ? roles[1].h : roles[0].h) : [255, 255, 255];
     const make = (q, hot) => (kind === 'glow' ? vivid(q.h, behind, true, hot ? 6 : 5, q.C) : kind === 'rich' ? vivid(q.h, behind, false, 3.1, q.C) : deep ? vivid(q.h, edge, true, hot ? 7 : 6, q.C) : vivid(q.h, edge, false, 3.1, q.C));
-    const h1 = big ? roles[2] : roles[0];
+    const h1 = hue != null ? { h: hue, C: 0.28 } : big ? roles[2] : roles[0]; // ("blue" is blue)
     const h2 = roles[1];
     const best = (h) => {
       // never the same colour as what's behind it
       let c = make(h, true);
       if (!behind || kind !== 'edge') {
         const far = (q) => (behind ? Math.hypot(...oklab(q).map((v, k) => v - oklab(behind)[k])) : 1);
-        for (const o of [roles[1], roles[2], { h: h.h + 180, C: 0.2 }]) if (far(c) < 0.25) c = make(o, true);
+        if (hue == null) for (const o of [roles[1], roles[2], { h: h.h + 180, C: 0.2 }]) if (far(c) < 0.25) c = make(o, true);
       }
       return c;
     };
@@ -649,31 +791,74 @@ export class Stage {
       // the old line makes room when the first new word lands, not when we start preparing
       this.line = null;
       const style = this.exitStyle;
+      if (this.prefs.amount === 'stay') {
+        // the last line stays where it is, faintly, until the next one has been sung too
+        for (const it of old.items) it.el?.classList.add('old');
+        const older = this.older;
+        this.older = old;
+        older?.items.forEach((it) => this.exit(it, 'fade'));
+      } else
+      {
       for (const it of old.items) if (it.el && !it.gone) this.recent.push({ ...it.box, until: performance.now() + 2600 });
       setTimeout(() => old.items.forEach((it) => this.exit(it, style)), Math.max(0, Math.min(260, (entry.words[0].t - t - 0.1) * 1000)));
+      }
     }
     this.turn = (this.turn || 0) + 1;
+    // a new part of the song: the chorus starts or ends, or there was a break
+    const chorus = !!entry.chorus;
+    if (chorus !== !!this.inChorus || entry.t - (this.lastEnd ?? entry.t) > 4 || !this.turned) {
+      if (!chorus) this.part++;
+      this.inChorus = chorus;
+      this.turned = true;
+      this.pattern = null;
+    }
+    this.lastEnd = entry.sungEnd ?? entry.t + 2;
     this.chooseLook();
     const p = this.prefs;
     const ty = this.type;
     const words = entry.words.map((w) => (p.upper || ty.upper ? w.text.toUpperCase() : p.lower ? w.text.toLowerCase() : w.text));
     const durs = entry.words.map((w, i) => Math.max(0.08, (entry.words[i + 1]?.t ?? entry.sungEnd ?? w.t + 0.5) - w.t));
     const scene = this.scene || { cols: 60, rows: 37, d: new Uint8Array(2220), m: new Uint8Array(2220) };
-    const map = costMap(scene, { w: this.w, h: this.h, avoid: this.avoid, inset: scene.inset, cursor: this.cursor, art: !!this.game });
+    const map = costMap(scene, { w: this.w, h: this.h, avoid: this.avoid.concat((this.older?.items || []).filter((it) => it.el && !it.gone).map((it) => outer({ ...it.box, rot: it.rot }))), inset: scene.inset, cursor: this.cursor, art: !!this.game });
     const windows = this.windows.filter((w) => w.w < this.w * 0.985 || w.h < this.h * 0.9);
+    // which words act out their meaning, and which one matters most (yours first)
+    const acts = this.acting(entry, durs);
+    const star = acts.findIndex((a) => a?.bow) >= 0 ? acts.findIndex((a) => a?.bow) : acts.findIndex(Boolean);
     const plan = layoutLine({
+      star, one: p.amount === 'word', allow: p.lays?.length ? p.lays : null, taste: this.taste,
       words, durs, width: (w) => this.width(w), map, windows, energy: this.energy * p.power, chorus: !!entry.chorus, last: this.last,
-      max: Math.min(this.h * 0.24, p.size * 4.4) * ty.size, min: Math.max(19, p.size * 0.72 * Math.min(1, ty.size)), bold: p.where, seed: hash(entry.text + Math.round(entry.t)),
+      max: Math.min(this.h * (p.demo ? 0.42 : 0.24), p.size * 4.4) * ty.size, min: Math.max(19, p.size * 0.72 * Math.min(1, ty.size)), bold: p.where, seed: hash(entry.text + Math.round(entry.t)),
     });
     this.last = { mode: plan.mode, before: this.last?.mode, x: plan.x, y: plan.y };
-    this.line = { entry, plan, at: -1, items: plan.items.map((it, i) => ({ ...it, rot: (it.rot || 0) * ty.rot, text: words[i], dur: durs[i], t: entry.words[i].t, box: { x: it.x, y: it.y, w: it.w, h: it.h } })) };
+    this.line = { entry, plan, at: -1, items: plan.items.map((it, i) => ({ ...it, rot: (it.rot || 0) * ty.rot, text: words[i], dur: durs[i], t: entry.words[i].t, act: acts[i], box: { x: it.x, y: it.y, w: it.w, h: it.h } })) };
     // every word's move is known up front, so it can start early and land right on time
     this.moves(entry, hypeOf(this.energy, entry), plan);
-    this.exitStyle = p.calm ? 'fade' : pick(plan.mode === 'perch' ? ['fall', 'hop'] : plan.mode === 'peek' ? ['back'] : ['fly', 'shrink', 'letters', 'drift', 'fall']);
+    const ex = LOOKS[this.lookName]?.exits;
+    this.exitStyle = p.calm ? 'fade' : pick(plan.mode === 'perch' || plan.mode === 'pile' ? ['fall', 'hop'] : plan.mode === 'peek' ? ['back'] : ex && Math.random() < 0.8 ? ex : ['fly', 'shrink', 'letters', 'drift', 'fall']);
+    this.said_ = { line: words, word: words[0] };
+    this.setPattern();
     const main = this.hues()[this.game ? 1 : 0]; // the glow around the screen: always the app's main colour
     this.root.style.setProperty('--accent', css(lch(0.7, Math.min(0.2, main.C), main.h)));
     this.root.dataset.mode = plan.mode;
     this.tick(t, true);
+  }
+  /** Up to two words of a line act out what they mean (not the same one again and again), and your own words always get their bow. */
+  acting(entry, durs) {
+    const p = this.prefs;
+    const out = entry.words.map((w) => (this.bow?.(w.text) ? { ...(actOf(w.text) || { act: 'glow' }), bit: 'star', n: 12, bow: true } : null));
+    if (p.act === false || p.calm) return out;
+    const now = performance.now();
+    this.acted = (this.acted || []).filter((a) => now - a.at < 9000);
+    const can = entry.words
+      .map((w, i) => ({ i, a: out[i] ? null : actOf(w.text), v: durs[i] + w.text.length * 0.03 }))
+      .filter((c) => c.a && !this.acted.some((x) => x.word === entry.words[c.i].text.toLowerCase() && !entry.chorus))
+      .sort((a, b) => b.v - a.v)
+      .slice(0, 2);
+    for (const c of can) {
+      out[c.i] = c.a;
+      this.acted.push({ word: entry.words[c.i].text.toLowerCase(), at: now });
+    }
+    return out;
   }
   /** Each look has its own moves, and the last word of a line can come in big. */
   moves(entry, hype, plan) {
@@ -685,8 +870,9 @@ export class Stage {
     let last = -9;
     for (const it of its) {
       const arab = joined.test(it.text);
-      if (own && !(arab && own === 'type')) it.anim = it.big ? 'zoom' : own;
-      if (it.anim === 'letters' && arab) it.anim = 'pop';
+      if (own && !(arab && own === 'type')) it.anim = it.big && !LOOKS[this.lookName]?.cell && !/^(write|print|flap|scan)$/.test(own) ? 'zoom' : own;
+      if (it.hero) it.anim = own && !/^(type|print|write|flap|scan|assemble)$/.test(own) ? own : it.anim;
+      if (arab && /^(letters|flap|assemble)$/.test(it.anim)) it.anim = 'pop';
       it.d = p.calm ? 0.3 : len(it);
       it.start = Math.max(last + 0.02, it.t - (p.calm ? 0.1 : (HIT[it.anim] || HIT.pop)(it.d)));
       last = it.start;
@@ -705,35 +891,42 @@ export class Stage {
       if (l.plan.mode === 'spray' && at >= 4) this.exit(l.items[at - 4], 'fade'); // a trail the eye can follow
     }
     if (at !== l.at) {
-      l.items.forEach((it, i) => it.el && it.el.classList.toggle('cur', i === at));
+      l.items.forEach((it, i) => it.el && (it.el.classList.toggle('cur', i === at), it.el.classList.toggle('done', i < at)));
       l.at = at;
     }
   }
   enter(it, still) {
     const p = this.prefs;
     const el = document.createElement('div');
-    const c = this.colours(it.box, it.big);
-    el.className = 'st-w k-' + c.kind;
+    const c = this.colours(it.box, it.big, it.act?.hue);
+    const look = LOOKS[this.lookName];
+    const arab = joined.test(it.text);
+    el.className = 'st-w k-' + c.kind + (it.act && !p.calm ? ' a-' + it.act.act : '') + (it.act?.bow ? ' bow' : '') + (arab ? ' whole' : '') + (rtl(it.text) ? ' rtl' : '') + (look?.cell && !arab ? ' cells' : '');
     el.dataset.move = it.anim + (it.big ? '!' : '');
-    el.style.cssText = `left:${it.box.x}px;top:${it.box.y}px;width:${Math.ceil(it.w) + 2}px;height:${it.h}px;font-size:${it.size.toFixed(1)}px;--lc:${c.lc};--hl:${c.hl};--tint:${c.tint};--edge:${c.edge};--fillc:${c.fill};--fillp:${c.fill2};--rot:${(it.rot || 0).toFixed(1)}deg`;
+    el.style.cssText = `left:${it.box.x}px;top:${it.box.y}px;width:${Math.ceil(it.w) + 2}px;height:${it.h}px;font-size:${it.size.toFixed(1)}px;--lc:${c.lc};--hl:${c.hl};--tint:${c.tint};--edge:${c.edge};--fillc:${c.fill};--fillp:${c.fill2};--dur:${Math.max(0.18, Math.min(2.5, it.dur)).toFixed(2)}s;--cell:${look?.cell || 0}em;--rot:${(it.rot || 0).toFixed(1)}deg`;
     const r = document.createElement('div');
     r.className = 'st-r';
     const tx = document.createElement('div');
     tx.className = 'st-t';
     tx.dir = 'auto';
-    r.appendChild(tx);
-    this.decorate(r, it);
+    // what acts out the word's meaning moves this one, so it never gets in the way of how the word arrives or leaves
+    const act = document.createElement('div');
+    act.className = 'st-a';
+    act.appendChild(tx);
+    r.appendChild(act);
     el.appendChild(r);
-    const arab = joined.test(it.text);
-    const letters = (it.anim === 'letters' || it.anim === 'type') && !p.calm && !arab;
+    tx.dataset.t = it.text; // (for looks that draw the word in layers)
+    const letters = (/^(letters|type|flap|assemble)$/.test(it.anim) || look?.cell) && !p.calm && !arab;
+    const cells = letters || (look?.cell && !arab);
     const chars = [...it.text].map((ch) => {
-      if (!letters) return null;
+      if (!cells) return null;
       const s = document.createElement('span');
       s.textContent = ch;
       tx.appendChild(s);
       return s;
     });
-    if (!letters) tx.textContent = it.text;
+    if (!cells) tx.textContent = it.text;
+    this.decorate(act, tx, it);
     it.el = el;
     it.tx = tx;
     if (it.anim === 'drop' || it.anim === 'peek') {
@@ -745,10 +938,15 @@ export class Stage {
     this.root.appendChild(el);
     this.fitIn(it);
     if (still) return;
+    if (it.act?.bit && !p.calm && p.sparks) {
+      const wait = Math.max(0, (it.t - it.start) * 1000);
+      setTimeout(() => !it.gone && this.beat.pat.emit(it.act.bit, it.box, Math.round((it.act.n || 7) * p.power)), wait);
+    }
     const d = it.d * 1000;
     if (p.calm) return void tx.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: d, easing: EASE.out, fill: 'both' });
     if (it.big) setTimeout(() => !it.gone && this.stack(it), d * 0.45);
     const side = Math.random() < 0.5 ? -1 : 1;
+    const arabRtl = rtl(it.text);
     // how far a word may blow up around its own middle before it touches the edge of the screen
     const cx = it.box.x + it.box.w / 2;
     const cy = it.box.y + it.box.h / 2;
@@ -790,6 +988,41 @@ export class Stage {
       rise: () => tx.animate([{ opacity: 0, transform: `translateY(${em(0.7, down)}) rotate(${down > 0.5 ? 4 : 0}deg)` }, { opacity: 1, transform: 'none' }], { duration: d, easing: EASE.out, fill: 'both' }),
       letters: () => chars.forEach((s, i) => s.animate([{ opacity: 0, transform: `translateY(${i % 2 ? 0.6 : -0.6}em) scale(0.5)` }, { opacity: 1, transform: 'none' }], { duration: d, delay: (i * Math.min(260, it.dur * 450)) / chars.length, easing: EASE.back, fill: 'both' })),
       drop: () => tx.animate([{ opacity: 0, transform: `translateY(-${em(2.4, up)})`, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' }, { opacity: 1, transform: 'translateY(0) scale(1.12, 0.8)', offset: 0.5, easing: 'ease-out' }, { transform: 'translateY(-0.22em) scale(0.97, 1.05)', offset: 0.75, easing: 'ease-in' }, { opacity: 1, transform: 'none' }], { duration: 300, fill: 'both' }),
+      flap: () =>
+        chars.forEach((s, i) => {
+          // little boards turning over until the right letter comes up
+          const right = s.textContent;
+          const turns = 2 + (i % 3);
+          s.style.minWidth = s.offsetWidth / it.size + 'em';
+          for (let k = 0; k < turns; k++) setTimeout(() => (s.textContent = k === turns - 1 ? right : pick([...'ABEHKMNORSTUXZ047'])), k * 48 + i * 9);
+          s.animate([{ transform: 'perspective(3em) rotateX(-88deg)' }, { transform: 'none' }], { duration: 48, iterations: turns, delay: i * 9, easing: 'ease-out' });
+        }),
+      print: () => tx.animate([{ clipPath: `inset(-20% ${arabRtl ? '-5%' : '100%'} -20% ${arabRtl ? '100%' : '-5%'})` }, { clipPath: 'inset(-20% -5%)' }], { duration: Math.min(300, Math.max(110, it.dur * 600)), easing: `steps(${Math.min(12, Math.max(3, it.text.length))}, end)`, fill: 'backwards' }),
+      write: () => tx.animate([{ clipPath: `inset(-60% ${arabRtl ? '-30%' : '100%'} -60% ${arabRtl ? '100%' : '-30%'})` }, { clipPath: 'inset(-60% -30%)' }], { duration: Math.min(800, Math.max(200, it.dur * 850)), easing: 'cubic-bezier(0.3, 0.4, 0.5, 1)', fill: 'backwards' }),
+      scan: () => tx.animate([{ clipPath: 'inset(-10% -5% -10% 100%)' }, { clipPath: 'inset(-10% -5%)' }], { duration: 230, easing: 'steps(9, end)', fill: 'backwards' }),
+      stamp: () => {
+        tx.animate([{ opacity: 0, transform: `scale(${Math.min(1.9, room).toFixed(2)}) rotate(${side * 7}deg)` }, { opacity: 1, transform: 'scale(0.93)', offset: 0.45, easing: 'ease-out' }, { opacity: 1, transform: 'none' }], { duration: 230, easing: 'cubic-bezier(0.5, 0, 0.9, 0.5)', fill: 'backwards' });
+        setTimeout(() => !it.gone && this.beat.pat.emit('dust', it.box, 5), 105);
+      },
+      spin: () => tx.animate([{ opacity: 0, transform: `perspective(7em) rotateY(${side * 200}deg) scale(0.6)` }, { opacity: 1, offset: 0.35 }, { opacity: 1, transform: `perspective(7em) rotateY(${side * -16}deg)`, offset: 0.7 }, { opacity: 1, transform: 'none' }], { duration: d * 1.25, easing: EASE.out, fill: 'backwards' }),
+      swing: () => {
+        tx.style.transformOrigin = '50% -30%';
+        tx.animate([{ opacity: 0, transform: `rotate(${side * 34}deg)` }, { opacity: 1, transform: `rotate(${side * -4}deg)`, offset: 0.16 }, { transform: `rotate(${side * -13}deg)`, offset: 0.32 }, { transform: `rotate(${side * 8}deg)`, offset: 0.55 }, { transform: `rotate(${side * -4}deg)`, offset: 0.78 }, { transform: 'none' }], { duration: 760, easing: 'ease-in-out', fill: 'backwards' });
+      },
+      assemble: () =>
+        chars.forEach((s, i) => {
+          const a = Math.random() * 6.28;
+          const far = 0.9 + Math.random() * 1.1;
+          s.animate([{ opacity: 0, transform: `translate(${(Math.cos(a) * Math.min(far, free(Math.cos(a)) + 0.3)).toFixed(2)}em, ${(Math.sin(a) * Math.min(far, Math.sin(a) < 0 ? up : down)).toFixed(2)}em) rotate(${((Math.random() - 0.5) * 200).toFixed(0)}deg) scale(0.7)` }, { opacity: 1, offset: 0.4 }, { opacity: 1, transform: 'none' }], { duration: d * 1.1, delay: (i * Math.min(140, it.dur * 250)) / chars.length, easing: EASE.out, fill: 'backwards' });
+        }),
+      haunt: () => tx.animate([{ opacity: 0, filter: 'blur(0.22em)', transform: `translateY(${em(0.3, down)}) scale(1.12, 1.3) skewX(${side * 9}deg)` }, { opacity: 0.8, filter: 'blur(0.05em)', transform: 'scale(1.04, 0.95)', offset: 0.45 }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: d * 1.1, easing: 'ease-out', fill: 'backwards' }),
+      bounce: () => tx.animate([{ opacity: 0, transform: `translateY(-${em(1.1, up)}) scale(0.9, 1.1)`, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' }, { opacity: 1, transform: 'scale(1.2, 0.72)', offset: 0.27, easing: 'cubic-bezier(0.1, 0.6, 0.4, 1)' }, { transform: `translateY(-${em(0.34, up)}) scale(0.93, 1.1)`, offset: 0.52, easing: 'cubic-bezier(0.6, 0, 0.9, 0.5)' }, { transform: 'scale(1.1, 0.88)', offset: 0.76, easing: 'ease-out' }, { opacity: 1, transform: 'none' }], { duration: 500, fill: 'backwards' }),
+      stretch: () => tx.animate([{ opacity: 0, transform: `scale(${Math.min(2, room).toFixed(2)}, 0.15)` }, { opacity: 1, transform: 'scale(0.78, 1.28)', offset: 0.36 }, { opacity: 1, transform: 'scale(1.09, 0.91)', offset: 0.64 }, { opacity: 1, transform: 'none' }], { duration: d * 1.2, easing: 'ease-out', fill: 'backwards' }),
+      focus: () => tx.animate([{ opacity: 0, filter: 'blur(0.32em)', transform: `scale(${Math.min(1.3, room).toFixed(2)})` }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: d, easing: EASE.out, fill: 'backwards' }),
+      spray: () => {
+        tx.animate([{ opacity: 0, filter: 'blur(0.18em)', transform: 'scale(0.92)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: d, easing: EASE.out, fill: 'backwards' });
+        this.beat.pat.emit('dust', it.box, 6);
+      },
       peek: () => {
         const w = it.near;
         const from = w ? (it.clip > 0 ? it.box.x - (w.x + w.w) : w.x - it.box.x - it.w) : 0;
@@ -828,8 +1061,15 @@ export class Stage {
     if (Math.abs(dx) > 1 || Math.abs(dy) > 1) this.move(it, dx, dy);
   }
   /** The extra parts of a look: a cursor, a selection box, a highlighter swipe, a speech bubble… */
-  decorate(r, it) {
+  decorate(r, tx, it) {
     const kind = LOOKS[this.lookName]?.deco;
+    if (it.act?.bow) {
+      // one of your words: a little crown of light over it
+      const b = document.createElement('i');
+      b.className = 'st-bow';
+      b.innerHTML = '<svg viewBox="0 0 40 24"><path d="M4 21 L1 5 L12 12 L20 1 L28 12 L39 5 L36 21 Z"/></svg>';
+      r.appendChild(b);
+    }
     if (!kind || kind === 'hard' || kind === 'tube' || kind === 'sticker') return;
     const d = document.createElement('i');
     d.className = 'st-d d-' + kind;
@@ -841,7 +1081,27 @@ export class Stage {
     }
     if (kind === 'quest') d.innerHTML = '<b></b>';
     if (kind === 'stroke') d.innerHTML = '<svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M1 8 C 18 2, 34 11, 52 6 S 84 3, 99 7" pathLength="1"/></svg>';
-    r.insertBefore(d, r.firstChild);
+    if (kind === 'ellipse') d.innerHTML = '<svg viewBox="0 0 100 40" preserveAspectRatio="none"><path pathLength="1" d="M12 26 C -4 6, 40 0, 62 3 S 108 16, 90 29 S 28 42, 9 28 S 20 5, 58 5"/></svg>';
+    if (kind === 'swash') d.innerHTML = '<svg viewBox="0 0 100 20" preserveAspectRatio="none"><path pathLength="1" d="M2 9 C 22 16, 46 3, 66 7 S 100 13, 97 5 S 74 12, 62 17"/></svg>';
+    if (kind === 'stars') {
+      // a constellation of its own for every word
+      const R = (i) => (hash(it.text + i) % 100) / 100;
+      const n = Math.max(3, Math.min(7, [...it.text].length));
+      const pts = Array.from({ length: n }, (_, i) => [((i + 0.2 + R(i) * 0.6) / n) * 100, i % 2 ? 88 + R(i + 9) * 24 : -12 - R(i + 9) * 22]);
+      d.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline pathLength="1" points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}"/></svg>` + pts.map(([x, y], i) => `<b style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;--k:${i}"></b>`).join('');
+    }
+    if (kind === 'spray') d.innerHTML = [0.18, 0.47, 0.79].map((x, i) => `<b style="left:${(x * 100 + (hash(it.text + i) % 12) - 6).toFixed(0)}%;--len:${(0.3 + (hash(it.text + 'l' + i) % 50) / 100).toFixed(2)}em;--k:${i}"></b>`).join('');
+    if (kind === 'eyes' || kind === 'ears') {
+      d.innerHTML = '<b></b><b></b>';
+      if (kind === 'eyes' && !(it.size > 60 && (it.big || it.hero || this.turn % 3 === 0))) return; // (they only turn up now and then)
+    }
+    if (kind === 'osd') {
+      if (!(it.i === 0 && it.size > 40)) return;
+      d.textContent = this.inChorus ? 'REC ●' : 'PLAY ▶';
+    }
+    if (kind === 'gothic') d.innerHTML = '<b></b><b></b>';
+    const into = WITH.test(kind) ? tx : r;
+    into.insertBefore(d, into.firstChild);
   }
   exit(it, how) {
     if (!it.el || it.gone) return;
@@ -858,6 +1118,12 @@ export class Stage {
     this.recent.push({ ...it.box, until: performance.now() + 2600 });
     const { el, tx } = it;
     const k = Math.random();
+    const p = this.prefs;
+    if (!p.calm && (how === 'dust' || how === 'boom')) this.beat.pat.emit(how === 'boom' ? 'spark' : 'dust', it.box, how === 'boom' ? 5 : 9);
+    const letters = how === 'scatter' ? [...tx.children].filter((c) => c.tagName === 'SPAN') : [];
+    if (how === 'scatter' && !letters.length) how = 'fall';
+    // (a word that grows on its way out stays on the screen)
+    const grow = Math.max(1.05, Math.min(2.4, (Math.min(q.x + q.w / 2, this.w - q.x - q.w / 2) * 2) / (q.w + 6), (Math.min(q.y + q.h / 2, this.h - q.y - q.h / 2) * 2) / (q.h + 6)));
     const X = {
       swap: [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `scale(${k < 0.5 ? 1.5 : 0.5})` }],
       fade: [{ opacity: 1 }, { opacity: 0 }],
@@ -868,20 +1134,32 @@ export class Stage {
       hop: [{ opacity: 1, transform: 'none' }, { opacity: 1, transform: 'translateY(-0.5em)', offset: 0.35 }, { opacity: 0, transform: 'translateY(1.6em)' }],
       back: [{ transform: 'none' }, { transform: `translateX(${-(it.clip || 1) * (it.w + 500)}px)` }],
       letters: [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(1.3) translateY(-0.3em)' }],
+      boom: [{ opacity: 1, transform: 'none' }, { opacity: 1, transform: 'scale(0.86)', offset: 0.3 }, { opacity: 0, transform: `scale(${Math.min(1.7, grow).toFixed(2)}) rotate(${((k - 0.5) * 16).toFixed(0)}deg)` }],
+      sweep: [{ clipPath: 'inset(-30% -20%)' }, { clipPath: rtl(it.text) ? 'inset(-30% 110% -30% -20%)' : 'inset(-30% -20% -30% 110%)' }],
+      dust: [{ opacity: 1, filter: 'blur(0)', transform: 'none' }, { opacity: 0, filter: 'blur(0.14em)', transform: `translateY(-0.25em) scale(1.06)` }],
+      melt: [{ opacity: 1, transform: 'none', transformOrigin: '50% 0%' }, { opacity: 1, transform: `scale(0.97, 1.25) skewX(${((k - 0.5) * 8).toFixed(1)}deg)`, transformOrigin: '50% 0%', offset: 0.45 }, { opacity: 0, transform: `translateY(0.5em) scale(0.86, 1.7) skewX(${((k - 0.5) * 16).toFixed(1)}deg)`, transformOrigin: '50% 0%' }],
+      zoomby: [{ opacity: 1, transform: 'none', filter: 'blur(0)' }, { opacity: 0, transform: `scale(${grow.toFixed(2)})`, filter: 'blur(0.05em)' }],
+      static: [{ opacity: 1, transform: 'none', clipPath: 'inset(-10%)' }, { opacity: 0.8, transform: 'translateX(0.2em)', clipPath: 'inset(10% -20% 48% -20%)', offset: 0.3 }, { opacity: 0.9, transform: 'translateX(-0.3em)', clipPath: 'inset(52% -20% 14% -20%)', offset: 0.55 }, { opacity: 0.4, transform: 'translateX(0.1em)', clipPath: 'inset(44% -20% 50% -20%)', offset: 0.8 }, { opacity: 0, clipPath: 'inset(50% -20% 50% -20%)' }],
+      scatter: [{ opacity: 1 }, { opacity: 0 }],
     };
+    for (const s of letters) s.animate([{ transform: 'none' }, { transform: `translate(${((Math.random() - 0.5) * 2.4).toFixed(2)}em, ${(0.3 + Math.random() * 1.6).toFixed(2)}em) rotate(${((Math.random() - 0.5) * 260).toFixed(0)}deg)` }], { duration: 560, easing: 'cubic-bezier(0.4, 0, 0.9, 0.7)', fill: 'forwards' });
     const ms = how === 'swap' ? 190 : 420 + k * 180;
-    const a = tx.animate(X[how] || X.fade, { duration: ms, delay: how === 'swap' ? 0 : it.i * 22, easing: how === 'fall' || how === 'back' ? EASE.in : 'ease-in', fill: 'both' });
+    const a = tx.animate(X[how] || X.fade, { duration: ms, delay: how === 'swap' ? 0 : it.i * 22, easing: how === 'static' ? 'steps(1, end)' : how === 'fall' || how === 'back' ? EASE.in : 'ease-in', fill: 'both' });
     this.leaving.add(el);
     a.onfinish = a.oncancel = () => (el.remove(), this.leaving.delete(el));
   }
   exitLine() {
     const l = this.line;
+    this.older?.items.forEach((it) => this.exit(it, 'fade'));
+    this.older = null;
     if (!l) return;
     for (const it of l.items) this.exit(it, this.exitStyle);
     this.line = null;
+    this.setPattern();
   }
   clear() {
-    this.line = null;
+    this.line = this.older = null;
+    this.beat.pat.bits.length = 0;
     this.root.querySelectorAll('.st-w, .st-bit, .st-ring').forEach((e) => e.remove());
     this.leaving.clear();
     this.bits = 0;
@@ -917,6 +1195,16 @@ export class Stage {
   feel(f) {
     this.beat.level(f);
     this.energy += (f.e - this.energy) * 0.03;
+    // after half a minute we know how lively this song is: remembered for the next time it plays
+    if (this.song.id && f.e > 0.02) {
+      this.sum = (this.sum || 0) + f.e;
+      if (++this.heardFor === 800 || this.heardFor === 3000) {
+        const all = kept('tm.feel', {});
+        delete all[this.song.id];
+        all[this.song.id] = +(this.sum / this.heardFor).toFixed(2);
+        keep('tm.feel', Object.fromEntries(Object.entries(all).slice(-400)));
+      }
+    }
     const l = this.line;
     const it = l && l.items[l.at];
     if (it?.el && !it.gone) {

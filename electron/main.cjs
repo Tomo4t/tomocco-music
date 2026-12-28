@@ -1699,14 +1699,14 @@ function placeLyricsEditor() {
   x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - w - 8));
   let y = b.y - EDIT_H - 10;
   // the side is chosen for the opened-up editor, so it never jumps when "Fine-tune" opens
-  const above = b.y - 430 > wa.y || b.y - wa.y > wa.y + wa.height - b.y - b.height;
+  const above = b.y - (settings.lyrics.roam ? 600 : 430) > wa.y || b.y - wa.y > wa.y + wa.height - b.y - b.height;
   if (!above) y = b.y + b.height + 10;
   y = Math.max(wa.y + 4, y);
   if (lyrEdit.side !== above) {
     lyrEdit.side = above;
     lyrEdit.webContents.send('lyrics:prefs', { editSide: above ? 'above' : 'below' });
   }
-  if (y + EDIT_H > wa.y + wa.height) y = Math.max(wa.y + 4, b.y + 10);
+  if (y + EDIT_H > wa.y + wa.height) y = Math.max(wa.y + 4, Math.min(b.y + 10, wa.y + wa.height - EDIT_H - 4));
   lyrEdit.setBounds({ x, y, width: w, height: EDIT_H });
 }
 function syncLyricsEditor() {
@@ -2211,6 +2211,22 @@ function setLyricsPref(p) {
   if (['anywhere', 'empty'].includes(p.where)) clean.where = p.where;
   if (['screen', 'song', 'mine'].includes(p.palette)) clean.palette = p.palette;
   if (typeof p.style === 'string' && /^[a-z]{2,12}$/.test(p.style)) clean.style = p.style;
+  // the full-screen show, made personal: favourite looks, patterns, layouts, special words, and looks kept for single songs
+  const names = (l, max) => [...new Set(l.filter((k) => typeof k === 'string' && /^[a-z]{2,12}$/.test(k)))].slice(0, max);
+  if (Array.isArray(p.loved)) clean.loved = names(p.loved, 60);
+  if (Array.isArray(p.pats)) clean.pats = names(p.pats, 60);
+  if (Array.isArray(p.lays)) clean.lays = names(p.lays, 40);
+  if (['auto', 'pick', 'off'].includes(p.patterns)) clean.patterns = p.patterns;
+  if (['word', 'line', 'stay'].includes(p.amount)) clean.amount = p.amount;
+  if (typeof p.act === 'boolean') clean.act = p.act;
+  if (typeof p.words === 'string') clean.words = p.words.slice(0, 400);
+  if (p.pin && typeof p.pin.id === 'string' && /^[\w:.-]{1,120}$/.test(p.pin.id)) {
+    const pins = { ...(L.pins || {}) };
+    delete pins[p.pin.id];
+    const ok = (k) => typeof k === 'string' && /^[a-z]{2,12}$/.test(k);
+    if (ok(p.pin.style) || ok(p.pin.pattern)) pins[p.pin.id] = { ...(ok(p.pin.style) ? { style: p.pin.style } : {}), ...(ok(p.pin.pattern) ? { pattern: p.pin.pattern } : {}) };
+    clean.pins = Object.fromEntries(Object.entries(pins).slice(-500)); // the newest 500 songs
+  }
   if (['normal', 'upper', 'lower'].includes(p.textCase)) clean.textCase = p.textCase;
   if (p.tracking != null) clean.tracking = num(p.tracking, -4, 12);
   if (p.radius != null) clean.radius = num(p.radius, 0, 40);
@@ -2386,7 +2402,7 @@ ipcMain.on('lbadge:click', (e) => {
 ipcMain.on('lyrics:editsize', (e, w, h) => {
   if (!lyrEdit || lyrEdit.isDestroyed() || e.sender !== lyrEdit.webContents) return;
   const nw = Math.max(200, Math.min(1400, Math.ceil(Number(w) || 0) + 16));
-  const nh = Math.max(40, Math.min(520, Math.ceil(Number(h) || 0) + 16));
+  const nh = Math.max(40, Math.min(660, Math.ceil(Number(h) || 0) + 16));
   if (nw !== EDIT_W || nh !== EDIT_H) {
     EDIT_W = nw;
     EDIT_H = nh;
