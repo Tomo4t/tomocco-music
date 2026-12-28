@@ -73,15 +73,37 @@ try {
   await W(1500);
   const song = (title, id) => main(`tm.sendPlayerState({track:{title:${JSON.stringify(title)},artists:[{name:'Tomocco'}],videoId:'${id}'},playing:true,time:0,at:Date.now(),duration:200,volume:1,upNext:[],playlists:[]})`);
   const looks = [['comic', 'halftone'], ['karaoke', 'lasers'], ['chrome', 'warp'], ['led', 'skyline'], ['groovy', 'bloom'], ['paper', 'petals']];
+  // (first the way it was before the patterns, to compare the frames with)
+  await main(`tm.setLyrics({style:'neon',patterns:'off'})`);
+  await song('Just for warming up', 'checkfirst');
+  await W(2500);
+  await song('Just for comparing', 'checkplain');
+  await W(1200);
+  say('     old look, no pattern: frames', await ly(FRAMES));
   for (const [k, pat] of looks) {
     await main(`tm.setLyrics({style:'${k}',patterns:'pick',pats:['${pat}']})`);
+    await song('Love me like a shooting star', 'check' + k);
+    await W(1200);
+    const f = await ly(FRAMES);
     await song('Love me like a shooting star', 'check' + k);
     await W(2600);
     const r = JSON.parse(await ly(`JSON.stringify({look:document.querySelector('.stage')?.dataset.look,words:document.querySelectorAll('.st-w').length,size:innerWidth+'x'+innerHeight,screen:screen.width+'x'+screen.height,now:localStorage.getItem('tm.lookNow'),font:[...document.fonts].filter(x=>x.status==='loaded').length})`));
     pic('show-' + k); // (the title leaves again after a few seconds)
-    const f = await ly(FRAMES);
     ok('look ' + k, r.look === k && r.words > 0, `${r.words} words, ${r.size} of ${r.screen}, ${r.font} fonts, frames ${f}`);
   }
+  // every pattern: do the frames keep coming?
+  const all = Object.keys((await import(new URL('../src/lib/patterns.js', import.meta.url))).PATTERNS);
+  const short = FRAMES.replaceAll('2500', '1200').replace('2.5)', '1.2)');
+  await main("tm.setLyrics({style:'sticker'})");
+  const rows = [];
+  for (const k of all) {
+    await main(`tm.setLyrics({patterns:'pick',pats:['${k}']})`);
+    await song('Every pattern once', 'check' + k);
+    await W(900);
+    rows.push([k, JSON.parse(await ly(short))]);
+  }
+  say('     patterns, frames a second: ' + rows.map(([k, f]) => `${k} ${f.fps}`).join(', '));
+  say('     patterns, slow frames in ms: ' + rows.map(([k, f]) => `${k} ${f.slow}`).join(', '));
   // personal settings go in and come back after a restart
   await main(`tm.setLyrics({style:'mix',loved:['comic','chalk'],lays:['arch','tower'],amount:'stay',act:false,words:'Recco, moon',pin:{id:'checksong1',style:'gothic',pattern:'web'},pats:['web','<b>'],patterns:'auto'})`);
   await W(1200);
