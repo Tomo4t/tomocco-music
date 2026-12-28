@@ -1,0 +1,31 @@
+29 looks, 30 patterns, 18 layouts
+ok   look terminal stairs spray 4 5  rain
+ok   look blueprint stairs spray 5 5  ridges
+ok   look arcade stairs spray 5 5  tiles
+ok   look editorial stairs spray 5 5  orbit
+ok   look quest stairs spray 5 5  embers
+ok   look bubble stairs spray 5 5  bubbles
+ok   look cinema stairs spray 5 5  tunnel
+ok   look neon stairs spray 5 5  skyline
+ok   look sticker stairs spray 5 5  party
+ok   look marker stairs spray 5 5  spiral
+ok   look comic stairs spray 5 5  echoes
+ok   look cutout stairs spray 5 5  flipwall
+ok   look karaoke stairs spray 5 5  lasers
+ok   look flap stairs spray 5 5  tunnel
+ok   look label stairs spray 5 5  tiles
+ok   look vhs stairs spray 5 5  horizon
+ok   look chalk stairs spray 5 5  orbit
+ok   look graffiti stairs spray 5 5  wallpaper
+ok   look chrome stairs spray 5 5  kaleido
+ok   look groovy stairs spray 5 5  spiral
+ok   look gothic stairs spray 5 5  embers
+ok   look liquid stairs spray 5 5  ribbon
+ok   look patch stairs spray 5 5  tiles
+ok   look stars stairs spray 5 5  warp
+ok   look led stairs spray 5 5  rain
+ok   look kawaii stairs spray 5 5  party
+ok   look paper stairs spray 5 5  petals
+ok   look script stairs spray 5 5  hearts
+ok   look spooky stairs spray 5 5  storm
+no errors
