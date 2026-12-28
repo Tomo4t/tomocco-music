@@ -1,0 +1,7 @@
+29 looks, 30 patterns, 18 layouts
+film clip-1-match-the-song 1818 pictures, 152 a second
+film clip-3-over-an-app 1889 pictures, 158 a second
+film clip-4-comic 640 pictures, 107 a second
+film clip-5-karaoke 700 pictures, 117 a second
+film clip-8-flap 762 pictures, 127 a second
+no errors
