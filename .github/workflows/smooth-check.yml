@@ -1,0 +1,39 @@
+name: Is the lyrics show smooth
+# the version people have now (main) and this branch, on the same machine, one after the other: every late frame and why
+on:
+  push:
+    branches: [lyrics-looks]
+  workflow_dispatch:
+concurrency:
+  group: smooth-check-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  smooth:
+    if: "contains(github.event.head_commit.message, '[smooth]') || github.event_name == 'workflow_dispatch'"
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-latest, macos-15, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: main, path: before }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && node scripts/prep-koffi.mjs && npx vite build
+        shell: bash
+      - run: cd before && npm ci --no-audit --no-fund --ignore-scripts && node scripts/prep-koffi.mjs && npx vite build
+        shell: bash
+      - run: node scripts/smoothcheck.mjs smooth before=before new=.
+        env: { TRACE: 'neon \+ pattern|bubble|comic' }
+      - name: Keep the numbers
+        if: always()
+        shell: bash
+        env: { NAME: "smooth-${{ matrix.os }}", DIR: smooth, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"

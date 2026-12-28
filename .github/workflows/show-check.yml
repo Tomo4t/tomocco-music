@@ -12,7 +12,7 @@ permissions:
   contents: write
 jobs:
   show:
-    if: "!contains(github.event.head_commit.message, '[only app]')"
+    if: "!contains(github.event.head_commit.message, '[only app]') && !contains(github.event.head_commit.message, '[smooth]')"
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +44,7 @@ jobs:
           git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
   app:
+    if: "!contains(github.event.head_commit.message, '[smooth]')"
     strategy:
       fail-fast: false
       matrix: { os: [windows-latest, macos-latest] }
@@ -66,7 +67,7 @@ jobs:
           git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
   layout:
-    if: "!contains(github.event.head_commit.message, '[only app]')"
+    if: "!contains(github.event.head_commit.message, '[only app]') && !contains(github.event.head_commit.message, '[smooth]')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
