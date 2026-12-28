@@ -1,0 +1,25 @@
+     old look, no pattern: frames {"fps":62,"mid":15.6,"slow":15.7,"worst":31.3}
+ok   look comic 6 words, 1024x768 of 1024x768, 30 fonts, frames {"fps":63,"mid":15.6,"slow":15.7,"worst":31.3}
+ok   look karaoke 6 words, 1024x768 of 1024x768, 30 fonts, frames {"fps":52,"mid":15.6,"slow":31.3,"worst":46.9}
+ok   look chrome 6 words, 1024x768 of 1024x768, 30 fonts, frames {"fps":64,"mid":15.6,"slow":15.7,"worst":15.7}
+ok   look led 6 words, 1024x768 of 1024x768, 30 fonts, frames {"fps":64,"mid":15.6,"slow":15.7,"worst":15.8}
+ok   look groovy 6 words, 1024x768 of 1024x768, 30 fonts, frames {"fps":64,"mid":15.6,"slow":15.7,"worst":15.7}
+ok   look paper 6 words, 1024x768 of 1024x768, 30 fonts, frames {"fps":64,"mid":15.6,"slow":15.7,"worst":15.8}
+     patterns, frames a second: echoes 64, wallpaper 64, kaleido 64, tunnel 64, ribbon 63, rain 64, orbit 64, flipwall 64, spiral 64, ridges 64, warp 64, bloom 64, horizon 64, fireflies 64, snow 64, petals 64, spiro 64, lasers 64, bubbles 64, skyline 64, web 64, halftone 64, discs 64, aurora 57, hearts 64, storm 64, embers 64, tiles 64, sea 64, party 64
+     patterns, slow frames in ms: echoes 15.7, wallpaper 15.7, kaleido 15.7, tunnel 15.7, ribbon 15.7, rain 15.7, orbit 15.7, flipwall 15.7, spiral 15.7, ridges 15.7, warp 15.7, bloom 15.7, horizon 15.7, fireflies 15.7, snow 15.7, petals 15.7, spiro 15.7, lasers 15.7, bubbles 15.7, skyline 15.7, web 15.7, halftone 15.7, discs 15.7, aurora 31.3, hearts 15.7, storm 15.7, embers 15.7, tiles 15.7, sea 15.7, party 15.7
+ok   kept after a restart ["mix",["comic","chalk"],["arch","tower"],"stay",false,"Recco, moon"]
+ok   a song keeps its own look {"checksong1":{"style":"gothic","pattern":"web"}}
+ok   nonsense is not stored ["web"]
+ok   and it is used gothic
+ok   editor {"cards":34,"hearts":2,"words":5,"cut":0,"size":"676x401"}
+ok   all of the editor fits its window -8
+ok   still running 
+no errors
+
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/2022f964-375f-43c9-998f-217a8ef890a6
+
+2026-12-28T18:19:18.523Z 1.9.11 win32 last run ended without quitting: version 1.9.11, started 2026-12-28T18:17:11.702Z, crash reports since then: none
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/c75ada30-12bb-4243-bc4c-bd3ced2f3035
