@@ -38,6 +38,7 @@ function inspect(rootSel) {
   const things = [];
   for (const e of root.querySelectorAll('*')) {
     if (e.closest('svg') && e.tagName !== 'svg') continue;
+    if (e.closest('[data-show], .ed-look')) continue; // the moving preview, and what scrolls by in the gallery
     const inter = e.matches('button, a, input, select, textarea, [role=button], .progress, .track-row, .chip, .switch');
     const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     if (!inter && !own) continue;
@@ -105,6 +106,7 @@ function inspect(rootSel) {
   }
   // whole blocks spilling sideways
   for (const e of root.querySelectorAll('*')) {
+    if (e.closest('[data-show]')) continue;
     const s = getComputedStyle(e);
     if (e.clientWidth > 40 && e.scrollWidth > e.clientWidth + 2 && s.overflowX === 'visible' && s.display !== 'inline' && shown(e) && !e.closest('svg')) {
       const kid = [...e.children].find((k) => k.getBoundingClientRect().right > e.getBoundingClientRect().right + 2);
@@ -213,7 +215,7 @@ const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [
         const st = `editor ${w} ${t || 'closed'}${roam ? ' show' : ''}`;
         if (only && !only.test(st)) continue;
         // the gallery scrolls and has arrows floating over it on purpose
-        const l = (await e.evaluate(inspect, '.lyo-edit')).filter((x) => !/ed-arrow|ed-card/.test(x));
+        const l = (await e.evaluate(inspect, '.lyo-edit')).filter((x) => !/ed-arrow|ed-card|ed-look|ed-heart/.test(x));
         note(st, l);
         if (l.length && out) await e.screenshot({ path: `${out}/${st.replace(/\W+/g, '_')}.png` });
       }

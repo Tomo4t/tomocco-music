@@ -673,9 +673,41 @@ export class Stage {
       this.ghost(ch, { x, y: it.box.y, size: it.size * (0.8 + Math.random() * 0.5), rot: it.rot || 0, color: this.ink(it, i % 2), op: 0.27 + Math.random() * 0.2, life: 3.2 + Math.random() * 3, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 10, vr: (Math.random() - 0.5) * 40, grow: 0.03, line: Math.random() < 0.35 });
     });
   }
-  /** Edit classic: outlined copies stacked above and below a big word. */
+  /** Edit classic: outlined copies of a big word. Each look has its own few ways to do it, so they don't all look alike. */
   stack(it) {
     const a = this.area();
+    const ways = LOOKS[this.lookName]?.echo || ['stack', 'trail', 'fan', 'sides', 'grow', 'none'];
+    const how = ways[(this.turn + (hash(this.song.id) % 7)) % ways.length];
+    if (how === 'none') return;
+    const b = it.box;
+    const put = (i, g) => {
+      const x = g.x ?? b.x;
+      const y = g.y ?? b.y;
+      if (x < a.l - b.w * 0.5 || x + b.w > a.r + b.w * 0.5 || y < a.t || y + b.h > a.b) return;
+      setTimeout(() => !it.gone && this.copy(it, { line: true, life: 1.15, op: 0.7 / (1 + i * 0.45), ...g }), 40 + i * 60);
+    };
+    if (how === 'trail') {
+      // a slanted trail behind it
+      const dir = b.x + b.w / 2 > this.w / 2 ? -1 : 1;
+      const up = b.y + b.h / 2 > this.h / 2 ? -1 : 1;
+      for (let i = 0; i < 5; i++) put(i, { x: b.x + dir * (i + 1) * it.size * 0.2, y: b.y + up * (i + 1) * it.size * 0.24, vx: dir * 22, vy: up * 26 });
+      return;
+    }
+    if (how === 'fan') {
+      // spread out like cards in a hand
+      for (const [i, r] of [[0, -9], [0, 9], [1, -18], [1, 18]]) put(i, { rot: (it.rot || 0) + r, vr: r * 0.9, y: b.y - Math.abs(r) * it.size * 0.004, vy: 9 });
+      return;
+    }
+    if (how === 'sides') {
+      // the same word again to the left and right, all the way out
+      for (const [i, k] of [[0, -1], [0, 1], [1, -2], [1, 2]]) put(i, { x: b.x + k * (b.w + it.size * 0.24), vx: k * 34, vy: 9 });
+      return;
+    }
+    if (how === 'grow') {
+      // rings of itself, each one larger
+      for (let i = 0; i < 3; i++) put(i, { grow: 0.5 + i * 0.45, life: 0.95, vy: 9 });
+      return;
+    }
     for (const k of [-1, 1, -2, 2]) {
       const y = it.box.y + k * it.size * 0.86;
       if (y < a.t || y + it.box.h > a.b) continue;

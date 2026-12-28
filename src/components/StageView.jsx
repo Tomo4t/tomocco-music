@@ -173,7 +173,7 @@ export function StagePreview({ prefs: p, font }) {
     first.current = false;
   }, [big]);
   return (
-    <div className="ed-preview" aria-hidden>
+    <div className="ed-preview" data-show aria-hidden>
       <div ref={ref} className={'stage' + (look.glow ? ' glow' : '') + (look.pulse ? ' pulse' : '')} style={{ '--to': look.opacity, '--fxk': look.power }} />
     </div>
   );

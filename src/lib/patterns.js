@@ -9,6 +9,7 @@ const mix = (a, b, t) => a + (b - a) * t;
 const rnd = (a = 1, b) => (b == null ? Math.random() * a : a + Math.random() * (b - a));
 const frac = (v) => v - Math.floor(v);
 /** A fixed random number 0..1 for a number: the same cell always gets the same one. */
+const FIRE = ['255,122,36', '255,196,72', '226,58,34']; // orange, yellow, red
 const chance = (n) => frac(Math.sin(n * 127.1 + 11.7) * 43758.5453);
 const smooth = (t) => t * t * (3 - 2 * t);
 /** Soft hills between -1 and 1. */
@@ -299,12 +300,11 @@ export const PATTERNS = {
         // slices, thinner toward the bottom
         const a = y0 - r + (r * i) / 9;
         const b = a + (r / 9) * (1 - i * 0.075);
-        const wa = Math.sqrt(Math.max(0, r * r - (y0 - a) ** 2));
-        const wb = Math.sqrt(Math.max(0, r * r - (y0 - b) ** 2));
-        g.moveTo(w / 2 - wa, a);
-        g.lineTo(w / 2 + wa, a);
-        g.lineTo(w / 2 + wb, b);
-        g.lineTo(w / 2 - wb, b);
+        const qa = Math.asin(clamp((y0 - a) / r));
+        const qb = Math.asin(clamp((y0 - b) / r));
+        g.moveTo(w / 2 + Math.cos(qb) * r, b);
+        g.arc(w / 2, y0, r, -qb, -qa, true);
+        g.arc(w / 2, y0, r, Math.PI + qa, Math.PI + qb, true);
         g.closePath();
       }
       g.fillStyle = q;
@@ -327,7 +327,7 @@ export const PATTERNS = {
     name: 'Fireflies', mood: 0.15,
     draw(p, { w, h, W }) {
       const n = p.lite ? 26 : 54;
-      const l = (p.st.l ??= Array.from({ length: n }, (_, i) => ({ x: rnd(w), y: rnd(h), a: rnd(TAU), s: rnd(2, 5), c: i % 3, k: rnd(TAU), hot: 0 })));
+      const l = (p.st.l ??= Array.from({ length: n }, (_, i) => ({ x: rnd(w), y: rnd(h), a: rnd(TAU), s: rnd(3.5, 8), c: i % 3, k: rnd(TAU), hot: 0 })));
       if (p.beat('k') || p.beat('s')) for (const o of l) if (Math.random() < 0.35) o.hot = 1;
       for (const o of l) {
         o.a += (Math.random() - 0.5) * p.dt * 5;
@@ -335,7 +335,7 @@ export const PATTERNS = {
         o.x = (o.x + Math.cos(o.a) * v * p.dt + w) % w;
         o.y = (o.y + Math.sin(o.a) * v * p.dt + h) % h;
         o.hot *= Math.exp(-p.dt * 2);
-        p.glow(o.x, o.y, o.s * (3.4 + o.hot * 5), o.c, W * (0.3 + 0.35 * Math.sin(p.t * 1.6 + o.k) + o.hot * 0.7));
+        p.glow(o.x, o.y, o.s * (4.6 + o.hot * 5), o.c, W * (0.45 + 0.4 * Math.sin(p.t * 1.6 + o.k) + o.hot * 0.7));
         p.dot(o.x, o.y, o.s * (0.7 + o.hot * 0.5), o.c, W * (0.65 + o.hot * 0.35));
       }
     },
@@ -572,7 +572,7 @@ export const PATTERNS = {
     name: 'Northern lights', mood: 0.1,
     draw(p, { w, h, W }) {
       const g = p.g;
-      const n = p.lite ? 50 : 110;
+      const n = p.lite ? 70 : 190;
       for (let c = 0; c < 3; c++) {
         const y0 = h * (0.3 + c * 0.14);
         const top = [];
@@ -597,10 +597,10 @@ export const PATTERNS = {
         });
         g.globalAlpha = clamp(W * 0.62);
         const sw = w / n;
-        for (let i = 0; i < n; i++) g.drawImage(strip, 1, 0, 2, 128, i * sw, top[i][1] - top[i][2] * 1.5, sw + 0.5, top[i][2] * 1.5 + h * 0.09);
+        for (let i = 0; i < n; i++) g.drawImage(strip, 1, 0, 2, 128, Math.round(i * sw), top[i][1] - top[i][2] * 1.5, Math.round((i + 1) * sw) - Math.round(i * sw), top[i][2] * 1.5 + h * 0.09);
         g.globalAlpha = 1;
         // rays
-        p.stroke(c, W * 0.22, 1.4, (g) => { for (let i = 1; i < n; i += 5) (g.moveTo(top[i][0], top[i][1]), g.lineTo(top[i][0] + 4, top[i][1] - top[i][2] * 0.92)); });
+        p.stroke(c, W * 0.22, 1.4, (g) => { for (let i = 1; i < n; i += 9) (g.moveTo(top[i][0], top[i][1]), g.lineTo(top[i][0] + 4, top[i][1] - top[i][2] * 0.92)); });
       }
       p.markArea(0, 0, w, h * 0.72);
     },
@@ -624,13 +624,13 @@ export const PATTERNS = {
     draw(p, { w, h, W }) {
       const n = p.lite ? 60 : 130;
       const l = (p.st.l ??= Array.from({ length: n }, () => ({ x: rnd(w * 1.2), y: rnd(h), v: rnd(0.8, 1.3) })));
-      p.stroke(0, W * 0.85, 2.2, (g) => {
+      p.stroke(0, Math.min(1, W * 1.1), 2.6, (g) => {
         for (const o of l) {
           o.y += 1150 * o.v * p.dt;
           o.x -= 250 * o.v * p.dt;
           if (o.y > h) ((o.y = -40), (o.x = rnd(w * 1.25)));
           g.moveTo(o.x, o.y);
-          g.lineTo(o.x + 10 * o.v, o.y - 46 * o.v);
+          g.lineTo(o.x + 14 * o.v, o.y - 66 * o.v);
           p.mark(o.x, o.y - 12, 14);
         }
       });
@@ -657,7 +657,7 @@ export const PATTERNS = {
       const l = (p.st.l ??= []);
       const most = p.lite ? 50 : 120;
       const more = p.dt * (22 + p.e * 60) + (p.beat('k') ? 9 : 0);
-      for (let i = 0; i < more && l.length < most; i++) if (Math.random() < more) l.push({ x: rnd(w), y: h + 6, vx: rnd(-20, 20), vy: rnd(-190, -80), s: rnd(1.5, 4.6), k: rnd(TAU), age: 0, life: rnd(2, 5), c: Math.random() < 0.6 ? 0 : 2 });
+      for (let i = 0; i < more && l.length < most; i++) if (Math.random() < more) l.push({ x: rnd(w), y: h + 6, vx: rnd(-20, 20), vy: rnd(-190, -80), s: rnd(1.5, 4.6), k: rnd(TAU), age: 0, life: rnd(2, 5), c: Math.random() < 0.55 ? FIRE[0] : Math.random() < 0.6 ? FIRE[1] : 2 });
       for (const o of l) {
         o.age += p.dt;
         o.x += (o.vx + Math.sin(p.t * 2.1 + o.k) * 34) * p.dt;
@@ -668,18 +668,18 @@ export const PATTERNS = {
       }
       p.st.l = l.filter((o) => o.age < o.life && o.y > -10);
       // the fire itself, low along the bottom
-      p.shape(0, W * 0.3, (g) => {
+      for (const [c, a, tall, m] of [[FIRE[2], 0.4, 1.5, 21], [FIRE[0], 0.5, 1, 29], [FIRE[1], 0.6, 0.5, 37]]) p.shape(c, W * a, (g) => {
         g.moveTo(0, h + 5);
-        const m = 34; // tongues of fire, each with its own height
+        // tongues of fire, each with its own height
         for (let i = 0; i < m; i++) {
           const x = (i / m) * w;
-          const up = h * (0.03 + 0.1 * Math.abs(hills(i * 1.9, p.t * 2.6 + i)) * (0.5 + p.v[(i * 3) % 28] + p.th * 0.5));
+          const up = h * tall * (0.03 + 0.1 * Math.abs(hills(i * 1.9 + m, p.t * 2.6 + i)) * (0.5 + p.v[(i * 3) % 28] + p.th * 0.5));
           g.quadraticCurveTo(x + (w / m) * 0.45, h - up * 0.35, x + (w / m) * (0.5 + 0.25 * Math.sin(p.t * 5 + i)), h - up);
           g.quadraticCurveTo(x + (w / m) * 0.6, h - up * 0.3, x + w / m, h - h * 0.012);
         }
         g.lineTo(w, h + 5);
       });
-      p.markArea(0, h * 0.9, w, h * 0.1);
+      p.markArea(0, h * 0.84, w, h * 0.16);
     },
   },
   tiles: {
@@ -767,9 +767,12 @@ export function patternFor(look, { energy = 0.5, theme = null, seed = 0, words =
   if (pool?.length) return pool[seed % pool.length];
   const list = (FITS[look] || Object.keys(PATTERNS)).filter((k) => words || !PATTERNS[k].words);
   const more = { love: 'hearts', fire: 'embers', cold: 'snow', rain: 'storm', night: 'web', sea: 'sea', party: 'party', city: 'skyline', flower: 'petals', dream: 'aurora', sky: 'aurora', break: 'storm' }[theme];
+  // what the words are about turns up in some parts of the song, not in all of them
+  const about = chance(seed + 5) < 0.4 ? 0.8 : 0;
+  for (const c of look) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
   let best = null;
-  [...list, ...(more && !list.includes(more) ? [more] : [])].forEach((k, i) => {
-    const v = 1 - Math.abs(PATTERNS[k].mood - energy) * 0.9 - i * 0.06 + chance(seed + i * 17) * 0.8 + (k === more ? 0.7 : 0);
+  [...list, ...(more && about && !list.includes(more) ? [more] : [])].forEach((k, i) => {
+    const v = 1 - Math.abs(PATTERNS[k].mood - energy) * 0.9 - i * 0.03 + chance((seed % 9973) + i * 17) * 0.9 + (k === more ? about : 0);
     if (!best || v > best.v) best = { k, v };
   });
   return best?.k || 'ridges';
@@ -813,8 +816,9 @@ export class Patterns {
   }
 
   // ---------- what patterns draw with ----------
+  /** c: one of the show's three colours (0..2), or a colour of its own as 'r,g,b'. */
   ink(c, a) {
-    return this.s.ink(c, a);
+    return typeof c === 'string' ? `rgba(${c},${clamp(a).toFixed(3)})` : this.s.ink(c, a);
   }
   mark(x, y, r = 0) {
     this.s.markSeen(x, y, r);
@@ -918,6 +922,7 @@ export class Patterns {
   }
   tone(c) {
     // colours drift slowly: a new picture only once it's visibly different
+    if (typeof c === 'string') return '';
     return this.s.rgb[c].split(',').map((v) => v >> 4).join('.');
   }
   sprite(key, make) {

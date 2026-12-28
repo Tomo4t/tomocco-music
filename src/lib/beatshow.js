@@ -309,8 +309,14 @@ export class BeatShow {
     for (const b of this.env.keep?.() || []) {
       const cw = w / m.cols;
       const ch = h / m.rows;
-      for (let y = Math.max(0, Math.floor((b.y - ch * 0.4) / ch)); y <= Math.min(m.rows - 1, Math.floor((b.y + b.h + ch * 0.4) / ch)); y++)
-        for (let x = Math.max(0, Math.floor((b.x - cw * 0.4) / cw)); x <= Math.min(m.cols - 1, Math.floor((b.x + b.w + cw * 0.4) / cw)); x++) calm[y * m.cols + x] = 0.16;
+      // (softly, and rounder than the word's box: no dark rectangle behind it)
+      const [mx, my, rx, ry] = [(b.x + b.w / 2) / cw, (b.y + b.h / 2) / ch, b.w / 2 / cw, b.h / 2 / ch];
+      for (let y = Math.max(0, Math.floor(my - ry - 3)); y <= Math.min(m.rows - 1, my + ry + 3); y++)
+        for (let x = Math.max(0, Math.floor(mx - rx - 3)); x <= Math.min(m.cols - 1, mx + rx + 3); x++) {
+          const d = Math.hypot(Math.max(0, Math.abs(x + 0.5 - mx) - rx * 0.8), Math.max(0, Math.abs(y + 0.5 - my) - ry * 0.7));
+          const i = y * m.cols + x;
+          calm[i] = Math.min(calm[i], 0.3 + 0.7 * clamp(d / 3.2) ** 1.3);
+        }
     }
     // closes quickly, opens slowly
     for (let i = 0; i < n; i++) {

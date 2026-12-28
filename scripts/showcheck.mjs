@@ -181,7 +181,7 @@ function pageSetup({ slow, init, desk }) {
   };
   addEventListener('load', () => setTimeout(() => location.hash === '#lyrics' && window.__desk(desk), 400));
   setInterval(() => window.__scene && window.__mockScene?.(window.__scene()), 1000);
-  window.__set = (p) => window.__mockLyr?.({ ...window.__base, pins: {}, loved: [], ...p });
+  window.__set = (p) => window.__mockLyr?.({ ...window.__base, pins: {}, loved: [], patterns: 'auto', pats: [], lays: [], words: '', amount: 'line', act: true, rest: false, ...p });
 }
 
 /** Words that stick out of the screen or lie over each other, and what's on. */
@@ -246,6 +246,8 @@ try {
       say(i.off.length ? 'FAIL' : 'ok  ', 'personal', k, i.look, i.mode, i.words, JSON.parse(i.now || '{}').pattern, i.off.join(' '));
     }
     // paused: everything leaves
+    await p.run(() => (__set({ style: 'song' }), __play(12.95)));
+    await W(2500);
     await p.run(() => __pause());
     await p.run(() => __mockLyr({ rest: true }));
     await W(3000);

@@ -1986,9 +1986,9 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .stage[data-look='kawaii'] .st-w .st-t { color: var(--lc); -webkit-text-stroke: 0.17em #fff; text-shadow: 0 0.09em 0 rgba(var(--tint), 0.55); }
 .stage[data-look='kawaii'] .st-w.cur .st-t { color: var(--hl); }
 .stage[data-look='kawaii'] .st-w.k-edge .st-t { color: var(--fillp); } .stage[data-look='kawaii'] .st-w.k-edge.cur .st-t { color: var(--fillc); }
-.d-ears { inset: auto; left: 8%; right: 8%; top: -0.2em; height: 0.5em; opacity: 0; }
-.d-ears b { position: absolute; bottom: 0; width: 0.46em; height: 0.44em; background: var(--fillc); border: 0.05em solid #fff; border-radius: 0.36em 0.06em 0 0.06em; }
-.d-ears b:first-child { left: 0; rotate: -8deg; transform-origin: 50% 100%; } .d-ears b:last-child { right: 0; scale: -1 1; rotate: 8deg; transform-origin: 50% 100%; }
+.d-ears { inset: auto; left: 2%; right: 2%; top: -0.17em; height: 0.46em; opacity: 0; z-index: -1; }
+.d-ears b { position: absolute; bottom: 0; width: 0.42em; height: 0.42em; background: linear-gradient(135deg, transparent 0 34%, #ffb3cf 34% 100%) 0.02em 0.03em / 64% 64% no-repeat content-box, var(--fillc); border: 0.05em solid #fff; border-radius: 0.1em 0.5em 0.1em 0.5em; }
+.d-ears b:first-child { left: 0; rotate: 12deg; transform-origin: 50% 100%; } .d-ears b:last-child { right: 0; scale: -1 1; rotate: -12deg; transform-origin: 50% 100%; }
 .st-w.cur .d-ears { opacity: 1; }
 .st-w.cur .d-ears b { animation: stEar 0.5s cubic-bezier(0.3, 1.7, 0.5, 1); }
 @keyframes stEar { from { transform: scaleY(0); } 60% { transform: scaleY(1.15) rotate(6deg); } to { transform: none; } }
@@ -2032,9 +2032,9 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .st-w.a-glow .st-a { animation: aGlow 1.1s ease-in-out 3 alternate; }
 @keyframes aGlow { from { filter: brightness(1); transform: none; } to { filter: brightness(1.28); transform: scale(1.05); } }
 .st-w.a-lift .st-a { animation: aLift 2.2s cubic-bezier(0.3, 0, 0.4, 1) 0.15s both; }
-@keyframes aLift { from { transform: none; } to { transform: translateY(-0.42em) rotate(-3deg); } }
+@keyframes aLift { from { transform: none; } to { transform: translateY(-0.2em) rotate(-3deg); } }
 .st-w.a-tumble .st-a { animation: aTumble 1.1s cubic-bezier(0.5, 0, 0.8, 0.5) 0.22s both; transform-origin: 0 100%; }
-@keyframes aTumble { 0% { transform: none; } 62% { transform: translateY(0.24em) rotate(13deg); animation-timing-function: ease-out; } 78% { transform: translateY(0.22em) rotate(8deg); } 100% { transform: translateY(0.24em) rotate(10.5deg); } }
+@keyframes aTumble { 0% { transform: none; } 62% { transform: translateY(0.1em) rotate(9deg); animation-timing-function: ease-out; } 78% { transform: translateY(0.08em) rotate(5deg); } 100% { transform: translateY(0.1em) rotate(7deg); } }
 .st-w.a-leave .st-a { animation: aLeave 2.3s ease-in 0.45s both; }
 @keyframes aLeave { from { transform: none; opacity: 1; filter: blur(0); } to { transform: translateX(0.4em) scale(0.86); opacity: 0.22; filter: blur(0.03em); } }
 .st-w.a-crack .st-a { animation: aCrack 0.5s steps(1, end) 1; }

@@ -12,7 +12,7 @@ permissions:
   contents: write
 jobs:
   show:
-    if: "!contains(github.event.head_commit.message, '[only windows]')"
+    if: "!contains(github.event.head_commit.message, '[only app]')"
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +30,8 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - if: startsWith(matrix.name, 'clips')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
       - run: npx vite build
       - run: node scripts/showcheck.mjs show "${{ matrix.parts }}"
         env: { ONLY: "${{ matrix.only }}" }
@@ -41,8 +43,30 @@ jobs:
           cd "$DIR" && rm -rf .profile .f-* .git && git init -q -b k && git add -A
           git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
+  app:
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/prep-koffi.mjs && npx vite build
+        shell: bash
+      - run: node scripts/appcheck.mjs show
+      - name: Keep the pictures
+        if: always()
+        shell: bash
+        env: { NAME: "app-${{ matrix.os }}", DIR: show, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .profile .f-* .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "pictures of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
   layout:
-    if: "!contains(github.event.head_commit.message, '[only windows]')"
+    if: "!contains(github.event.head_commit.message, '[only app]')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
