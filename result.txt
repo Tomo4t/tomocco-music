@@ -1,0 +1,56 @@
+machine darwin arm64 Apple M1 (Virtual) 3 cores
+  before: got ready for the looks: 1517 ms, null
+  round 1 before nothing playing        48 a second, 109 late, worst 37 ms  
+  round 1 before neon, no pattern       46 a second, 18 late, worst 846 ms 10:118 128:162 290:322 612:98 826:282 1627:67 7814:846 8660:134 | ours: 7823:859 (js 0, layout 1)  / -601:317 (js 0, layout 1)  / 312:306 (js 0, layout 1) 
+  round 1 before bubble, no pattern     56 a second, 10 late, worst 261 ms 5776:261 6054:67 6437:66 6803:150 | ours: 5793:255 (js 0, layout 2)  / 6806:166 (js 0, layout 1)  / 6423:80 (js 0, layout 0) 
+  round 1 before sticker, no pattern    51 a second, 14 late, worst 267 ms 447:149 1262:183 2763:200 3113:184 5745:184 6796:267 7362:68 8930:85 | ours: 6798:272 (js 0, layout 1)  / 2766:214 (js 0, layout 0)  / 5747:195 (js 0, layout 1) 
+  new: got ready for the looks: 13671 ms, 29|30|Chrome/156.0.8078.159#29
+  round 1 new   nothing playing        52 a second, 74 late, worst 36 ms  
+  round 1 new   neon, no pattern       53 a second, 14 late, worst 299 ms 4628:299 5811:283 7928:233 | ours: 4629:303 (js 0, layout 0)  / 5812:289 (js 0, layout 0)  / 7930:235 (js 0, layout 0) 
+  round 1 new   bubble, no pattern     54 a second, 24 late, worst 217 ms 2693:217 3245:99 3344:82 4231:63 4410:67 5646:131 8827:64 | ours: 2695:232 (js 0, layout 0)  / 3278:153 (js 0, layout 0)  / 5642:76 (js 0, layout 1) 
+  round 1 new   sticker, no pattern    56 a second, 17 late, worst 316 ms 6152:316 7286:70 | ours: 6155:326 (js 0, layout 0)  / 7272:85 (js 0, layout 35)  / 5006:61 (js 0, layout 32) 
+  round 1 new   neon + pattern         60 a second, 2 late, worst 38 ms  | ours: 8725:52 (js 0, layout 0) 
+  round 1 new   sticker + pattern      60 a second, 4 late, worst 40 ms  
+  round 1 new   comic + pattern        58 a second, 7 late, worst 266 ms 7748:266 | ours: 7752:282 (js 0, layout 0) 
+  round 1 new   karaoke + pattern      57 a second, 7 late, worst 65 ms 265:65 | ours: -210:485 (js 0, layout 1)  / 276:76 (js 0, layout 1)  / 4470:57 (js 0, layout 1) 
+  round 1 new   chrome + pattern       60 a second, 1 late, worst 32 ms  
+  round 1 new   groovy + pattern       60 a second, 4 late, worst 44 ms  
+  round 1 new   graffiti + pattern     56 a second, 24 late, worst 83 ms 2719:83 5670:65 | ours: 3077:89 (js 0, layout 0)  / 5684:73 (js 0, layout 1)  / 2723:72 (js 0, layout 3) 
+  round 1 new   led + pattern          57 a second, 8 late, worst 350 ms 2822:66 3039:350 | ours: 3041:374 (js 0, layout 1)  / -293:302 (js 0, layout 0)  / 2813:66 (js 0, layout 0) 
+  round 1 new   surprise me            57 a second, 14 late, worst 200 ms 4317:67 6818:200 | ours: 6822:203 (js 0, layout 0)  / 4319:76 (js 0, layout 1) 
+  round 2 new   nothing playing        49 a second, 98 late, worst 42 ms  
+  round 2 new   neon, no pattern       48 a second, 53 late, worst 133 ms 116:132 432:133 748:86 998:65 5780:68 6249:66 7022:61 7247:70 | ours: -621:500 (js 0, layout 50)  / 420:128 (js 0, layout 1)  / 131:119 (js 0, layout 1) 
+  round 2 new   bubble, no pattern     51 a second, 41 late, worst 132 ms 528:73 4396:132 4831:85 4915:90 5181:98 5279:103 5382:97 5479:102 | ours: 4861:165 (js 0, layout 0)  / 5440:134 (js 0, layout 0)  / 5871:120 (js 0, layout 3) 
+  round 2 new   sticker, no pattern    58 a second, 13 late, worst 133 ms 3244:133 4915:65 | ours: 3233:159 (js 0, layout 0)  / 4214:50 (js 0, layout 0) 
+  round 2 new   neon + pattern         59 a second, 9 late, worst 66 ms 113:62 7815:66 | ours: 7798:90 (js 0, layout 2)  / 116:63 (js 0, layout 1)  / 182:52 (js 0, layout 0) 
+  round 2 new   sticker + pattern      59 a second, 4 late, worst 56 ms  | ours: 3996:74 (js 0, layout 0) 
+  round 2 new   comic + pattern        59 a second, 9 late, worst 53 ms  | ours: 4265:53 (js 0, layout 1) 
+  round 2 new   karaoke + pattern      59 a second, 10 late, worst 84 ms 7245:84 | ours: -136:117 (js 0, layout 2)  / 7269:62 (js 0, layout 0)  / 7133:53 (js 0, layout 0) 
+  round 2 new   chrome + pattern       57 a second, 9 late, worst 282 ms 5961:282 | ours: 5965:293 (js 0, layout 1)  / 3266:62 (js 0, layout 0) 
+  round 2 new   groovy + pattern       60 a second, 1 late, worst 30 ms  
+  round 2 new   graffiti + pattern     60 a second, 3 late, worst 50 ms  | ours: 5742:55 (js 0, layout 0) 
+  round 2 new   led + pattern          59 a second, 10 late, worst 51 ms  | ours: 2959:60 (js 0, layout 0)  / 3210:51 (js 0, layout 0) 
+  round 2 new   surprise me            50 a second, 50 late, worst 119 ms 1955:67 2022:82 2203:69 2355:66 2489:64 2753:119 2990:63 3154:66 | ours: 5848:119 (js 0, layout 24)  / 2041:80 (js 0, layout 3)  / 2816:76 (js 0, layout 2) 
+  round 2 before nothing playing        50 a second, 88 late, worst 40 ms  
+  round 2 before neon, no pattern       51 a second, 37 late, worst 138 ms 474:67 807:67 907:66 2774:84 5753:138 5890:83 5974:85 6091:67 | ours: 5761:145 (js 0, layout 2)  / 2760:99 (js 0, layout 2)  / 5906:91 (js 0, layout 1) 
+  round 2 before bubble, no pattern     53 a second, 35 late, worst 100 ms 5271:84 5674:70 5973:67 6055:67 6121:100 6221:84 7290:84 8323:83 | ours: 5668:93 (js 0, layout 1)  / 6228:83 (js 0, layout 1)  / 7289:82 (js 0, layout 1) 
+  round 2 before sticker, no pattern    52 a second, 31 late, worst 132 ms 5787:102 6373:66 7570:64 7694:99 7839:81 7956:100 8070:102 8172:132 | ours: 8214:112 (js 0, layout 1)  / 5772:111 (js 0, layout 1)  / 8064:107 (js 0, layout 1) 
+
+TOGETHER (late = a frame that took over 25 ms, stall = over 60 ms)
+nothing playing        before 49.2 frames/s  late 109.4 per 10 s  stalls 0.0 per 10 s  worst 40 ms  our own slowest 0 ms
+nothing playing        new   50.4 frames/s  late 95.6 per 10 s  stalls 0.0 per 10 s  worst 42 ms  our own slowest 0 ms
+neon, no pattern       before 48.7 frames/s  late 30.6 per 10 s  stalls 11.7 per 10 s  worst 846 ms  our own slowest 3 ms
+neon, no pattern       new   50.7 frames/s  late 37.2 per 10 s  stalls 8.9 per 10 s  worst 299 ms  our own slowest 50 ms
+bubble, no pattern     before 54.4 frames/s  late 25.0 per 10 s  stalls 6.7 per 10 s  worst 261 ms  our own slowest 3 ms
+bubble, no pattern     new   52.5 frames/s  late 36.1 per 10 s  stalls 8.9 per 10 s  worst 217 ms  our own slowest 25 ms
+sticker, no pattern    before 51.8 frames/s  late 25.0 per 10 s  stalls 10.0 per 10 s  worst 267 ms  our own slowest 3 ms
+sticker, no pattern    new   57.1 frames/s  late 16.7 per 10 s  stalls 2.2 per 10 s  worst 316 ms  our own slowest 35 ms
+neon + pattern         new   59.2 frames/s  late 6.1 per 10 s  stalls 1.1 per 10 s  worst 66 ms  our own slowest 2 ms
+sticker + pattern      new   59.5 frames/s  late 4.4 per 10 s  stalls 0.0 per 10 s  worst 56 ms  our own slowest 0 ms
+comic + pattern        new   58.6 frames/s  late 8.9 per 10 s  stalls 0.6 per 10 s  worst 266 ms  our own slowest 1 ms
+karaoke + pattern      new   57.9 frames/s  late 9.4 per 10 s  stalls 1.1 per 10 s  worst 84 ms  our own slowest 2 ms
+chrome + pattern       new   58.4 frames/s  late 5.6 per 10 s  stalls 0.6 per 10 s  worst 282 ms  our own slowest 1 ms
+groovy + pattern       new   59.7 frames/s  late 2.8 per 10 s  stalls 0.0 per 10 s  worst 44 ms  our own slowest 0 ms
+graffiti + pattern     new   57.9 frames/s  late 15.0 per 10 s  stalls 1.1 per 10 s  worst 83 ms  our own slowest 19 ms
+led + pattern          new   57.8 frames/s  late 10.0 per 10 s  stalls 1.1 per 10 s  worst 350 ms  our own slowest 1 ms
+surprise me            new   53.6 frames/s  late 35.6 per 10 s  stalls 8.3 per 10 s  worst 200 ms  our own slowest 24 ms
