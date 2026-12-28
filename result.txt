@@ -1,0 +1,19 @@
+ok   look comic 6 words, 1024x768 of 1024x768, 29 fonts, frames {"fps":48,"mid":16.7,"slow":17.8,"worst":483.8}
+ok   look karaoke 6 words, 1024x768 of 1024x768, 29 fonts, frames {"fps":52,"mid":16.7,"slow":17.7,"worst":316.9}
+ok   look chrome 1 words, 1024x768 of 1024x768, 29 fonts, frames {"fps":34,"mid":16.7,"slow":33.4,"worst":416}
+ok   look led 6 words, 1024x768 of 1024x768, 29 fonts, frames {"fps":57,"mid":16.7,"slow":17.9,"worst":133.5}
+ok   look groovy 6 words, 1024x768 of 1024x768, 29 fonts, frames {"fps":52,"mid":16.7,"slow":20.1,"worst":250}
+ok   look paper 6 words, 1024x768 of 1024x768, 29 fonts, frames {"fps":48,"mid":16.7,"slow":28.8,"worst":182.3}
+ok   kept after a restart ["mix",["comic","chalk"],["arch","tower"],"stay",false,"Recco, moon"]
+ok   a song keeps its own look {"checksong1":{"style":"gothic","pattern":"web"}}
+ok   nonsense is not stored ["web"]
+ok   and it is used gothic
+ok   editor {"cards":34,"hearts":2,"words":5,"cut":0,"size":"676x399"}
+ok   all of the editor fits its window -8
+ok   still running 
+no errors
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/8e608d86-59c2-45a5-afcc-537a5d044db7
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/2d88273f-0f46-4701-84cd-cad8ba0ab0aa
