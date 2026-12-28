@@ -1,0 +1,5 @@
+29 looks, 30 patterns, 18 layouts
+film clip-2-surprise-me 2112 pictures, 118 a second
+film clip-6-graffiti 620 pictures, 104 a second
+film clip-7-stars 739 pictures, 124 a second
+no errors
