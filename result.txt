@@ -1,0 +1,40 @@
+29 looks, 30 patterns, 18 layouts
+ok   layout poster poster 6 
+ok   layout scatter scatter 6 
+ok   layout spread spread 6 
+ok   layout spray spray 5 
+ok   layout giant giant 1 
+ok   layout wave wave 6 
+ok   layout perch poster 6 
+ok   layout peek peek 6 
+ok   layout hero hero 6 
+ok   layout tower tower 6 
+ok   layout stairs stairs 6 
+ok   layout arch arch 6 
+ok   layout badge badge 6 
+ok   layout snake snake 6 
+ok   layout vortex vortex 6 
+ok   layout cone cone 6 
+ok   layout pile pile 6 
+ok   layout edge edge 6 
+ok   personal auto led stairs 6 rain 
+ok   personal web kawaii spray 5 party 
+ok   personal game quest spray 5 embers 
+ok   personal song neon stairs 6 skyline 
+ok   personal mix comic spray 5 storm 
+ok   personal one led giant 1 rain 
+ok   personal stay led spray 5 rain 
+ok   personal special marker cone 6 spiral 
+ok   personal noact marker cone 6 spiral 
+ok   personal calm flap cone 6 tunnel 
+ok   personal off flap cone 6  
+ok   personal pinned gothic spray 5 web 
+ok   no lettering changes in plain sight {"seen":58,"changed":0,"now":"gothic"}
+ok   editor Fine-tune
+ok   editor Patterns
+ok   editor I’ll pick
+ok   editor Words
+ok   editor Place
+ok   editor Effects
+ok   editor Timing
+no errors
