@@ -1,0 +1,56 @@
+machine win32 x64 AMD EPYC 9V74 80-Core Processor                 4 cores
+  before: got ready for the looks: 1609 ms, null
+  round 1 before nothing playing        64 a second, 0 late, worst 0 ms  
+  round 1 before neon, no pattern       64 a second, 0 late, worst 0 ms  
+  round 1 before bubble, no pattern     64 a second, 0 late, worst 0 ms  
+  round 1 before sticker, no pattern    64 a second, 0 late, worst 0 ms  
+  new: got ready for the looks: 7493 ms, 29|30|Chrome/156.0.8078.159#29
+  round 1 new   nothing playing        64 a second, 0 late, worst 0 ms  
+  round 1 new   neon, no pattern       64 a second, 0 late, worst 0 ms  
+  round 1 new   bubble, no pattern     64 a second, 0 late, worst 0 ms  
+  round 1 new   sticker, no pattern    64 a second, 0 late, worst 0 ms  
+  round 1 new   neon + pattern         64 a second, 0 late, worst 0 ms  
+  round 1 new   sticker + pattern      64 a second, 0 late, worst 0 ms  
+  round 1 new   comic + pattern        63 a second, 3 late, worst 63 ms 5593:63 | ours: 5584:66 (js 0, layout 0) 
+  round 1 new   karaoke + pattern      64 a second, 1 late, worst 31 ms  
+  round 1 new   chrome + pattern       64 a second, 2 late, worst 31 ms  
+  round 1 new   groovy + pattern       64 a second, 0 late, worst 0 ms  
+  round 1 new   graffiti + pattern     64 a second, 2 late, worst 31 ms  
+  round 1 new   led + pattern          64 a second, 1 late, worst 31 ms  
+  round 1 new   surprise me            64 a second, 0 late, worst 0 ms  
+  round 2 new   nothing playing        1 a second, 9 late, worst 1000 ms 41:1000 1040:1000 2041:1000 3041:1000 4041:1000 5041:1000 6041:1000 7040:1000 | ours: 2041:1001 (js 0, layout 0)  / 6041:1001 (js 0, layout 0)  / 41:1000 (js 0, layout 0) 
+  round 2 new   neon, no pattern       64 a second, 0 late, worst 0 ms  
+  round 2 new   bubble, no pattern     64 a second, 0 late, worst 0 ms  
+  round 2 new   sticker, no pattern    64 a second, 0 late, worst 0 ms  
+  round 2 new   neon + pattern         64 a second, 0 late, worst 0 ms  
+  round 2 new   sticker + pattern      64 a second, 0 late, worst 0 ms  
+  round 2 new   comic + pattern        64 a second, 1 late, worst 31 ms  
+  round 2 new   karaoke + pattern      64 a second, 1 late, worst 31 ms  
+  round 2 new   chrome + pattern       64 a second, 0 late, worst 0 ms  
+  round 2 new   groovy + pattern       64 a second, 0 late, worst 0 ms  
+  round 2 new   graffiti + pattern     64 a second, 1 late, worst 31 ms  
+  round 2 new   led + pattern          64 a second, 0 late, worst 0 ms  
+  round 2 new   surprise me            64 a second, 0 late, worst 0 ms  
+  round 2 before nothing playing        1 a second, 9 late, worst 1000 ms 31:1000 1031:1000 2031:1000 3031:1000 4031:1000 5031:1000 6031:1000 7031:1000 | ours: 1032:1001 (js 0, layout 0)  / 2033:1000 (js 0, layout 0)  / 3033:1000 (js 0, layout 0) 
+  round 2 before neon, no pattern       64 a second, 0 late, worst 0 ms  
+  round 2 before bubble, no pattern     64 a second, 0 late, worst 0 ms  
+  round 2 before sticker, no pattern    64 a second, 0 late, worst 0 ms  
+
+TOGETHER (late = a frame that took over 25 ms, stall = over 60 ms)
+nothing playing        before 32.6 frames/s  late 5.0 per 10 s  stalls 5.0 per 10 s  worst 1000 ms  our own slowest 0 ms
+nothing playing        new   32.5 frames/s  late 5.0 per 10 s  stalls 5.0 per 10 s  worst 1000 ms  our own slowest 0 ms
+neon, no pattern       before 64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+neon, no pattern       new   64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+bubble, no pattern     before 64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+bubble, no pattern     new   64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+sticker, no pattern    before 64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+sticker, no pattern    new   64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+neon + pattern         new   64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+sticker + pattern      new   64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+comic + pattern        new   63.6 frames/s  late 2.2 per 10 s  stalls 0.6 per 10 s  worst 63 ms  our own slowest 0 ms
+karaoke + pattern      new   63.9 frames/s  late 1.1 per 10 s  stalls 0.0 per 10 s  worst 31 ms  our own slowest 0 ms
+chrome + pattern       new   63.9 frames/s  late 1.1 per 10 s  stalls 0.0 per 10 s  worst 31 ms  our own slowest 0 ms
+groovy + pattern       new   64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
+graffiti + pattern     new   63.8 frames/s  late 1.7 per 10 s  stalls 0.0 per 10 s  worst 31 ms  our own slowest 0 ms
+led + pattern          new   63.9 frames/s  late 0.6 per 10 s  stalls 0.0 per 10 s  worst 31 ms  our own slowest 0 ms
+surprise me            new   64.0 frames/s  late 0.0 per 10 s  stalls 0.0 per 10 s  worst 0 ms  our own slowest 0 ms
