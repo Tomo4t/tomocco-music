@@ -792,6 +792,8 @@ export class Patterns {
     this.kicks = 0;
     this.heard = {};
     this.bits = [];
+    this.held = null;
+    this.mix = 1;
     this.sprites = new Map();
   }
   get awake() {
@@ -905,11 +907,22 @@ export class Patterns {
   get src() {
     return this.s.env.words?.() || null;
   }
+  /** The words on show: kept until they have faded, so nothing ever changes in plain sight. */
+  hold(dt) {
+    const s = this.src;
+    const now = s && s.font + s.line.join(' ');
+    if (now !== this.held?.id) {
+      this.mix -= dt * 5;
+      if (this.mix > 0 && this.held) return;
+      this.mix = 0;
+      this.held = s && { id: now, line: s.line, word: s.line.reduce((a, b) => (b.length > a.length ? b : a), ''), font: s.font, w: s.w };
+    } else this.mix = Math.min(1, this.mix + dt * 2.6);
+  }
   word() {
-    return this.src?.word || this.words()[0] || '';
+    return this.held?.word || '';
   }
   words() {
-    return this.src?.line || [];
+    return this.held?.line || [];
   }
   line() {
     return this.words().join(' ');
@@ -918,7 +931,7 @@ export class Patterns {
     return this.src?.at || null;
   }
   get type() {
-    return this.src || { font: 'sans-serif', w: 700, track: 0 };
+    return this.held || { font: 'sans-serif', w: 700 };
   }
   tone(c) {
     // colours drift slowly: a new picture only once it's visibly different
@@ -1029,9 +1042,11 @@ export class Patterns {
     // swap patterns while nothing can be seen
     if (this.key !== this.want) {
       this.fade -= dt * 2.4;
-      if (this.fade <= 0 || !this.key) ((this.fade = 0), (this.key = this.want), (this.st = {}));
+      if (this.fade <= 0 || !this.key) ((this.fade = 0), (this.key = this.want), (this.st = {}), (this.held = null), (this.mix = 1));
     } else if (this.key) this.fade = Math.min(1, this.fade + dt * 1.5);
-    const W = this.now * smooth(clamp(this.fade)) * this.s.alphaTop;
+    if (PATTERNS[this.key]?.words) this.hold(dt);
+    else this.mix = 1;
+    const W = this.now * smooth(clamp(this.fade)) * smooth(clamp(this.mix)) * this.s.alphaTop;
     if (!this.key || W < 0.01) return;
     g.save();
     g.lineJoin = 'round';

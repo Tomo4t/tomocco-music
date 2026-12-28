@@ -77,9 +77,9 @@ try {
     await main(`tm.setLyrics({style:'${k}',patterns:'pick',pats:['${pat}']})`);
     await song('Love me like a shooting star', 'check' + k);
     await W(2600);
-    const f = await ly(FRAMES);
-    pic('show-' + k);
     const r = JSON.parse(await ly(`JSON.stringify({look:document.querySelector('.stage')?.dataset.look,words:document.querySelectorAll('.st-w').length,size:innerWidth+'x'+innerHeight,screen:screen.width+'x'+screen.height,now:localStorage.getItem('tm.lookNow'),font:[...document.fonts].filter(x=>x.status==='loaded').length})`));
+    pic('show-' + k); // (the title leaves again after a few seconds)
+    const f = await ly(FRAMES);
     ok('look ' + k, r.look === k && r.words > 0, `${r.words} words, ${r.size} of ${r.screen}, ${r.font} fonts, frames ${f}`);
   }
   // personal settings go in and come back after a restart

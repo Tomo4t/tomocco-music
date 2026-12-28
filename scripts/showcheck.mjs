@@ -245,6 +245,23 @@ try {
       const i = await p.run(inspect);
       say(i.off.length ? 'FAIL' : 'ok  ', 'personal', k, i.look, i.mode, i.words, JSON.parse(i.now || '{}').pattern, i.off.join(' '));
     }
+    // another look for the next line: the words still leaving keep the lettering they came with
+    await p.run(() => (__set({ style: 'neon' }), __play(12.95)));
+    await W(2700);
+    const kept = await p.run(async () => {
+      const w = [...document.querySelectorAll('.st-w')].slice(-3);
+      const font = (e) => getComputedStyle(e.querySelector('.st-t')).fontFamily;
+      const was = w.map(font);
+      __set({ style: 'gothic' });
+      let changed = 0;
+      let seen = 0;
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 25));
+        w.forEach((e, k) => e.isConnected && (seen++, font(e) !== was[k] && changed++));
+      }
+      return { seen, changed, now: document.querySelector('.stage').dataset.look };
+    });
+    say(kept.seen > 5 && !kept.changed && kept.now === 'gothic' ? 'ok  ' : 'FAIL', 'no lettering changes in plain sight', JSON.stringify(kept));
     // paused: everything leaves
     await p.run(() => (__set({ style: 'song' }), __play(12.95)));
     await W(2500);
@@ -291,7 +308,7 @@ try {
     await p.close();
   }
   if (parts.includes('clips')) {
-    const slow = +(process.env.SLOW || 5);
+    const slow = +(process.env.SLOW || 3);
     for (const [name, pr, from, sec, desk] of [
       ['clip-1-match-the-song', { style: 'song' }, 0.9, 12, 'empty'],
       ['clip-2-surprise-me', { style: 'surprise' }, 9.9, 18, 'empty'],

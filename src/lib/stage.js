@@ -246,12 +246,19 @@ export class Stage {
       this.pattern = null;
     }
     const t = this.type;
-    const st = this.root.style;
-    st.setProperty('--ff', t.font);
-    st.setProperty('--fw', t.w);
-    st.setProperty('--trk', t.track + 'em');
-    st.setProperty('--pad', t.pad + 'em');
     this.root.dataset.look = k || 'plain';
+    // every look has a layer of its own: words of the look before keep their lettering until they've left
+    const id = [k, t.font, t.w, t.track, t.pad].join('|');
+    if (this.layer?.id !== id) {
+      const el = document.createElement('div');
+      el.className = 'st-look';
+      el.dataset.look = k || 'plain';
+      el.style.cssText = `--ff:${t.font};--fw:${t.w};--trk:${t.track}em;--pad:${t.pad}em`;
+      this.root.appendChild(el);
+      this.layers = (this.layers || []).filter((l) => l.childElementCount || l.remove());
+      this.layers.push(el);
+      this.layer = { id, el };
+    }
     this.tell();
   }
   width(word) {
@@ -577,7 +584,8 @@ export class Stage {
     el.textContent = text;
     el.style.cssText = `font-size:${g.size.toFixed(1)}px;color:${g.color}`;
     const o = { vx: 0, vy: 0, rot: 0, vr: 0, grow: 0, scale: 1, op: 0.3, life: 4, hot: 0, age: 0, w: this.width(text) * g.size, h: g.size * 1.08, ...g, el };
-    this.root.insertBefore(el, this.root.firstChild); // behind the words
+    const on = g.layer || this.layer.el;
+    on.insertBefore(el, on.firstChild); // behind the words
     this.ghosts.push(o);
     this.draw(o);
     this.wake();
@@ -659,18 +667,19 @@ export class Stage {
   }
   /** A see-through copy of a whole word. */
   copy(it, g = {}) {
-    this.ghost(it.text, { x: it.box.x, y: it.box.y, rot: it.rot || 0, size: it.size, color: this.ink(it), ...g });
+    this.ghost(it.text, { x: it.box.x, y: it.box.y, rot: it.rot || 0, size: it.size, color: this.ink(it), layer: it.layer, ...g });
   }
   /** The letters of a word come off and float away. */
   shatter(it, share, push = 34) {
     if (joined.test(it.text)) return this.copy(it, { op: 0.24, life: 3, vy: -14, grow: 0.05 });
     const chars = [...it.text];
+    const fit = it.w / (this.width(it.text) * it.size || 1); // (its look may have changed since)
     chars.forEach((ch, i) => {
       if (!/[\p{L}\p{N}]/u.test(ch) || Math.random() > share) return;
-      const x = it.box.x + this.width(chars.slice(0, i).join('')) * it.size;
+      const x = it.box.x + this.width(chars.slice(0, i).join('')) * it.size * fit;
       const a = Math.random() * Math.PI * 2;
       const v = push * (0.5 + Math.random());
-      this.ghost(ch, { x, y: it.box.y, size: it.size * (0.8 + Math.random() * 0.5), rot: it.rot || 0, color: this.ink(it, i % 2), op: 0.27 + Math.random() * 0.2, life: 3.2 + Math.random() * 3, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 10, vr: (Math.random() - 0.5) * 40, grow: 0.03, line: Math.random() < 0.35 });
+      this.ghost(ch, { layer: it.layer, x, y: it.box.y, size: it.size * (0.8 + Math.random() * 0.5), rot: it.rot || 0, color: this.ink(it, i % 2), op: 0.27 + Math.random() * 0.2, life: 3.2 + Math.random() * 3, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 10, vr: (Math.random() - 0.5) * 40, grow: 0.03, line: Math.random() < 0.35 });
     });
   }
   /** Edit classic: outlined copies of a big word. Each look has its own few ways to do it, so they don't all look alike. */
@@ -967,7 +976,8 @@ export class Stage {
       it.win = near?.id ?? null;
       it.near = near;
     }
-    this.root.appendChild(el);
+    it.layer = this.layer.el;
+    it.layer.appendChild(el);
     this.fitIn(it);
     if (still) return;
     if (it.act?.bit && !p.calm && p.sparks) {
@@ -1141,7 +1151,7 @@ export class Stage {
     it.gone = true;
     if (it.dragged && how === 'back') how = 'fade';
     if (how === 'swap') this.copy(it, { op: 0.3, life: 1.5, grow: 0.45, line: Math.random() < 0.5 });
-    else if (how !== 'back') this.shatter(it, 0.55);
+    else if (how !== 'back') this.shatter(it, this.pattern && this.prefs.patterns !== 'off' ? 0.32 : 0.55); // (fewer loose letters where a pattern is moving too)
     if (this.touching) queueMicrotask(() => this.touch());
     // leave in a direction where there's still screen
     const m = it.size * 1.8;
