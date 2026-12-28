@@ -28,7 +28,7 @@ jobs:
       - run: cd before && npm ci --no-audit --no-fund --ignore-scripts && node scripts/prep-koffi.mjs && npx vite build
         shell: bash
       - run: node scripts/smoothcheck.mjs smooth before=before new=.
-        env: { TRACE: 'neon \+ pattern|bubble|comic' }
+        env: { TRACE: 'karaoke|graffiti|comic' }
       - name: Keep the numbers
         if: always()
         shell: bash

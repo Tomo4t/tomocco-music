@@ -944,7 +944,7 @@ export class Stage {
     const arab = joined.test(it.text);
     el.className = 'st-w k-' + c.kind + (it.act && !p.calm ? ' a-' + it.act.act : '') + (it.act?.bow ? ' bow' : '') + (arab ? ' whole' : '') + (rtl(it.text) ? ' rtl' : '') + (look?.cell && !arab ? ' cells' : '');
     el.dataset.move = it.anim + (it.big ? '!' : '');
-    el.style.cssText = `left:${it.box.x}px;top:${it.box.y}px;width:${Math.ceil(it.w) + 2}px;height:${it.h}px;font-size:${it.size.toFixed(1)}px;--lc:${c.lc};--hl:${c.hl};--tint:${c.tint};--edge:${c.edge};--fillc:${c.fill};--fillp:${c.fill2};--dur:${Math.max(0.18, Math.min(2.5, it.dur)).toFixed(2)}s;--cell:${look?.cell || 0}em;--rot:${(it.rot || 0).toFixed(1)}deg`;
+    el.style.cssText = `left:${it.box.x}px;top:${it.box.y}px;width:${Math.ceil(it.w) + 2}px;height:${it.h}px;font-size:${it.size.toFixed(1)}px;--lc:${c.lc};--hl:${c.hl};--tint:${c.tint};--edge:${c.edge};--fillc:${c.fill};--fillp:${c.fill2};--dur:${Math.max(0.18, Math.min(2.5, it.dur)).toFixed(2)}s;--cell:${look?.cell || 0}em;--ww:${Math.ceil(it.w) + 2}px;--rot:${(it.rot || 0).toFixed(1)}deg`;
     const r = document.createElement('div');
     r.className = 'st-r';
     const tx = document.createElement('div');
