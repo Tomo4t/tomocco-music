@@ -271,6 +271,8 @@ function createYtmWindow() {
       wc.loadURL(YTM_URL);
     }, 25000);
   });
+  // (the page before could still finish while this one was on its way: what got connected then is gone now)
+  wc.on('did-navigate', () => void (done = 0));
   wc.on('dom-ready', () => {
     const n = visit;
     clearTimeout(soon);
