@@ -56,9 +56,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
         which: [new]
-        try: ["", "2", "3"] # (the start of the app is a bit different every time)
-        exclude: [{ os: macos-latest, try: "2" }, { os: macos-latest, try: "3" }]
-        include: [{ os: windows-latest, which: released, try: "" }]
+        include: [{ os: windows-latest, which: released }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -78,7 +76,7 @@ jobs:
       - name: Keep the notes
         if: always()
         shell: bash
-        env: { NAME: "${{ matrix.which }}${{ matrix.try }}-${{ matrix.os }}", DIR: controls, TOKEN: "${{ github.token }}" }
+        env: { NAME: "${{ matrix.which }}-${{ matrix.os }}", DIR: controls, TOKEN: "${{ github.token }}" }
         run: |
           cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
           git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
