@@ -281,7 +281,7 @@ export const mockBridge = {
     if (endpoint === 'browse') {
       const id = body.browseId || '';
       if (id === 'FEmusic_home') return home();
-      if (id === 'FEmusic_history') return { contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [['Today', 6, 3], ['Yesterday', 9, 14], ['Last week', 20, 30]].map(([t, n, o]) => ({ musicShelfRenderer: { title: { runs: [{ text: t }] }, contents: range(n, song, o) } })) } } } }] } } };
+      if (id === 'FEmusic_history') return { contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [['Today', 6, 103], ['Yesterday', 9, 114], ['Last week', 20, 130]].map(([t, n, o]) => ({ musicShelfRenderer: { title: { runs: [{ text: t }] }, contents: range(n, song, o) } })) } } } }] } } };
       if (id === 'FEmusic_moods_and_genres') return moods();
       if (id === 'FEmusic_liked_playlists') return library('playlists');
       if (id === 'FEmusic_liked_albums') return library('albums');

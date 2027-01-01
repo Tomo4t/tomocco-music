@@ -170,7 +170,7 @@ export function ExploreView() {
           {[
             { t: 'New releases', s: 'Fresh albums & singles', r: { name: 'browse', id: 'FEmusic_new_releases_albums', title: 'New releases' }, i: <Icon.Album size={22} /> },
             { t: 'Charts', s: 'What everyone’s playing', r: { name: 'browse', id: 'FEmusic_charts', title: 'Charts' }, i: <Icon.List size={22} /> },
-            { t: 'Playlist from a vibe', s: 'A few words, and it’s made', r: { name: 'vibe' }, i: <Icon.Sparkle size={22} /> },
+            { t: 'Playlist from a vibe', s: 'Made from a few words', r: { name: 'vibe' }, i: <Icon.Sparkle size={22} /> },
             { t: 'Moods & genres', s: 'Browse everything', r: { name: 'search' }, i: <Icon.Compass size={22} /> },
             { t: 'Import from Spotify', s: 'Bring your Liked Songs over', r: { name: 'import' }, i: <Icon.Import size={22} /> },
           ].map((x) => (

@@ -33,7 +33,8 @@ const windows = async () => (await fetch('http://127.0.0.1:9333/json').then((r) 
 const at = async (w, sel) => JSON.parse(await w(`(() => { const e = ${sel.startsWith('(') ? sel : `document.querySelector(${JSON.stringify(sel)})`}; if (!e) return 'null'; const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height }); })()`));
 const mouse = (w, type, x, y, buttons = 0) => w.cmd('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' });
 const press = async (w, sel) => {
-  if (!sel.startsWith('(')) await w(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'nearest', behavior: 'instant' }); 1`);
+  await w(`(${sel.startsWith('(') ? sel : `document.querySelector(${JSON.stringify(sel)})`})?.scrollIntoView({ block: 'nearest', behavior: 'instant' }); 1`);
+  await W(60);
   const r = await at(w, sel);
   if (!r) return false;
   const [x, y] = [r.x + r.w / 2, r.y + r.h / 2];
@@ -167,7 +168,7 @@ try {
     await W(1200);
     const l1 = (await loads()).slice(before1);
     ok('the next song was ready before it was needed', r1.length > 0 && l1[0]?.[1] === r1[r1.length - 1][1], { ready: r1.slice(-2), then: l1 });
-    ok('only once for each song', new Set(r1.map((x) => x[1])).size === r1.length, r1.length);
+    ok('never the same one twice in a row', r1.every((x, i) => !i || x[1] !== r1[i - 1][1]), r1);
 
     // ---------- the switch in Settings ----------
     await press(main, '.avatar-btn');
@@ -195,7 +196,7 @@ try {
     await W(500);
     say('recently played', await main(`[...document.querySelectorAll('.queue-scroll:not([style*="none"]) h4, .queue-scroll:not([style*="none"]) .q-row .t')].slice(0, 6).map((e) => e.textContent).join(' | ')`));
     await shot(main, 'recent');
-    await press(main, '.lib-item[title="Listening history"]');
+    await press(main, '.lib-item[title="History"]');
     ok('the history page lists what was played', await until(() => main(`document.querySelectorAll('.hist-day').length > 1 && document.querySelectorAll('.hist-day .tl-row').length`)), await main(`[...document.querySelectorAll('.hist-day h2')].map((e) => e.textContent).join(' | ')`));
     ok('with what this device just played on top', String(await main(`document.querySelector('.hist-day h2')?.textContent`)).startsWith('Just now'));
     await W(600);

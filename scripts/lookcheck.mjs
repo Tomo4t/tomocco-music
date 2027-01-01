@@ -36,6 +36,7 @@ async function page(match) {
   }
   throw new Error('no window');
 }
+process.on('uncaughtException', (e) => (save('fail.txt', e.stack), app.kill(), process.exit(1)));
 try {
   const main = await page((u) => u.endsWith('index.html'));
   const yt = await page((u) => u.startsWith('https://music.youtube.com'));
@@ -58,7 +59,8 @@ try {
     if (m.method !== 'Fetch.requestPaused') return;
     const { requestId, request } = m.params;
     if (/youtubei\/v1\/player/.test(request.url)) {
-      const id = JSON.parse(request.postData || '{}').videoId;
+      const id = (request.postData || (request.postDataEntries || []).map((x) => Buffer.from(x.bytes || '', 'base64').toString()).join('')).match(/"videoId":"([\w-]{11})"/)?.[1];
+      if (!id) return net.push([Date.now(), 'asks for a song (which one couldn\'t be read)']), yt.cmd('Fetch.continueRequest', { requestId });
       net.push([Date.now(), 'asks for song ' + id]);
       yt.cmd('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify(song(id))).toString('base64') });
     } else net.push([Date.now(), 'asks for the sound of ' + (request.url.match(/[?&]id=([^&]+)/)?.[1] || request.url.slice(0, 80))]); // (and waits for it)

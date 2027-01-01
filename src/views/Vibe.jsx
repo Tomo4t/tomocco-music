@@ -38,6 +38,15 @@ export function VibeView({ q }) {
   const [text, setText] = useState(q || s.asked);
   const input = useRef();
   const ctx = useIsPlayingContext(s.id || 'vibe');
+  const list = useRef();
+  const had = useRef(s.id);
+  useEffect(() => {
+    // a new list that starts far down the window: glide to it
+    if (s.id === had.current || !list.current) return;
+    had.current = s.id;
+    const page = document.getElementById('mainview')?.getBoundingClientRect();
+    if (page && list.current.getBoundingClientRect().top > page.top + page.height * 0.4) list.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [s.id]);
   useEffect(() => {
     if (q && q !== vibes.get().asked) startVibe(q);
     else if (!isPhone && !vibes.get().asked) input.current?.focus();
@@ -54,7 +63,7 @@ export function VibeView({ q }) {
     <div className="view vibe">
       <div className="view-bg" style={{ background: 'linear-gradient(180deg, color-mix(in srgb, var(--accent) 22%, transparent) 0%, transparent 300px)' }} />
       <div className="view-inner">
-        <h1 className="page-title">Make a playlist from a vibe</h1>
+        <h1 className="page-title">Playlist from a vibe</h1>
         <form className="vibe-box" onSubmit={(e) => (e.preventDefault(), make())}>
           <Icon.Sparkle size={20} className={making ? 'busy' : ''} />
           <input ref={input} value={text} maxLength={200} placeholder={isPhone ? 'A mood, a place, a few words…' : 'A mood, a place, or a few words like “rain, piano, sad”'} aria-label="What should it feel like?" onChange={(e) => setText(e.target.value)} />
@@ -90,7 +99,7 @@ export function VibeView({ q }) {
         )}
         {s.error && !making && <div className="vibe-none">{s.error}</div>}
         {s.tracks.length > 0 && (
-          <div className={'vibe-made' + (making ? ' dim' : '')} key={s.id || 'first'}>
+          <div className={'vibe-made' + (making ? ' dim' : '')} key={s.id || 'first'} ref={list}>
             <input className="vibe-name" value={s.title} maxLength={120} aria-label="Name of the playlist" title="Click to rename" onChange={(e) => setVibe({ title: e.target.value, changed: !!s.saved })} onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} spellCheck={false} />
             <p className="muted small">
               {s.tracks.length} songs • {lengthOf(s.tracks)}

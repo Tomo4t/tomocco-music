@@ -63,7 +63,7 @@ Explore → **Playlist from a vibe** (also under **+** in the sidebar, on the se
 YouTube Music's own version of this only exists in its phone apps, for Premium. This one is ours (`src/lib/vibe.js`): it searches YouTube Music for playlists and songs that go by your words, opens the best playlists, and picks the songs that come up most and fit best: no hour-long mixes, no doubles, not too much of one artist. Your words go to YouTube Music's search and nowhere else.
 
 ## Listening history
-Sidebar → **Listening history**, or the queue's second tab (**Recently played**). It's your YouTube Music history, from all your devices. What you just played here is added on top until YouTube Music has it, and it's what you see without internet. That part stays on this device and goes when you sign out.
+Sidebar → **History**, or the queue's second tab (**Recently played**). It's your YouTube Music history, from all your devices. What you just played here is added on top until YouTube Music has it, and it's what you see without internet. That part stays on this device and goes when you sign out.
 
 ## Several accounts
 Profile picture → **Accounts…** → *Add account*. Each signed-in account gets its own foldable group in the sidebar (playlists, artists, albums, its own Liked Music). The **main** account plays the music and gets your likes and history, so use the one with Premium; *Make main* switches it. Adding songs to another account's playlist saves them in that account. *Hide* removes an account's group without signing it out. All accounts share one Google session, kept on your computer.

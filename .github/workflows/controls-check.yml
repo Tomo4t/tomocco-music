@@ -12,7 +12,7 @@ permissions:
   contents: write
 jobs:
   look:
-    if: "contains(github.event.head_commit.message, '[look]')"
+    if: "contains(github.event.head_commit.message, 'look]')"
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -69,7 +69,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: |
           node scripts/prep-koffi.mjs
-          if [ -d released ]; then cp -r node_modules released/ && cd released; fi
+          if [ -d released ]; then cp -a node_modules released/ && cd released; fi
           npx vite build
         shell: bash
       - run: node scripts/controlcheck.mjs controls ${{ matrix.which == 'released' && 'released' || '.' }}

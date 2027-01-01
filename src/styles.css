@@ -2125,6 +2125,8 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .rp-head .seg > button { padding: 0 11px; }
 .rp-head .spacer { flex: 1; }
 
+.view.vibe .page-title { font-size: clamp(28px, 5cqw, 40px); margin: 16px 0 20px; }
+.vibe-made { scroll-margin-top: 12px; }
 .vibe-box { display: flex; align-items: center; gap: 12px; max-width: 760px; height: 56px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--elev2); color: var(--accent); transition: box-shadow 0.2s var(--ease), background 0.2s var(--ease); }
 .vibe-box:focus-within { box-shadow: 0 0 0 2px var(--accent); }
 .vibe-box > svg { flex: none; }

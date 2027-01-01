@@ -337,14 +337,14 @@ export function Sidebar() {
             </div>
           )}
         </div>
-        <div className={'lib-item' + (r.name === 'history' ? ' open' : '') + (String(playingCtx.id).startsWith('history:') ? ' playing' : '')} onClick={() => go({ name: 'history' })} title="Listening history">
+        <div className={'lib-item' + (r.name === 'history' ? ' open' : '') + (String(playingCtx.id).startsWith('history:') ? ' playing' : '')} onClick={() => go({ name: 'history' })} title="History">
           <div className="liked-art hist-art">
             <Icon.Clock size={20} />
           </div>
           {!collapsed && (
             <div className="lib-text">
-              <div className="t">Listening history</div>
-              <div className="s">What you played, newest first</div>
+              <div className="t">History</div>
+              <div className="s">What you played last</div>
             </div>
           )}
         </div>
