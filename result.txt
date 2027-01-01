@@ -1,0 +1,75 @@
+     WebView: Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)
+     pages: ["https://appassets.androidplatform.net/web/index.html","https://music.youtube.com/"]
+OK   the screens are there 
+OK   the hidden player page is there 
+     bridge: object phone=true is-main is-phone os-other
+     sign-in state: {"loggedIn":false,"url":"https://music.youtube.com/"}
+OK   YouTube Music answered: not signed in 
+     player page: {"url":"https://music.youtube.com/","ua":"Mozilla/5.0 (Linux; Android 15; sdk_gphone64_x86_64 Build/AE3A.240806.043; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/124.0.6367.219 Mobile Safari/537.36","tm":19,"call":"function","client":"67 1.20261213.16.00","app":true,"mp":true,"size":[412,915],"vis":"visible","title":"YouTube Music"}
+     insets: 49px 24px 412x915 @2.625
+OK   YouTube Music answers questions from the app responseContext,contents,trackingParams,maxAgeStoreSeconds,background 176689
+     front window: topResumedActivity=ActivityRecord{9170a8f u0 com.tomocco.music/.PageActivity t8}
+OK   the sign-in window opened 
+     sign-in page: ["YouTube https://accounts.google.com/v3/signin/identifier?continue=https://www.youtube.co"]
+OK   back closes the sign-in window after 1
+     load: true
+     YouTube song: {"n":3,"first":0,"last":{"state":-1,"time":0,"dur":0,"ad":false},"other":[{"type":"error","data":{"code":150,"videoId":"lYBUbBu4W08","why":{"allowed":"LOGIN_REQUIRED","reason":"Sign in to confirm you’re not a bot","media":{"ready":0,"network":0},"signedIn":false,"equalizer":false,"blockAds":"on, 0 left out","page":"34s old","pieces":[],"before":["-0s state -1 @0","-0s state 3 @0","-0s error 150 @0"]}}}]}
+     its element: {"t":0,"paused":true,"ready":0,"vol":1,"muted":false}
+     what YouTube says: LOGIN_REQUIRED Sign in to confirm you’re not a bot
+     files: {"n":4,"first":{"id":"1000000018","title":"First Light","artist":"Test Band 1","album":"Test Album","dur":26,"cover":true},"folders":["Music on this phone"]}
+OK   your files are found 
+     media session: {"state":"3","pos":0,"speed":"1.0","meta":"First Light, Test Band 1, Test Album","active":true}
+     screen: {"t":"First Light","line":"scaleX(0.114342)"}
+OK   Android knows music is playing 
+     audio focus: Audio Focus stack entries (last is top of stack):
+  source:android.os.BinderProxy@f770a4b -- pack: com.tomocco.music -- client: android.media.AudioManager@f3e032forg.chromium.content.browser.AudioFocusDelegate@7b9dd3c -- gain: GAIN -- flags:  -- loss: none -- notified: true -- limbofalse -- uid: 10209 -- attr: AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN flags=0x800 tags= bundle=null -- sdk:35
+
+
+No external focus policy
+
+
+
+ Notify on duck:  true
+
+ In ring or call: false
+
+
+
+Events log: focus commands as seen by MediaFocusControl
+01-01 19:32:50:207 requestAudioFocus() from uid/pid 10209/4013 AA=USAGE_MEDIA/CONTENT_TYPE_UNKNOWN clientId=android.media.AudioManager@f3e032forg.chromium.content.browser.AudioFocusDelegate@7b9dd3c callingPack=com.tomocco.music req=1 flags=0x0 sdk=35
+Multi Audio Focus enabled :false
+
+Stream volumes (device: index)
+- STREAM_VOICE_CALL:
+   Muted: false
+   Muted In
+OK   the player slides up 
+OK   tapping the bar opens the player 
+OK   dragging the seek bar, from the very edge 0:10 -> 0:17 {"state":"3","pos":16000,"speed":"1.0","meta":"First Light, Test Band 1, Test Album","active":true}
+OK   screen off: it goes on to the next song by itself Fourth Wall, Test Band 4, Test Album -> Second Wind, Test Band 2, Test Album
+OK   pause from outside 
+OK   play from outside 
+OK   next from outside Third Rail, Test Band 3, Test Album
+     own service: isForeground=true foregroundId=7 types=0x00000002 foregroundNoti=Notification(channel=playing shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0xffd9553f category=transport actions=3 vis=PUBLIC)
+OK   a call pauses it {"state":"2","pos":4083,"speed":"0.0","meta":"Third Rail, Test Band 3, Test Album","active":true}
+OK   after the call it goes on {"state":"3","pos":4083,"speed":"1.0","meta":"Third Rail, Test Band 3, Test Album","active":true}
+     headphones out (only Android itself may say so, so this may be refused): 3
+     taken away: 
+OK   its window is gone 
+OK   swiped away from the recent apps: plays on {"state":"3","pos":9987,"speed":"1.0","meta":"Third Rail, Test Band 3, Test Album","active":true}
+OK   opened again: the same screens, the same song {"t":"Third Rail","line":"scaleX(0.669564)"}
+     after back: topResumedActivity=ActivityRecord{930b302 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t7}
+OK   back leaves the app, the music goes on 
+OK   repeat is on 
+     heard: ["Third Rail","First Light","Fourth Wall","Fourth Wall","Second Wind","Second Wind","Third Rail","Third Rail","First Light","Fourth Wall","Fourth Wall","Second Wind","Second Wind","Third Rail","Third Rail","First Light","Fourth Wall","Fourth Wall","Second Wind","Second Wind","Third Rail","First Light","First Light","Fourth Wall","Fourth Wall","Second Wind"]
+OK   6 minutes with the screen off: every song followed the last 
+     with keyboard: 578 516.2857360839844
+     no internet: {"loggedIn":false,"offline":true}
+OK   without internet it opens on your own files 
+     errors in ui: []
+     errors in yt: []
+OK   no crashes 
+     written down by the app: Command failed: adb shell run-as com.tomocco.music cat files/trouble.log
+run-as: package not debuggable: com.tomocco.music
+
+all good
