@@ -170,7 +170,8 @@ export function ExploreView() {
           {[
             { t: 'New releases', s: 'Fresh albums & singles', r: { name: 'browse', id: 'FEmusic_new_releases_albums', title: 'New releases' }, i: <Icon.Album size={22} /> },
             { t: 'Charts', s: 'What everyone’s playing', r: { name: 'browse', id: 'FEmusic_charts', title: 'Charts' }, i: <Icon.List size={22} /> },
-            { t: 'Moods & genres', s: 'Find your vibe', r: { name: 'search' }, i: <Icon.Compass size={22} /> },
+            { t: 'Playlist from a vibe', s: 'Made from a few words', r: { name: 'vibe' }, i: <Icon.Sparkle size={22} /> },
+            { t: 'Moods & genres', s: 'Browse everything', r: { name: 'search' }, i: <Icon.Compass size={22} /> },
             { t: 'Import from Spotify', s: 'Bring your Liked Songs over', r: { name: 'import' }, i: <Icon.Import size={22} /> },
           ].map((x) => (
             <button key={x.t} className="explore-tile" onClick={() => go(x.r)}>
@@ -467,11 +468,27 @@ export function SearchView({ q, filter }) {
   return <SearchResults q={q} filter={filter} />;
 }
 
+function VibeLink({ q }) {
+  return (
+    <button className="vibe-link" onClick={() => go(q ? { name: 'vibe', q } : { name: 'vibe' })}>
+      <span className="et-icon">
+        <Icon.Sparkle size={20} />
+      </span>
+      <span className="vibe-link-text">
+        <b>{q ? `Make a playlist from “${q}”` : 'Make a playlist from a vibe'}</b>
+        <span className="muted small">{q ? 'Songs that go with these words, in one list' : 'Type a mood, a place or a few words, like “rainy night study”'}</span>
+      </span>
+      <Icon.Fwd size={16} />
+    </button>
+  );
+}
+
 function BrowseAll() {
   const { data, loading, error, retry } = useAsync(() => api.getMoods(), []);
   return (
     <div className="view">
       <div className="view-inner">
+        <VibeLink />
         <h2 className="section-title">Browse all</h2>
         {loading && <Loading />}
         {error && <ErrorBox error={error} retry={retry} />}
@@ -557,6 +574,7 @@ function SearchResults({ q, filter }) {
                 </section>
               )}
             </div>
+            <VibeLink q={q} />
             {['artist', 'album', 'playlist', 'video', 'episode'].map((k) =>
               groups[k]?.length ? <Shelf key={k} shelf={{ title: KIND_TITLES[k], items: groups[k], layout: 'carousel' }} /> : null,
             )}

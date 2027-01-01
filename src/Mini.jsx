@@ -255,7 +255,7 @@ export default function Mini() {
       <button className="mb m-expand" title="Open Tomocco Music" onClick={() => c('open-main')}>
         <Icon.Expand size={13} />
       </button>
-      <button className="mb" title="Close mini player (desktop lyrics close with it) · ⌃⌥M brings it back" onClick={() => c('close')}>
+      <button className="mb" title="Close mini player (lyrics you switched on here close with it) · ⌃⌥M brings it back" onClick={() => c('close')}>
         <Icon.Close size={13} />
       </button>
     </div>

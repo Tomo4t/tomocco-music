@@ -2,6 +2,7 @@
 import { createStore, loadJSON, saveJSON } from './store.js';
 import * as api from './api.js';
 import { bridge } from './api.js';
+import { forgetPlayed } from './history.js';
 
 const savedLikes = loadJSON('tm.liked', []);
 const likedCache = new Set(Array.isArray(savedLikes) ? savedLikes : []);
@@ -130,6 +131,7 @@ export function forgetAccount() {
   mainAccount = null;
   for (const k of ['tm.likedOf', 'tm.hiddenAccounts', 'tm.foldedAccounts']) localStorage.removeItem(k);
   library.set({ accounts: [] });
+  forgetPlayed();
 }
 
 const ownedBy = (playlists, me) => playlists.filter((p) => !p.id.startsWith('VLLM') && p.id !== 'VLSE' && (!me || (p.subtitle || '').includes(me) || !(p.artists || []).length));

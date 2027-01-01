@@ -138,6 +138,7 @@ shot('own-files');
 const list = await js('ui', `window.tm.localList().then((l) => ({ n: l.tracks.length, first: l.tracks[0], folders: l.folders }))`);
 note('files', list);
 check(list?.n >= 3, 'your files are found');
+if (process.env.PART === 'new') { await newer(); finish(); }
 await tap('.tl-row .t', 0);
 await wait(3500);
 shot('playing');
@@ -241,6 +242,8 @@ await connect();
 note('no internet', await js('ui', 'window.tm.authState()'));
 check((await js('ui', `document.body.innerText`))?.includes?.('No internet'), 'without internet it opens on your own files');
 sh('cmd connectivity airplane-mode disable'); sh('svc wifi enable'); sh('svc data enable');
+finish();
+function finish() {
 for (const k in links) note('errors in ' + k, links[k].log.slice(0, 12));
 fs.writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'time'));
 fs.writeFileSync(path.join(out, 'trouble.txt'), sh(`run-as ${PKG} cat files/trouble.log`));
@@ -249,3 +252,82 @@ check(!crash.length, 'no crashes', crash.join(' / '));
 note('written down by the app', fs.readFileSync(path.join(out, 'trouble.txt'), 'utf8').slice(0, 2500));
 console.log(bad ? `${bad} problem(s)` : 'all good');
 process.exit(0);
+process.exit(0);
+}
+
+/** Vibe playlists, the next song got ready (and not over mobile data), history. The lists are YouTube Music's real answers; the songs are a stand-in. */
+async function newer() {
+  const until = async (k, code, secs = 30) => {
+    for (let i = 0; i < secs * 2; i++) { const v = await js(k, code); if (v && !String(v).startsWith('ERROR')) return v; await wait(500); }
+    return null;
+  };
+  const count = (sel) => `document.querySelectorAll('${sel}').length`;
+  await tap('.tabs button', 1); await until('ui', count('.explore-tile')); await wait(1200); shot('explore');
+  const at = await js('ui', `[...document.querySelectorAll('.explore-tile')].findIndex((e) => e.textContent.includes('vibe'))`);
+  await tap('.explore-tile', at); await until('ui', count('.vibe-box')); await wait(900); shot('vibe');
+  await tap('.vibe-box input'); await wait(1200);
+  await send('ui', 'Input.insertText', { text: 'rainy night lofi' }); await wait(500); shot('vibe-typed');
+  const t0 = Date.now();
+  await tap('.vibe-box .pill-btn'); await wait(350); shot('vibe-making');
+  const made = await until('ui', count('.vibe-made .tl-row'), 40);
+  check(made >= 20, 'a few words make a playlist, with what YouTube Music really answers', `${made} songs in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  await wait(1800); shot('vibe-made');
+  note('songs', await js('ui', `[...document.querySelectorAll('.vibe-made .tl-row')].slice(0, 8).map((e) => e.querySelector('.t').textContent + ' / ' + e.querySelector('.s')?.textContent)`));
+
+  // the stand-in player (YouTube plays nothing here without signing in)
+  const { FAKE } = await import('./standin.mjs');
+  await send('yt', 'Page.enable');
+  await send('yt', 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE });
+  await js('ui', 'void window.tm.reloadPlayer()');
+  await wait(4000);
+  check(await until('yt', '!!(window.__fake && window.__tm && document.querySelector("#movie_player")?.loadVideoById)', 60), 'the stand-in player is there', String(await js('yt', 'location.href + " " + window.__tm?.version')));
+  await wait(3000);
+  const ready = () => js('yt', 'window.__fake.ready.map((x) => x[1])');
+  const loads = () => js('yt', 'window.__fake.loads.map((x) => x[1])');
+  const net = () => js('ui', 'navigator.connection?.type');
+  note('connection', await net());
+  await tap('.vibe-acts .play-btn');
+  check(await until('yt', 'window.__fake.st === 1', 20), 'it plays', await loads());
+  await wait(9000); shot('vibe-playing');
+  const r1 = await ready();
+  check(r1?.length === 1, 'on Wi-Fi the next song is got ready', r1);
+  sh('cmd media_session dispatch next'); await wait(2500);
+  check((await loads())?.at(-1) === r1?.[0], 'and that one plays next', await loads());
+  await wait(8000);
+  const n1 = (await ready())?.length;
+
+  sh('svc data enable'); sh('settings put global mobile_data_always_on 1'); await wait(5000); sh('svc wifi disable');
+  for (let i = 0; i < 45 && (await net()) !== 'cellular'; i++) await wait(1000);
+  note('connection', await net());
+  sh('cmd media_session dispatch next'); await wait(11000);
+  const n2 = (await ready())?.length;
+  if ((await net()) === 'cellular') check(n2 === n1, 'over mobile data nothing is loaded ahead', `${n1} then ${n2}`);
+  else note('no mobile data on this test phone', `${n1} then ${n2}`);
+
+  await tap('.tabs button', 0); await wait(1200);
+  await js('ui', `document.querySelector('.ptop [aria-label="Settings"]')?.click()`); await wait(1800);
+  await js('ui', `[...document.querySelectorAll('.setting b')].find((e) => e.textContent === 'Load the next song early')?.scrollIntoView({ block: 'center' })`); await wait(900); shot('settings');
+  const choice = `[...document.querySelectorAll('.setting')].find((e) => e.querySelector('b')?.textContent === 'Load the next song early')?.querySelector('select')`;
+  check((await js('ui', `${choice}?.value`)) === 'wifi', 'the setting says "Only on Wi-Fi" from the start');
+  await js('ui', `(() => { const s = ${choice}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'on'); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`); await wait(7000);
+  check((await ready())?.length > n2, '"Always" loads ahead over mobile data too', await net());
+  await js('ui', `(() => { const s = ${choice}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'off'); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  sh('input keyevent 4'); await wait(1200);
+  sh('svc wifi enable'); for (let i = 0; i < 20 && (await net()) !== 'wifi'; i++) await wait(1000);
+  const n3 = (await ready())?.length;
+  sh('cmd media_session dispatch next'); await wait(12000);
+  check((await ready())?.length === n3, '"Never" loads nothing ahead, on Wi-Fi either', await net());
+
+  await tap('.tabs button', 3); await until('ui', count('.lib-item')); await wait(1000); shot('library');
+  await tap('.lib-item[title="History"]');
+  const rows = await until('ui', count('.hist-day .tl-row'), 20); await wait(900); shot('history');
+  check(rows >= 2, 'the history lists what was played', `${rows} ${await js('ui', `document.querySelector('.hist-head p')?.textContent`)}`);
+  await tap('.minibar .mb-cell:nth-child(2) .t'); await settled(); await wait(600); shot('player');
+  await js('ui', `document.querySelector('.np-sheet [aria-label="Queue"]')?.click()`); await wait(1800); shot('queue');
+  const tall = await js('ui', `Math.round(document.querySelector('.queue-sheet').getBoundingClientRect().top)`);
+  await tap('.queue .seg button', 1); await until('ui', count('.queue-scroll:not([style*="none"]) .q-row'), 10); await wait(900); shot('queue-history');
+  check((await js('ui', count('.queue-scroll:not([style*="none"]) .q-row'))) >= 2, 'and so does the tab next to the queue');
+  check(Math.abs((await js('ui', `Math.round(document.querySelector('.queue-sheet').getBoundingClientRect().top)`)) - tall) < 2, 'the sheet keeps its height between the tabs', tall);
+  sh('input keyevent 4'); await wait(900); sh('input keyevent 4'); await wait(1200);
+  check(/MainActivity/.test(top()), 'back closes them one by one');
+}

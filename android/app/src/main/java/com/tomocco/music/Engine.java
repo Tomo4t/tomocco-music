@@ -484,6 +484,8 @@ final class Engine {
             case "ready":
             case "remote":
             case "eq":
+            case "asking":
+            case "paused":
                 break;
             default:
                 return;

@@ -1,0 +1,77 @@
+name: Do the songs keep playing
+# Plays real songs in the app on a Windows machine, signed out, and writes down every stop. Publishes nothing.
+# A commit message with [play] starts it; [stops] causes every kind of stop on purpose, in the version people have now and in this one. The notes land on throwaway branches check-play-<name>.
+on:
+  push:
+    branches: [steady-songs, main-controls-vibes]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  play:
+    # (YouTube wants a sign-in before it plays songs on GitHub's machines: only by hand, should that ever change)
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: hops-on, minutes: 20, ads: 'on', mode: hops }
+          - { name: hops-off, minutes: 20, ads: 'off', mode: hops }
+          - { name: soak-on, minutes: 100, ads: 'on', mode: soak }
+          - { name: soak-off, minutes: 100, ads: 'off', mode: soak }
+          - { name: new-hops-on, minutes: 20, ads: 'on', mode: hops }
+          - { name: new-soak-on, minutes: 100, ads: 'on', mode: soak }
+          - { name: first-look, minutes: 3, ads: 'on', mode: hops }
+    runs-on: windows-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+      - if: "!contains(matrix.name, 'new')"
+        uses: actions/checkout@v4
+        with: { ref: v1.10.0, path: released }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          node scripts/prep-koffi.mjs
+          if [ -d released ]; then cp -r node_modules released/ && cd released; fi
+          npx vite build
+        shell: bash
+      - run: node scripts/playcheck.mjs play ${{ matrix.minutes }} ${{ matrix.ads }} ${{ matrix.mode }} ${{ contains(matrix.name, 'new') && '.' || 'released' }}
+      - name: Keep the notes
+        if: always()
+        shell: bash
+        env: { NAME: "play-${{ matrix.name }}", DIR: play, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"
+  stops:
+    if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[stops]')"
+    strategy:
+      fail-fast: false
+      matrix: { which: [released, new] }
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.which == 'released'
+        uses: actions/checkout@v4
+        with: { ref: v1.10.0, path: released }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          node scripts/prep-koffi.mjs
+          if [ -d released ]; then cp -r node_modules released/ && cd released; fi
+          npx vite build
+        shell: bash
+      - run: node scripts/stopcheck.mjs stops ${{ matrix.which == 'released' && 'released' || '.' }}
+      - name: Keep the notes
+        if: always()
+        shell: bash
+        env: { NAME: "stops-${{ matrix.which }}", DIR: stops, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-$NAME"

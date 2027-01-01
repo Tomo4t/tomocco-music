@@ -1,6 +1,8 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { TopBar, Sidebar, PlayerBar, RightPanel, ContextMenu, Toasts, Modal } from './components/Layout.jsx';
 import { HomeView, CollectionView, ArtistView, SearchView, BrowseView, LyricsView, ExploreView, ImportView, LocalView } from './views/Views.jsx';
+import { VibeView } from './views/Vibe.jsx';
+import { HistoryView } from './views/History.jsx';
 import { resumeIfNeeded, holdImport, releaseImport } from './lib/importer.js';
 import { ownedPlaylists } from './lib/library.js';
 import { openModal, toast } from './lib/ui.js';
@@ -105,6 +107,12 @@ function Router() {
       break;
     case 'local':
       view = <LocalView />;
+      break;
+    case 'vibe':
+      view = <VibeView q={r.q} />;
+      break;
+    case 'history':
+      view = <HistoryView />;
       break;
     case 'import':
       view = <ImportView />;
@@ -226,6 +234,14 @@ async function openForMini(id) {
   }
 }
 
+// songs found for the words typed in the pop-out list
+let miniFound = { q: '', tracks: [] };
+async function searchForMini(q) {
+  const tracks = await api.searchSongs(q).then((l) => l.slice(0, 30), () => null);
+  miniFound = { q, tracks: tracks || [] };
+  bridge.sendMiniList?.({ kind: 'found', q, error: !tracks, tracks: miniFound.tracks.map((t, i) => ({ i, title: t.title, artists: (t.artists || []).map((a) => a.name).join(', '), thumb: t.thumb, dur: t.durationSec || 0 })) });
+}
+
 function useMiniBridge() {
   const settings = useStore(ui, (s) => s.settings);
   useEffect(() => {
@@ -277,6 +293,7 @@ function useMiniBridge() {
       if (cmd === 'toggle') P.togglePlay();
       else if (cmd === 'play') player.get().playing || P.play();
       else if (cmd === 'pause') player.get().playing && P.pause();
+      else if (cmd === 'keep') player.get().notice && P.play();
       else if (cmd === 'next') P.next();
       else if (cmd === 'prev') P.prev();
       else if (cmd === 'shuffle') P.toggleShuffle({ cycle: arg !== 'plain' });
@@ -329,6 +346,11 @@ function useMiniBridge() {
           now: player.get().context?.id || null,
           groups: [{ name: l.account?.name || 'My playlists', items: l.playlists.map(row) }, ...l.others.map((o) => ({ name: o.name, items: o.playlists.map(row) }))].filter((g) => g.items.length),
         });
+      } else if (cmd === 'search') {
+        searchForMini(String(arg));
+      } else if (cmd === 'play-found' || cmd === 'queue-found') {
+        const t = miniFound.q === arg?.q && miniFound.tracks[arg.i];
+        if (t) (cmd === 'play-found' ? P.playNow : P.addToQueue)(t);
       } else if (cmd === 'open-playlist') {
         openForMini(String(arg));
       } else if (cmd === 'play-playlist') {

@@ -145,11 +145,12 @@ export function MiniPop() {
   const [data, setData] = useState(null);
   const [lists, setLists] = useState(null);
   const [browse, setBrowse] = useState(null);
+  const [hits, setHits] = useState(null); // songs found on YouTube Music: { q, tracks, error }
   const [st, setSt] = useState({ kind: null, side: 'above' });
   const [shown, setShown] = useState(null); // stays while it fades out
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    const offs = [bridge.onPlayerState(setS), bridge.onMiniList?.((d) => (d.kind === 'lists' ? setLists(d) : d.kind === 'browse' ? setBrowse(d) : setData(d))), bridge.onMiniPop?.(setSt)];
+    const offs = [bridge.onPlayerState(setS), bridge.onMiniList?.((d) => (d.kind === 'lists' ? setLists(d) : d.kind === 'browse' ? setBrowse(d) : d.kind === 'found' ? setHits(d) : setData(d))), bridge.onMiniPop?.(setSt)];
     const esc = (e) => e.key === 'Escape' && c('pop-close');
     window.addEventListener('keydown', esc);
     return () => (offs.forEach((f) => f?.()), window.removeEventListener('keydown', esc));
@@ -172,7 +173,7 @@ export function MiniPop() {
   return (
     <div className={`m-pop from-${st.side} is-${shown || 'none'}` + (open ? ' open' : '')} inert={!open}>
       {shown === 'vol' && <VolumePanel vol={s?.volume} />}
-      {shown === 'list' && <PlaylistPanel data={data} lists={lists} browse={browse} songKey={songKey} onClose={() => c('pop-close')} />}
+      {shown === 'list' && <PlaylistPanel data={data} lists={lists} browse={browse} hits={hits} songKey={songKey} onClose={() => c('pop-close')} />}
     </div>
   );
 }
@@ -192,9 +193,45 @@ export function InlineVolume({ vol }) {
   );
 }
 
-/** Every song in the playlist you're playing from (plus your queue). Click one to play it. */
-function PlaylistPanel({ data: playing, lists, browse, onClose, songKey }) {
+/** A song found on YouTube Music: a click plays it now (your list goes on after it), + puts it in the queue. */
+function FoundRow({ t, q, old, style, flow }) {
+  const [added, setAdded] = useState(false);
+  const play = () => c('play-found', { q, i: t.i });
+  return (
+    <div className={'m-list-row yt' + (flow ? ' flow' : '') + (old ? ' old' : '')} style={style} role="button" tabIndex={0} title={'Play ' + t.title + ' · ' + t.artists} onClick={play} onKeyDown={(e) => e.target === e.currentTarget && e.key === 'Enter' && play()}>
+      <span className="m-list-art">{t.thumb ? <img src={sizedThumb(t.thumb, 60)} alt="" loading="lazy" draggable={false} /> : null}</span>
+      <span className="m-list-text">
+        <span className="t">{t.title}</span>
+        <span className="s">{t.artists}</span>
+      </span>
+      <span className="m-list-dur">{t.dur ? secToDuration(t.dur) : ''}</span>
+      <button className={'mb' + (added ? ' done' : '')} title={added ? 'In the queue' : 'Add to queue'} onClick={(e) => (e.stopPropagation(), added || (c('queue-found', { q, i: t.i }), setAdded(true)))}>
+        {added ? <Icon.Check size={14} /> : <Icon.Plus size={15} />}
+      </button>
+    </div>
+  );
+}
+
+/** Every song in the playlist you're playing from (plus your queue). Click one to play it. Typing also looks on YouTube Music. */
+function PlaylistPanel({ data: playing, lists, browse, hits, onClose, songKey }) {
   const [q, setQ] = useState('');
+  const ask = q.trim();
+  const wanted = useRef(null); // Enter was pressed before the answer was there
+  useEffect(() => {
+    wanted.current = null;
+    if (ask.length < 2) return;
+    const t = setTimeout(() => c('search', ask), 300);
+    return () => clearTimeout(t);
+  }, [ask]);
+  useEffect(() => {
+    if (!hits || hits.q !== wanted.current) return;
+    wanted.current = null;
+    if (hits.tracks[0]) c('play-found', { q: hits.q, i: 0 });
+  }, [hits]);
+  // (until the new answer is there, the last one stays, paler)
+  const old = hits?.q !== ask;
+  const more = ask.length < 2 ? null : hits && !hits.error && (hits.tracks.length || !old) ? hits.tracks : [];
+  const note = !more || more.length ? '' : old ? 'Looking on YouTube Music…' : hits.error ? "Couldn't search YouTube Music just now" : 'Nothing found on YouTube Music';
   // 'now': what's playing · 'lists': pick another playlist · an id: looking inside one
   const [view, setView] = useState('now');
   const open = (v) => {
@@ -235,9 +272,15 @@ function PlaylistPanel({ data: playing, lists, browse, onClose, songKey }) {
       out.push({ head: data.title });
     }
     for (const t of data.tracks) if (match(t)) out.push({ ...t, kind: 'ctx' });
+    if (more) {
+      if (out.length && !out[0].head) out.unshift({ head: 'In this list' });
+      out.push({ head: 'On YouTube Music' });
+      for (const t of more) out.push({ ...t, kind: 'yt' });
+      if (note) out.push({ note });
+    }
     return out;
-  }, [data, q]);
-  const play = (r) => (inside ? (c('play-playlist', { id: view, i: r.i }), open('now')) : r.kind === 'queue' ? c('jump', r.uid) : c('playIndex', r.i));
+  }, [data, q, hits]);
+  const play = (r) => (r.kind === 'yt' ? c('play-found', { q: hits.q, i: r.i }) : inside ? (c('play-playlist', { id: view, i: r.i }), open('now')) : r.kind === 'queue' ? c('jump', r.uid) : c('playIndex', r.i));
   // jump to the playing song when the list first opens
   const jumped = useRef(false);
   useLayoutEffect(() => {
@@ -289,16 +332,19 @@ function PlaylistPanel({ data: playing, lists, browse, onClose, songKey }) {
       </div>
       <div className="m-list-search">
         <Icon.Search size={13} />
-        <input placeholder={view === 'lists' ? 'Find a playlist' : 'Find in this playlist'} value={q} onChange={(e) => {
+        <input placeholder={view === 'lists' ? 'Find a playlist or any song' : 'Find any song'} aria-label="Search" value={q} onChange={(e) => {
             setQ(e.target.value);
             if (listRef.current) listRef.current.scrollTop = 0;
           }}
           onKeyDown={(e) => {
-            const r = e.key === 'Enter' && q.trim() && rows.find((x) => !x.head);
-            if (view === 'lists') {
-              const p = e.key === 'Enter' && q.trim() && found[0]?.items[0];
-              if (p) open(p.id);
-            } else if (r) play(r);
+            if (e.key !== 'Enter' || !ask) return;
+            // yours first, then the best one on YouTube Music (as soon as it's there)
+            const p = view === 'lists' && found[0]?.items[0];
+            const r = view !== 'lists' && rows.find((x) => x.kind === 'queue' || x.kind === 'ctx');
+            if (p) open(p.id);
+            else if (r) play(r);
+            else if (!old && more?.[0]) c('play-found', { q: ask, i: 0 });
+            else if (ask.length > 1) wanted.current = ask;
           }}
           spellCheck={false} />
       </div>
@@ -320,7 +366,16 @@ function PlaylistPanel({ data: playing, lists, browse, onClose, songKey }) {
               ))}
             </div>
           ))}
-          {lists && !found.length && <div className="m-list-empty">No playlists match</div>}
+          {lists && !found.length && !more && <div className="m-list-empty">No playlists match</div>}
+          {more && (
+            <>
+              <div className="m-list-sec flow">Songs on YouTube Music</div>
+              {more.map((t) => (
+                <FoundRow key={hits.q + t.i} t={t} q={hits.q} old={old} flow />
+              ))}
+              {note && <div className="m-list-note flow">{note}</div>}
+            </>
+          )}
         </div>
       )}
       <div className="m-list-body" key={view} style={view === 'lists' ? { display: 'none' } : undefined} ref={listRef} onScroll={(e) => setScroll(e.currentTarget.scrollTop)}>
@@ -334,6 +389,13 @@ function PlaylistPanel({ data: playing, lists, browse, onClose, songKey }) {
                   {r.head}
                 </div>
               );
+            if (r.note)
+              return (
+                <div key="note" className="m-list-note" style={style}>
+                  {r.note}
+                </div>
+              );
+            if (r.kind === 'yt') return <FoundRow key={'yt' + hits.q + r.i} t={r} q={hits.q} old={old} style={style} />;
             const playing = r.kind === 'ctx' && r.i === data.current;
             return (
               <button key={r.kind + (r.uid || r.i)} className={'m-list-row' + (playing ? ' now' : '')} style={style} onClick={() => play(r)} title={r.title + ' · ' + r.artists}>

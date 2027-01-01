@@ -55,12 +55,22 @@ Changes to the Electron runtime itself, or new native permissions, still need a 
 
 ## Smart Shuffle
 
-The shuffle button cycles **off → shuffle → Smart Shuffle**, like Spotify. Smart Shuffle mixes in new songs that fit the playlist, marked with ✦. Press **Add** (player bar, queue or mini player) to keep one in your playlist, or **×** if it's not for you. Settings → *Smart Shuffle mix* sets how often suggestions show up.
+Smart Shuffle has its own button (✦, left of shuffle in the player bar; the pop-out player and the queue have one too). On a phone the shuffle button cycles **off → shuffle → Smart Shuffle**. It mixes in new songs that fit the playlist, marked with ✦. Press **Add** (player bar, queue or mini player) to keep one in your playlist, or **×** if it's not for you. Settings → *Smart Shuffle mix* sets how often suggestions show up.
+
+## Playlists from a vibe
+Explore → **Playlist from a vibe** (also under **+** in the sidebar, on the search page and in search results). Type a mood, a place or a few words ("rainy night study", "rain, piano, sad"), choose how many songs and how new they should be, and it makes a list you can play, change, rename and save to your account as a private playlist. *Other songs* makes another one from the same words.
+
+YouTube Music's own version of this only exists in its phone apps, for Premium. This one is ours (`src/lib/vibe.js`): it searches YouTube Music for playlists and songs that go by your words, opens the best playlists, and picks the songs that come up most and fit best: no hour-long mixes, no doubles, not too much of one artist. Your words go to YouTube Music's search and nowhere else.
+
+## Listening history
+Sidebar → **History**, or the **History** tab next to the queue. It's your YouTube Music history, from all your devices. What you just played here is added on top until YouTube Music has it, and it's what you see without internet. That part stays on this device and goes when you sign out.
 
 ## Several accounts
 Profile picture → **Accounts…** → *Add account*. Each signed-in account gets its own foldable group in the sidebar (playlists, artists, albums, its own Liked Music). The **main** account plays the music and gets your likes and history, so use the one with Premium; *Make main* switches it. Adding songs to another account's playlist saves them in that account. *Hide* removes an account's group without signing it out. All accounts share one Google session, kept on your computer.
 
 **Data saver** (Settings, on by default) asks for the smallest picture when a song is a music video, since the picture is never shown.
+
+**Load the next song early** (Settings) has YouTube's own player get the next song ready while this one plays, so songs follow each other without a wait. Nothing is saved. On computers it's on; on a phone it only happens on Wi-Fi unless you choose *Always* or *Never*.
 
 ## On this computer (works offline)
 Sidebar → **On this computer** → *Choose a music folder*. Plays your own MP3, M4A, FLAC, WAV and OGG files with covers, queue, pop-out player and lyrics (lyrics are kept once found, so they work offline too). Files are read in place and never uploaded. With no internet the app opens straight to them and reconnects by itself. YouTube Music songs aren't saved for offline use. The beat show works on them too; the equalizer only on YouTube Music songs. Tags are read with [music-metadata](https://github.com/Borewit/music-metadata) (MIT), bundled in `electron/vendor`.
@@ -85,7 +95,7 @@ Open it with the mini-player button (top right or in the player bar) or **Ctrl/�
 - **Always on top** can be switched on or off.
 - With more than one monitor, right-click → **Move to display**. It remembers its position on each display.
 - Drag it anywhere. Double-click the cover art to open the main window.
-- **Volume** and the **song list** sit next to the playback controls at every size. They open as their own floating panels: above a short player, beside a tall one (or wherever there's room), without resizing it. The volume slider is vertical and closes by itself when the pointer leaves; scrolling over the speaker works too. Roomy layouts also show a slider inline. The list has search (Enter plays the top result, Esc closes).
+- **Volume** and the **song list** sit next to the playback controls at every size. They open as their own floating panels: above a short player, beside a tall one (or wherever there's room), without resizing it. The volume slider is vertical and closes by itself when the pointer leaves; scrolling over the speaker works too. Roomy layouts also show a slider inline. The list has search: it looks in the list and for any song on YouTube Music (click to play it now, + to queue it; Enter plays the top result, Esc closes).
 - **Sleep timer**: right-click → *Sleep timer* (15 min to 1 hour, or the end of this song). The music fades out, pauses, and your volume setting stays as it was.
 
 ## Refresh
@@ -95,7 +105,7 @@ The round arrows next to search (⌘/Ctrl+Shift+R, or F5) rebuild the hidden pla
 While music plays, closing the window keeps it playing: on Windows the app moves to the icons next to the clock (click to open, right-click for play / next / quit). With nothing playing it quits. On a Mac it always stays in the Dock until you quit it.
 
 ## Desktop lyrics
-Synced lyrics floating over every app, living with the mini player (pinned or following). Words light up as they're sung, instrumental breaks show breathing dots, and each song's timing can be nudged in **Edit → Sync**. Toggle with **⌘/Ctrl+Shift+L**; press **Edit** next to the lyrics button (mini player or player bar) to change size, font, colours (with a built-in colour picker), effects and motion.
+Synced lyrics floating over every app, with or without the mini player. Turned on from the mini player they live with it (pinned or following) and close with it. Words light up as they're sung, instrumental breaks show breathing dots, and each song's timing can be nudged in **Edit → Sync**. Toggle with **⌘/Ctrl+Shift+L**; press **Edit** next to the lyrics button (mini player or player bar) to change size, font, colours (with a built-in colour picker), effects and motion.
 
 ## Lyrics that feel the song
 While lyrics are showing, the app listens to the song (a silent tap in the player, nothing you hear changes) for its energy, beat and when the voice is singing:

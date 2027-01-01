@@ -1,0 +1,25 @@
+// The picking part of the vibe playlists, without an app: node scripts/vibetest.mjs
+import assert from 'assert';
+const V = await import('../src/lib/vibe.js');
+const song = (i, artist, more = {}) => ({ kind: 'track', videoId: 'v' + i, title: 'Song ' + i, artists: [{ name: artist }], durationSec: 200, ...more });
+const W = ['rainy', 'night', 'study'];
+assert(V.fits('Rain at Night: study beats', W) === 1, 'rain counts for rainy');
+assert(V.fits('Summer party', W) === 0);
+assert(V.fits('اغاني عربية حزينة', ['عربية', 'حزينة']) === 1, 'Arabic');
+const lists = V.rankPlaylists([{ item: { kind: 'playlist', id: 'a', title: 'Top 50' }, at: 9 }, { item: { kind: 'playlist', id: 'b', title: 'Rainy night study' }, at: 3 }, { item: { kind: 'playlist', id: 'c', title: 'Lofi Loft' }, at: 0, featured: true }, { item: { kind: 'podcast', id: 'd', title: 'Rainy night study' }, at: 0 }], W);
+assert.deepEqual(lists.map((l) => l.item.id), ['b', 'c']);
+const many = Array.from({ length: 200 }, (_, i) => song(i, 'Artist ' + (i % 9)));
+const src = [{ score: 1, tracks: [...many, song(900, 'X', { durationSec: 3600 }), song(901, 'Y', { available: false }), song(902, 'Z', { title: '#shortvideo one minute of rain' }), { ...song(1, 'Artist 1'), videoId: 'again', title: 'Song 1 (Live)' }] }];
+const r = V.pick(src, { size: 25 });
+assert(r.length === 25 && new Set(r.map((t) => t.videoId)).size === 25);
+assert(!r.some((t) => ['v900', 'v901', 'v902', 'again'].includes(t.videoId)), 'no hour-long mixes, no dead songs, no doubles');
+assert(r.every((t, i) => !i || t.artists[0].name !== r[i - 1].artists[0].name), 'artists apart');
+const mine = (t) => t.artists[0].name === 'Artist 3';
+assert(V.pick(src, { size: 20, mix: 'known', known: mine }).filter(mine).length >= 2);
+assert(V.pick(src, { size: 20, mix: 'new', known: mine }).filter(mine).length === 0);
+assert(V.pick(src, { size: 10, not: new Set(r.map((t) => t.videoId)) }).every((t) => !r.includes(t)), 'other songs the second time');
+const shown = new Set(r.map((t) => t.videoId));
+assert(V.pick(src, { size: 25, shown }).filter((t) => shown.has(t.videoId)).length < 8);
+assert(V.pick([{ score: 1, tracks: [] }], { size: 10 }).length === 0);
+assert(V.vibeTitle('  rainy  night ,lofi ') === 'Rainy night, lofi');
+console.log('vibe: all good');

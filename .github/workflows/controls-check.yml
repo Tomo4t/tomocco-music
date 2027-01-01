@@ -1,0 +1,83 @@
+name: Try the controls
+# The app itself with a stand-in player: volume, Smart Shuffle, lyrics, the pop-out's search, vibe playlists, loading ahead. Publishes nothing.
+# The notes and pictures land on throwaway branches check-controls-<name>. In the commit message: [look] = only look at what YouTube Music's page offers.
+on:
+  push:
+    branches: [main-controls-vibes]
+  workflow_dispatch:
+concurrency:
+  group: controls-check-${{ github.sha }}
+permissions:
+  contents: write
+jobs:
+  look:
+    if: "contains(github.event.head_commit.message, 'look]')"
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/prep-koffi.mjs && npx vite build
+        shell: bash
+      - run: node scripts/lookcheck.mjs look
+      - name: Keep the notes
+        if: always()
+        shell: bash
+        env: { NAME: look, DIR: look, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-controls-$NAME"
+  layout:
+    if: "!contains(github.event.head_commit.message, '[look]') && !contains(github.event.head_commit.message, '[no check]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund puppeteer-core
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - run: node scripts/vibetest.mjs && npx vite build && mkdir -p shots && (cd dist && python3 -m http.server 8765 > /dev/null 2>&1 &) ; sleep 2; export CHROME=/usr/bin/google-chrome; node scripts/newlook.mjs shots/new | tee shots/new.txt; node scripts/uicheck.js shots 'vibe|history|explore|search|queue|settings|home' | tee shots/result.txt
+      - name: Keep the pictures
+        if: always()
+        shell: bash
+        env: { NAME: layout, DIR: shots, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-controls-$NAME"
+  controls:
+    if: "!contains(github.event.head_commit.message, '[look]') && !contains(github.event.head_commit.message, '[no check]')"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        which: [new]
+        include: [{ os: windows-latest, which: released }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.which == 'released'
+        uses: actions/checkout@v4
+        with: { ref: v1.10.0, path: released }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          node scripts/prep-koffi.mjs
+          if [ -d released ]; then cp -a node_modules released/ && cd released; fi
+          npx vite build
+        shell: bash
+      - run: node scripts/controlcheck.mjs controls ${{ matrix.which == 'released' && 'released' || '.' }}
+      - name: Keep the notes
+        if: always()
+        shell: bash
+        env: { NAME: "${{ matrix.which }}-${{ matrix.os }}", DIR: controls, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-controls-$NAME"

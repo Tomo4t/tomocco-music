@@ -8,13 +8,17 @@ concurrency:
   group: android-test-${{ github.ref }}
   cancel-in-progress: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   try:
+    strategy:
+      fail-fast: false
+      matrix: { part: [all, new] }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       API: '35'
+      PART: ${{ matrix.part }}
       QUICK: ${{ contains(github.event.head_commit.message, '[quick]') && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +32,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3' }
       - run: gradle -p android assembleShrunk --console=plain
+      # the same app for people, still without a signature (the key is never here): android/sign/sign.sh puts it on
+      - if: matrix.part == 'new'
+        run: |
+          gradle -p android assembleRelease --console=plain
+          mkdir -p shots && cp android/app/build/outputs/apk/release/app-release-unsigned.apk shots/TomoccoMusic-unsigned.apk
       - name: Start Android
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -55,4 +64,11 @@ jobs:
       - run: node scripts/androidtest.mjs android/app/build/outputs/apk/shrunk/app-shrunk.apk shots | tee result.txt; mv result.txt shots/
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: shots, path: shots, retention-days: 5 }
+        with: { name: "shots-${{ matrix.part }}", path: shots, retention-days: 5 }
+      # (and on a throwaway branch, check-android-<part>, replaced every time)
+      - if: always()
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          cd shots && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-android-$PART"

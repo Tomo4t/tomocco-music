@@ -8,6 +8,7 @@ import { sizedThumb } from './parse.js';
 import { toast, ui } from './ui.js';
 import { library } from './library.js';
 import { isLocal, localCmd, onLocalEvent } from './localplayer.js';
+import { noteHeard } from './history.js';
 
 // commands go to whichever player has the song: the hidden YouTube Music page, or your own files
 let engine = 'ytm';
@@ -65,11 +66,11 @@ export const player = createStore({
   playing: false,
   loading: false,
   likeStatus: null,
+  notice: null, // YouTube stopped the music and it's your turn: { text, sub, button }
   ready: false,
 });
 
 const moreLoaders = new Map(); // context id -> async () => tracks[]
-let autoplayBusy = false;
 let uid = 1;
 const tag = (t) => ({ ...t, _uid: uid++ });
 
@@ -161,7 +162,7 @@ async function loadCurrent({ autoplay = true, startAt = 0 } = {}) {
   const t = s.current;
   if (!t) return;
   aimed = null;
-  player.set({ loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, of: t.videoId, time: startAt, at: Date.now(), duration: t.durationSec || 0, buffered: 0 } });
+  player.set({ notice: null, loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, of: t.videoId, time: startAt, at: Date.now(), duration: t.durationSec || 0, buffered: 0 } });
   try {
     await out(autoplay ? 'load' : 'cue', t.videoId, metaFor(t), startAt);
     player.set({ playing: autoplay });
@@ -403,12 +404,16 @@ export async function playItem(item, opts = {}) {
   }
 }
 
-async function maybeLoadMore() {
+/** One at a time: whoever needs the songs waits for the same answer. */
+let moreComing = null;
+const maybeLoadMore = () => (moreComing ??= loadMore().finally(() => (moreComing = null)));
+async function loadMore() {
   const s = player.get();
   const loader = s.context && moreLoaders.get(s.context.id);
   if (!loader || (s.order.length - s.pos > 6 && s.contextTracks.length - (s.order[s.pos] ?? 0) > 5)) return;
   try {
     const more = (await loader()).filter((t) => t.available !== false).map(tag);
+    if (player.get().context !== s.context) return; // (another list by now)
     if (!more.length) {
       moreLoaders.delete(s.context.id);
       return;
@@ -420,9 +425,9 @@ async function maybeLoadMore() {
   } catch {}
 }
 
-async function autoplayMore() {
-  if (autoplayBusy) return false;
-  autoplayBusy = true;
+let similarComing = null;
+const autoplayMore = () => (similarComing ??= loadSimilar().finally(() => (similarComing = null)));
+async function loadSimilar() {
   try {
     const s = player.get();
     const seed = s.current || s.contextTracks[s.contextTracks.length - 1];
@@ -430,6 +435,7 @@ async function autoplayMore() {
     const radio = (await api.getRadio(seed.videoId, 30)).filter((t) => t.videoId !== seed.videoId);
     if (!radio.length) return false;
     const cur = player.get();
+    if (cur.context !== s.context) return false;
     const known = new Set(cur.contextTracks.map((t) => t.videoId));
     const fresh = radio.filter((t) => !known.has(t.videoId)).map((t) => tag({ ...t, autoplay: true }));
     if (!fresh.length) return false;
@@ -438,9 +444,52 @@ async function autoplayMore() {
     return true;
   } catch {
     return false;
-  } finally {
-    autoplayBusy = false;
   }
+}
+/** Similar songs that are waiting after your list go again when you no longer want them. */
+function dropSimilar() {
+  const s = player.get();
+  if (s.current?.autoplay) return;
+  const order = s.order.filter((i, k) => k <= s.pos || !s.contextTracks[i]?.autoplay);
+  if (order.length !== s.order.length) player.set({ order });
+}
+
+// ---------- the next song is ready before this one ends ----------
+/** 'on', 'wifi' (a phone: not over mobile data) or 'off'. */
+export const readyMode = () => ui.get().settings.ready ?? (isPhone ? 'wifi' : 'on');
+function mayGetReady() {
+  const mode = readyMode();
+  return mode === 'on' || (mode === 'wifi' && ['wifi', 'ethernet'].includes(navigator.connection?.type));
+}
+/** What plays after this one, as far as it's known. */
+export function comingUp() {
+  const s = player.get();
+  if (s.repeat === 'one' || sleepAtEnd) return null;
+  return s.userQueue[0] || s.contextTracks[s.order[s.pos + 1]] || (s.repeat === 'all' && !s.shuffle && s.order.length > 1 ? s.contextTracks[s.order[0]] : null);
+}
+let ready = { of: null, id: null, n: 0 }; // for which song, which one is ready, and how many were
+/** Called with every report of a playing song. It waits until this one has loaded well ahead, so it never takes anything from it. */
+function getReady(status) {
+  const s = player.get();
+  const cur = s.current;
+  if (!cur || status.ad || !mayGetReady()) return;
+  const dur = status.duration || cur.durationSec || 0;
+  const left = dur ? dur - status.time : Infinity;
+  const ahead = (status.buffered || 0) - status.time;
+  if (!isLocal(cur.videoId) && (status.time < 4 || (ahead < 20 && ahead < left - 1))) return;
+  // the list is nearly over: the songs that come after it
+  if (left < 60 && !comingUp() && s.repeat === 'off' && !sleepAtEnd && s.autoplay && !similarComing && ready.more !== cur._uid) {
+    ready.more = cur._uid;
+    return void autoplayMore();
+  }
+  if (s.context && moreLoaders.has(s.context.id)) maybeLoadMore();
+  const t = comingUp();
+  if (ready.of !== cur._uid) ready = { of: cur._uid, id: null, n: 0, more: ready.more };
+  if (!t || t.videoId === ready.id || t.videoId === cur.videoId || ready.n >= 5) return; // (you're changing the queue around: a few times is enough)
+  ready.id = t.videoId;
+  ready.n++;
+  if (t.thumb) new Image().src = sizedThumb(t.thumb, 544);
+  if (!isLocal(t.videoId) && engine === 'ytm') bridge.cmd('preload', t.videoId).catch(() => {});
 }
 
 export async function next(auto = false) {
@@ -490,7 +539,7 @@ export function play() {
   const s = player.get();
   if (!s.current) return;
   // (the time you were paused is no time in the song: everything counts on from now)
-  player.set({ playing: true, status: { ...s.status, at: Date.now() } });
+  player.set({ playing: true, notice: null, status: { ...s.status, at: Date.now() } });
   if (s.status.state === 5 || s.status.state === -1 || s.status.state === 0 || !s.status.videoId || s.status.videoId !== s.current.videoId) {
     return loadCurrent({ startAt: s.status.state === 0 ? 0 : s.status.time || 0 });
   }
@@ -641,10 +690,12 @@ export function toggleShuffle({ cycle = true } = {}) {
 export function cycleRepeat() {
   const r = player.get().repeat;
   player.set({ repeat: r === 'off' ? 'all' : r === 'all' ? 'one' : 'off' });
+  if (r === 'off') dropSimilar();
   persistPrefs();
 }
 export function setAutoplay(on) {
   player.set({ autoplay: on });
+  if (!on) dropSimilar();
   persistPrefs();
 }
 
@@ -681,6 +732,13 @@ export function jumpToQueue(uidTo) {
   player.set({ current: s.userQueue[i], from: 'queue', userQueue: s.userQueue.slice(i + 1) });
   loadCurrent();
 }
+/** This song now; after it your list goes on where it was. */
+export function playNow(track) {
+  const s = player.get();
+  if (!s.contextTracks.length) return playTrack(track);
+  player.set({ current: tag(track), from: 'queue' });
+  loadCurrent();
+}
 export function jumpToContext(posInOrder) {
   if (setCurrentFromPos(posInOrder)) loadCurrent();
 }
@@ -705,6 +763,17 @@ export async function toggleLike(track) {
     if (player.get().current?.videoId === t.videoId) player.set({ likeStatus: liked ? 'LIKE' : 'INDIFFERENT' });
     toast("Couldn't update Liked Music");
   }
+}
+
+// ---------- what you heard ----------
+let heard = { uid: null, from: 0, noted: false };
+/** A song counts as played after ten seconds (a short one: half of it). */
+function heardIt(t, time) {
+  if (heard.uid !== t._uid) heard = { uid: t._uid, from: time, noted: false };
+  else if (time < heard.from) heard.from = time; // (started over, or jumped back)
+  if (heard.noted || time - heard.from < Math.min(10, (t.durationSec || 20) / 2)) return;
+  heard.noted = true;
+  noteHeard(t);
 }
 
 // ---------------- events from the hidden player ----------------
@@ -736,6 +805,7 @@ function skipBad(t) {
   }
 }
 let resumed = 0;
+let goOnLater = 0;
 let rescue = { id: null, time: 0, n: 0 };
 let givenUp = 0; // songs in a row that couldn't be saved
 /** The song got stuck: load it again where it was, then with a fresh player, and only then leave it. */
@@ -787,10 +857,13 @@ export function initPlayer() {
       const patch = { status, ready: true };
       // (a jump while paused loads for a moment too: that isn't playing)
       if (mine && (data.state === 1 || (data.state === 3 && !(jump || scrub))) && !s.playing && !data.ad) patch.playing = true;
-      if (mine && data.state === 2 && s.playing && !s.loading) patch.playing = false;
+      // (held: YouTube's page paused it, not you. It goes on in a moment)
+      if (mine && data.state === 2 && s.playing && !s.loading && !data.held) patch.playing = false;
       if (mine && data.state === 1) errorSkips = 0;
+      if (mine && data.state === 1 && s.notice && !s.notice.ask) patch.notice = null;
       player.set(patch);
       if (mine && data.state === 1 && Date.now() - placeAt > 4000) savePlace();
+      if (mine && data.state === 1 && !data.ad) (heardIt(s.current, data.time), getReady(status));
     } else if (type === 'ended') {
       givenUp = 0;
       if (scrub && data?.videoId === scrub.id) return void (scrub.ended = true); // you're holding the playhead: what's next is up to you
@@ -798,6 +871,12 @@ export function initPlayer() {
     } else if (type === 'stalled') {
       const t = player.get().current;
       if (t && data?.videoId === t.videoId) unstick(t, data.time || 0);
+    } else if (type === 'asking') {
+      // YouTube wants to know whether anyone is still there. That's for you to answer, not for the app
+      if (data?.videoId === player.get().current?.videoId) player.set({ notice: { ask: true, text: 'Still listening?', sub: 'YouTube Music wants to know before it plays on.', button: 'Keep playing' } });
+    } else if (type === 'paused') {
+      if (data?.on || data?.videoId !== player.get().current?.videoId) return;
+      player.set({ playing: false, notice: { text: 'YouTube paused the music', sub: data.said || 'It did so a few times in a row.', button: 'Play' } });
     } else if (type === 'error') {
       const t = player.get().current;
       if (!t || (data?.videoId && data.videoId !== t.videoId)) return; // about a song you've already left
@@ -822,9 +901,16 @@ export function initPlayer() {
       out('volume', s.volume).catch(() => {});
       out('mute', s.muted && s.volume > 0).catch(() => {});
       // the player started over in the middle of a song (reloaded, another account, crashed): on with it
-      if (data?.fresh && engine === 'ytm' && s.playing && s.current && !s.loading && !isLocal(s.current.videoId) && Date.now() - resumed > 60000) {
-        resumed = Date.now();
-        loadCurrent({ startAt: s.status.time || 0 });
+      if (data?.fresh && engine === 'ytm' && s.playing && s.current && !s.loading && !isLocal(s.current.videoId)) {
+        const goOn = () => {
+          resumed = Date.now();
+          loadCurrent({ startAt: player.get().status.time || 0 });
+        };
+        // (twice within a minute: not at once, so it can't go round in circles, but not never either)
+        const wait = resumed + 60000 - Date.now();
+        clearTimeout(goOnLater);
+        if (wait <= 0) goOn();
+        else goOnLater = setTimeout(() => engine === 'ytm' && player.get().playing && player.get().current === s.current && player.get().status.state !== 1 && goOn(), wait);
       }
     }
   }

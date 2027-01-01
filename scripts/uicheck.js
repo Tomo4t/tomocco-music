@@ -127,6 +127,9 @@ const PAGES = [
   ['lyrics', { name: 'lyrics' }],
   ['local', { name: 'local' }],
   ['import', { name: 'import' }],
+  ['vibe-empty', { name: 'vibe' }],
+  ['vibe', { name: 'vibe', q: 'rainy night lofi, something long to see how the page deals with it' }],
+  ['history', { name: 'history' }],
 ];
 const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [1920, 1080]];
 (async () => {
@@ -160,13 +163,18 @@ const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [
     await m.setViewport({ width: w, height: h });
     for (const [n, r] of PAGES) {
       await m.evaluate((x) => __dev.go(x), r);
-      await W(n === 'home' ? 500 : 700);
+      await W(n === 'home' ? 500 : n === 'vibe' ? 2200 : 700);
       if (!(await m.evaluate(() => !!document.querySelector('#mainview')))) { note(`${w}x${h} ${n}`, ['THE PAGE CRASHED: ' + n + ' ' + errs[errs.length - 1]]); await shot('crash_' + n); await m.goto(URL0, { waitUntil: 'networkidle0' }); await W(900); await track(); continue; }
       for (const panel of [null, 'nowplaying', 'queue']) {
         for (const col of n === 'home' || n === 'playlist' ? [false, true] : [false]) {
           await m.evaluate((x, c) => __dev.ui.set({ panel: x, sidebarCollapsed: c }), panel, col);
           await W(420);
           await check(`${w}x${h} ${n} ${panel || 'nopanel'}${col ? ' smallside' : ''}`);
+          if (panel === 'queue' && n === 'history') {
+            await m.evaluate(() => document.querySelector('.queue .seg button:nth-child(2)').click());
+            await W(600);
+            await check(`${w}x${h} recent queue`);
+          }
           if (!only || only.test(n)) {
             // and further down the page
             const more = await m.evaluate(() => { const v = document.querySelector('#mainview'); const t = v.scrollTop; v.scrollTop = 420; return v.scrollTop !== t; });
