@@ -1,0 +1,2 @@
+Command failed: adb shell run-as com.tomocco.music cat files/trouble.log
+run-as: package not debuggable: com.tomocco.music

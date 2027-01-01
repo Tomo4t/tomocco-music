@@ -1,0 +1,43 @@
+     WebView: Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)
+     pages: ["https://appassets.androidplatform.net/web/index.html","https://music.youtube.com/"]
+OK   the screens are there 
+OK   the hidden player page is there 
+     bridge: object phone=true is-main is-phone os-other
+     sign-in state: {"loggedIn":false,"url":"https://music.youtube.com/"}
+OK   YouTube Music answered: not signed in 
+     player page: {"url":"https://music.youtube.com/","ua":"Mozilla/5.0 (Linux; Android 15; sdk_gphone64_x86_64 Build/AE3A.240806.043; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/124.0.6367.219 Mobile Safari/537.36","tm":19,"call":"function","client":"67 1.20261213.16.00","app":true,"mp":true,"size":[412,915],"vis":"visible","title":"YouTube Music"}
+     insets: 49px 24px 412x915 @2.625
+OK   YouTube Music answers questions from the app responseContext,contents,trackingParams,maxAgeStoreSeconds,background 198641
+     front window: topResumedActivity=ActivityRecord{7781fe0 u0 com.tomocco.music/.PageActivity t8}
+OK   the sign-in window opened 
+     sign-in page: ["YouTube https://accounts.google.com/v3/signin/identifier?continue=https://www.youtube.co"]
+OK   back closes the sign-in window after 1
+     load: true
+     YouTube song: {"n":3,"first":0,"last":{"state":-1,"time":0,"dur":0,"ad":false},"other":[{"type":"error","data":{"code":150,"videoId":"lYBUbBu4W08","why":{"allowed":"LOGIN_REQUIRED","reason":"Sign in to confirm you’re not a bot","media":{"ready":0,"network":0},"signedIn":false,"equalizer":false,"blockAds":"on, 0 left out","page":"28s old","pieces":[],"before":["-0s state -1 @0","-0s state 3 @0","-0s error 150 @0"]}}}]}
+     its element: {"t":0,"paused":true,"ready":0,"vol":1,"muted":false}
+     what YouTube says: LOGIN_REQUIRED Sign in to confirm you’re not a bot
+     files: {"n":4,"first":{"id":"1000000018","title":"First Light","artist":"Test Band 1","album":"Test Album","dur":26,"cover":true},"folders":["Music on this phone"]}
+OK   your files are found 
+OK   a few words make a playlist, with what YouTube Music really answers 50 songs in 5.7 s
+     songs: ["Faded Letters / Mellosky","Rainy Nights (Seductive Chill Lo-Fi Beat) / 88DS, Rainy Nights (Seductive Chill Lo-Fi Beat)","First Light Brew / Mellosky","Rainy Night Lofi - Chill Beats for Sleep, Relaxation, and Deep Focus / Rainy Night Lo-Fi, Ambient Drift, Chae, Rainy Night Lofi - Chill Beats for Sleep, Relaxation, and Deep Focus","Streetlight Reflections / Mellosky","Rainy Night Lofi / Glo-Fi, Morning Rain","Paper & Pen / Mellosky","Rainy Night LoFi (Sleep & Relaxing Beats for Stress Relief) / Sbudainsomniac, Rainy Night LoFi (Sleep & Relaxing Beats for Stress Relief)"]
+OK   the stand-in player is there https://music.youtube.com/ 19
+     connection: wifi
+OK   it plays -hQQZGaTx34
+OK   on Wi-Fi the next song is got ready 0p4x-MRtTVA
+OK   and that one plays next -hQQZGaTx34,0p4x-MRtTVA
+     connection: none
+     no mobile data on this test phone: 2 then 2
+OK   the setting says "Only on Wi-Fi" from the start 
+OK   "Always" loads ahead over mobile data too none
+OK   "Never" loads nothing ahead, on Wi-Fi either wifi
+OK   the history lists what was played 3 What you played on this device.
+OK   and so does the tab next to the queue 
+OK   the sheet keeps its height between the tabs 186
+OK   back closes them one by one 
+     errors in ui: []
+     errors in yt: []
+OK   no crashes 
+     written down by the app: Command failed: adb shell run-as com.tomocco.music cat files/trouble.log
+run-as: package not debuggable: com.tomocco.music
+
+all good
