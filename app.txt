@@ -1,0 +1,7 @@
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/dffdc70f-c05d-4bf1-8de0-530a1282c3d4
+Error occurred in handler for 'ytm:cmd': Error: YouTube Music did not load
+    at Timeout._onTimeout (D:\a\tomocco-music\tomocco-music\electron\main.cjs:393:86)
+    at listOnTimeout (node:internal/timers:685:17)
+    at process.processTimers (node:internal/timers:618:7)
