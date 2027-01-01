@@ -86,7 +86,23 @@ try {
   await go('the app: start it', `__tm.cmd('load', 'fJ9rUzIMcZQ', null, 0)`);
   await go('the app: start one that was not got ready', `__tm.cmd('load', 'OPf0YbXqDm0', null, 0)`);
   save('preload-net.txt', o);
-  save('preload-try.txt', String(await yt(`(async () => { const p = document.querySelector('#movie_player'); const o = []; for (const k of ['preloadVideoById', 'preloadVideoByPlayerVars', 'queueNextVideo', 'queuePlayerVars']) o.push(k + ': ' + typeof p[k] + (p[k] ? ' ' + String(p[k]).slice(0, 300) : '')); return o.join('\\n'); })()`)));
+  // real playlists from a vibe, made by the app's own code with what YouTube Music really answers
+  await yt.cmd('Fetch.disable');
+  globalThis.window = globalThis;
+  const keep = {};
+  globalThis.localStorage = { getItem: (k) => keep[k] ?? null, setItem: (k, v) => (keep[k] = v), removeItem: (k) => delete keep[k] };
+  globalThis.tm = { api: async (e, b) => JSON.parse(await yt(`__tm.api(${JSON.stringify(e)}, ${JSON.stringify(b)}).then((r) => JSON.stringify(r))`)) };
+  const { makeVibe } = await import('../src/lib/vibe.js');
+  const { searchSongs } = await import('../src/lib/api.js');
+  const done = await Promise.all(
+    ['rainy night study', 'sad Arabic songs', 'boss fight', 'gym, hype', 'rain, piano, sad', 'late night drive', 'أغاني هادئة'].map(async (q) => {
+      const a = Date.now();
+      const r = await makeVibe(q, { size: 50 }).catch((e) => ({ title: q, tracks: [], from: [String(e)] }));
+      return `== ${q}: ${r.tracks.length} songs in ${((Date.now() - a) / 1000).toFixed(1)} s (all at once)\nfrom: ${r.from.join(' | ')}\n${r.tracks.map((t) => `${t.title} - ${t.artists?.map((x) => x.name).join(', ')} ${t.duration || t.durationSec || ''}`).join('\n')}\n`;
+    }),
+  );
+  save('vibes.txt', done.join('\n'));
+  save('songs.txt', (await searchSongs('blinding lights')).slice(0, 8).map((t) => t.title + ' - ' + t.artists?.map((x) => x.name).join(', ')).join('\n'));
 } catch (e) {
   save('fail.txt', e.stack);
 }
