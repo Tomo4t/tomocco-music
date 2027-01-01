@@ -1,0 +1,33 @@
+   17s youtube page: https://music.youtube.com/ | YouTube Music tm: object
+   18s songs: 50 ["Despacito","Con Calma (feat. Snow)","Echame la culpa"] 
+   18s their code on "you there": 8885 characters, in you-there.txt
+   23s app: Your Library Playlists Artists Albums Recents On this computer Your own music files Nothing here yet. Sign in to YouTube Music On this computer Music files you  | kept: tm.player.prefs,tm.player.session
+   23s press play: Play
+   24s song DiItGE3eAyQ   length 0
+   25s song TyHvyGVs42U LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   25s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   25s   state -1 at 0 of 0, button says Pause|Can't play “Despacito” — skipping Can't play “Con Calma (feat. Snow)” — skipping Can't play “Echame la culpa” — skipping
+   26s song KIBeny5wq6M LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   26s     what came along: responseContext,playabilityStatus,heartbeatParams,trackingParams,adBreakHeartbeatParams
+   26s   state -1 at 0 of 0, button says Pause|Can't play “Con Calma (feat. Snow)” — skipping Can't play “Echame la culpa” — skipping Can't play “Canción Bonita” — ski
+   27s song NUsoVlDFqZg LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   27s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   27s   state -1 at 0 of 0, button says Pause|Can't play “Echame la culpa” — skipping Can't play “Canción Bonita” — skipping
+   28s   state -1 at 0 of 0, button says Pause|Can't play “Canción Bonita” — skipping
+   29s   state -1 at 0 of 0, button says Pause|
+   67s song undefined   length 0
+   67s   state undefined at 0 of 0, button says Pause|
+   68s song NUsoVlDFqZg LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   68s   state -1 at 0 of 0, button says Pause|Can't play “Bailando (feat. Descemer Bueno & Gente De Zona)” — skipping
+   69s song AMTAQ-AJS4Y LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   71s   state -1 at 0 of 0, button says Pause|
+  110s song undefined   length 0
+  110s   state undefined at 0 of 0, button says Pause|
+  111s song AMTAQ-AJS4Y LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  111s   state -1 at 0 of 0, button says Pause|
+  132s song rTBQ9eGsuCM LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  132s   state -1 at 0 of 0, button says Pause|“Andas en mi cabeza (feat. Daddy Yankee)” stopped loading. On to the next one
+  135s   state -1 at 0 of 0, button says Pause|
+  152s   state -1 at 0 of 0, button says Play|Can't play “Santiago” or the songs before it
+  155s   state -1 at 0 of 0, button says Play|
+  177s STOPPED {"song":"rTBQ9eGsuCM","at":0,"of":0,"state":-1,"ad":false,"button":"Play|"} | player says: {"shown":[],"tm":{"ready":true,"videoId":"rTBQ9eGsuCM","state":-1,"time":0,"at":1798768826820,"duration":0,"buffered":0,"volume":100,"muted":false,"ad":false}}
