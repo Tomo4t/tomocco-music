@@ -37,7 +37,8 @@ export const FAKE = `(() => {
           v.src = url;
           v.currentTime = startSeconds || 0;
           to(3);
-          setTimeout(() => my === turn && ((F.busy = false), v.play()), F.lag * 1000);
+          // (kept back, it starts slowly: the app gets to look while it's only just begun)
+          setTimeout(() => my === turn && ((F.busy = false), F.lag && ((v.playbackRate = 0.0625), setTimeout(() => (v.playbackRate = 1), 700)), v.play()), F.lag * 1000);
         }, 150);
       },
       preloadVideoByPlayerVars({ video_id }) { F.ready.push([Date.now(), video_id, +v.currentTime.toFixed(1)]); },

@@ -298,6 +298,7 @@
       flow.song = time; // (during an ad the time is the ad's)
       const waited = Math.round((now - flow.asked) / 1000);
       if (!flow.heard && waited >= 8) emit('slow', { videoId: expected, time, why: { waited: waited + 's for the first sound', blockAds: ads.had.has(expected) ? 'on, this song had ads' : ads.block ? 'on, no ads in this song' : 'off' } });
+      if (!flow.heard) flow.moved = now; // (the wait is over: from here on it counts as a playing song)
       flow.heard = true;
     }
     // the song is over, but the player said so while it still thought of an ad: nobody heard it
