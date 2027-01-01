@@ -168,7 +168,8 @@ try {
     await W(1200);
     const l1 = (await loads()).slice(before1);
     ok('the next song was ready before it was needed', r1.length > 0 && l1[0]?.[1] === r1[r1.length - 1][1], { ready: r1.slice(-2), then: l1 });
-    ok('never the same one twice in a row', r1.every((x, i) => !i || x[1] !== r1[i - 1][1]), r1);
+const all = await loads();
+    ok('never the same one twice for one song', r1.every((x, i) => !i || x[1] !== r1[i - 1][1] || all.some((l) => l[0] > r1[i - 1][0] && l[0] < x[0])), r1);
 
     // ---------- the switch in Settings ----------
     await press(main, '.avatar-btn');

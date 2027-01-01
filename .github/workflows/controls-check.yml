@@ -6,8 +6,7 @@ on:
     branches: [main-controls-vibes]
   workflow_dispatch:
 concurrency:
-  group: controls-check-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[look]') }}
-  cancel-in-progress: true
+  group: controls-check-${{ github.sha }}
 permissions:
   contents: write
 jobs:
