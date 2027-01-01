@@ -1,0 +1,38 @@
+   18s youtube page: https://music.youtube.com/ | YouTube Music tm: object
+   19s songs: 50 ["Despacito","Con Calma (feat. Snow)","Echame la culpa"] 
+   19s their code on "you there": 8885 characters, in you-there.txt
+   24s app: Your Library Playlists Artists Albums Recents On this computer Your own music files Nothing here yet. Sign in to YouTube Music On this computer Music files you  | kept: tm.player.prefs,tm.player.session
+   24s press play: Play
+   25s song kJQP7kiw5Fk LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   25s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   44s   state 3 at 0 of 0, button says Pause|
+   45s   state -1 at 0 of 0, button says Pause|
+   65s song undefined   length 0
+   65s   state undefined at 0 of 0, button says Pause|
+   66s song kJQP7kiw5Fk   length 0
+   66s   state 3 at 0 of 0, button says Pause|
+   67s song DiItGE3eAyQ   length 0
+   67s   state 3 at 0 of 0, button says Pause|Can't play “Despacito” — skipping
+   68s song TyHvyGVs42U   length 0
+   68s   state 3 at 0 of 0, button says Pause|Can't play “Despacito” — skipping Can't play “Con Calma (feat. Snow)” — skipping
+   69s song KIBeny5wq6M LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   69s     what came along: responseContext,playabilityStatus,heartbeatParams,trackingParams,adBreakHeartbeatParams
+   69s   state -1 at 0 of 0, button says Pause|Can't play “Con Calma (feat. Snow)” — skipping Can't play “Echame la culpa” — skipping
+   70s song 6Mgqbai3fKo LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   70s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   70s   state -1 at 0 of 0, button says Pause|Can't play “Echame la culpa” — skipping Can't play “Canción Bonita” — skipping
+   71s   state -1 at 0 of 0, button says Pause|Can't play “Canción Bonita” — skipping
+   72s   state -1 at 0 of 0, button says Pause|
+   90s   state 3 at 0 of 0, button says Pause|
+   91s   state -1 at 0 of 0, button says Pause|
+  111s song undefined   length 0
+  111s   state 5 at 0 of 0, button says Pause|
+  112s song 6Mgqbai3fKo LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  112s   state -1 at 0 of 0, button says Pause|
+  132s song 90YQDT7LWxs LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  132s   state -1 at 0 of 0, button says Pause|“Chantaje (feat. Maluma)” stopped loading. On to the next one Can't play “Muévelo” — skipping
+  133s song wdHW_lPpZMA LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  133s   state -1 at 0 of 0, button says Play|“Chantaje (feat. Maluma)” stopped loading. On to the next one Can't play “Muévelo” — skipping Can't play “Vacaciones (Of
+  135s   state -1 at 0 of 0, button says Play|Can't play “Vacaciones (Official Video)” or the songs before it
+  136s   state -1 at 0 of 0, button says Play|
+  178s STOPPED {"song":"wdHW_lPpZMA","at":0,"of":0,"state":-1,"ad":false,"button":"Play|"} | player says: {"shown":[],"tm":{"ready":true,"videoId":"wdHW_lPpZMA","state":-1,"time":0,"at":1798768833598,"duration":0,"buffered":0,"volume":100,"muted":false,"ad":false}}
