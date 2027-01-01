@@ -732,7 +732,7 @@ export function QueuePanel({ onClose = () => setPanel('queue') }) {
     <div className="queue">
       <div className="rp-head">
         <div className="seg slide" role="tablist" ref={tabs}>
-          {[['queue', 'Queue'], ['recent', 'Recently played']].map(([k, label]) => (
+          {[['queue', 'Queue'], ['recent', 'History']].map(([k, label]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {label}
             </button>

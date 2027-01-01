@@ -226,7 +226,6 @@ const all = await loads();
     await enter(main);
     ok('a few words make a playlist', await until(() => main(`document.querySelectorAll('.vibe-made .tl-row').length`), 25), await main(`document.querySelector('.vibe-made p')?.textContent`));
     await W(1500);
-    await main(`document.querySelector('#mainview').scrollTo({ top: 260, behavior: 'smooth' }); 1`);
     await W(1200);
     filming = false;
     await film;
