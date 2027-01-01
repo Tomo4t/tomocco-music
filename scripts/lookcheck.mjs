@@ -45,22 +45,27 @@ try {
     save(file, String(x));
   };
   const src = async (which, re, file, around, max) => save(file, String(await yt(`(async () => { const got = []; const urls = [...new Set([...document.scripts].map((x) => x.src).concat(performance.getEntriesByType('resource').map((e) => e.name)).filter((x) => /\\.js|\\/_\\/|rs=/.test(x) && new URL(x).hostname.endsWith('youtube.com')))].filter((x) => ${which}.test(x)); for (const s of urls) { const t = await (await fetch(s)).text(); let last = -1e9; for (const m of t.matchAll(${re})) { if (m.index - last < ${around}) continue; last = m.index; got.push(s.split('/').pop().slice(0, 24) + ' @' + m.index + ': ' + t.slice(Math.max(0, m.index - ${around}), m.index + ${around})); } } return urls.join('\\n') + '\\n\\n' + got.slice(0, ${max}).join('\\n\\n----\\n\\n'); })()`)));
-  await src('/rs=/', '/preloadVideo|queueNextVideo|gapless/gi', 'ytm-preload.txt', 900, 30);
-  await src('/base\\.js/', '/preloadVideoByPlayerVars|\\.preloadVideo\\(|queueNextVideo\\(|async queueNextVideo|preload_duration|prebufferSize|\\.ue=|ue\\(a/g', 'base-preload.txt', 1000, 30);
+  await src('/rs=/', '/AI_PLAYLIST|create_playlist|ENTRY_POINT_[A-Z_]*AI|generateMusic|music_ai|FEmusic_[a-z_]+/g', 'ytm-pages.txt', 60, 200);
   // asked for ahead: what goes over the network, and is it asked for again when the song starts?
   await yt(`window.__n0 = performance.now(); 1`);
   const net = () => yt(`performance.getEntriesByType('resource').filter((e) => e.startTime > __n0 && /youtubei\\/v1\\/player|videoplayback/.test(e.name)).map((e) => Math.round(e.startTime - __n0) + 'ms ' + e.name.replace(/\\?.*/, '') + ' ' + e.encodedBodySize).join('\\n')`);
   const info = () => yt(`JSON.stringify((() => { const p = document.querySelector('#movie_player'); return { st: p.getPlayerState(), id: p.getVideoData()?.video_id, ok: p.getPlayerResponse()?.playabilityStatus?.status, videos: document.querySelectorAll('video').length }; })())`);
   let o = '';
-  await yt(`performance.setResourceTimingBufferSize(3000); document.querySelector('#movie_player').preloadVideoById({ videoId: 'kJQP7kiw5Fk' }); 1`).then((x) => (o += 'preload: ' + x + '\n'));
-  await W(6000);
-  o += 'after preload:\n' + (await net()) + '\n' + (await info()) + '\n';
-  await yt(`window.__n0 = performance.now(); document.querySelector('#movie_player').loadVideoById({ videoId: 'kJQP7kiw5Fk' }); 1`);
-  await W(6000);
-  o += 'after load:\n' + (await net()) + '\n' + (await info()) + '\n';
-  await yt(`window.__n0 = performance.now(); document.querySelector('#movie_player').loadVideoById({ videoId: '9bZkp7q19f0' }); 1`);
-  await W(6000);
-  o += 'another one, not preloaded:\n' + (await net()) + '\n' + (await info()) + '\n';
+  await yt(`performance.setResourceTimingBufferSize(3000); window.__st = []; document.querySelector('#movie_player').addEventListener('onStateChange', (s) => __st.push(s)); 1`);
+  const P = `document.querySelector('#movie_player')`;
+  const go = async (name, code) => {
+    await yt(`window.__n0 = performance.now(); window.__st.length = 0; 1`);
+    const r = await yt(`(() => { const r = ${code}; return String(r); })()`);
+    await W(5000);
+    o += `${name}: ${r}\n${await net()}\nstates ${await yt('JSON.stringify(__st)')} ${await info()}\n\n`;
+  };
+  await go('first song', `${P}.loadVideoById({ videoId: 'kJQP7kiw5Fk' })`);
+  await go('get the next ready', `${P}.preloadVideoByPlayerVars({ video_id: '9bZkp7q19f0', start: 0 })`);
+  await go('start it', `${P}.loadVideoById({ videoId: '9bZkp7q19f0', startSeconds: 0 })`);
+  await go('get another ready', `${P}.preloadVideoByPlayerVars({ video_id: 'JGwWNGJdvx8', start: 0 })`);
+  await go('start one that was not got ready', `${P}.loadVideoById({ videoId: 'fJ9rUzIMcZQ', startSeconds: 0 })`);
+  await go('then the ready one', `${P}.loadVideoById({ videoId: 'JGwWNGJdvx8', startSeconds: 0 })`);
+  o += 'gapless: ' + (await yt(`${P}.supportsGaplessAudio()`)) + ' subscriber: ' + (await yt(`window.ytcfg.get('IS_SUBSCRIBER')`)) + '\n';
   save('preload-net.txt', o);
   save('preload-try.txt', String(await yt(`(async () => { const p = document.querySelector('#movie_player'); const o = []; for (const k of ['preloadVideoById', 'preloadVideoByPlayerVars', 'queueNextVideo', 'queuePlayerVars']) o.push(k + ': ' + typeof p[k] + (p[k] ? ' ' + String(p[k]).slice(0, 300) : '')); return o.join('\\n'); })()`)));
 } catch (e) {

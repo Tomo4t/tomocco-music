@@ -33,6 +33,7 @@ const windows = async () => (await fetch('http://127.0.0.1:9333/json').then((r) 
 const at = async (w, sel) => JSON.parse(await w(`(() => { const e = ${sel.startsWith('(') ? sel : `document.querySelector(${JSON.stringify(sel)})`}; if (!e) return 'null'; const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height }); })()`));
 const mouse = (w, type, x, y, buttons = 0) => w.cmd('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' });
 const press = async (w, sel) => {
+  if (!sel.startsWith('(')) await w(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'nearest', behavior: 'instant' }); 1`);
   const r = await at(w, sel);
   if (!r) return false;
   const [x, y] = [r.x + r.w / 2, r.y + r.h / 2];
