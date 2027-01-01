@@ -44,25 +44,24 @@ try {
     const x = await yt(`(async () => { const got = []; for (const s of [...document.scripts].map((x) => x.src).filter((x) => x && new URL(x).hostname === 'music.youtube.com')) { const t = await (await fetch(s)).text(); let last = -1e9; for (const m of t.matchAll(${re})) { if (m.index - last < ${around}) continue; last = m.index; got.push(s.split('/').pop().slice(0, 30) + ' @' + m.index + ': ' + t.slice(Math.max(0, m.index - ${around}), m.index + ${around})); } } return got.slice(0, ${max}).join('\\n\\n----\\n\\n'); })()`);
     save(file, String(x));
   };
-  await code('/preloadVideo|queueNextVideo|cueNextVideo|gapless/gi', 'code-preload.txt', 500, 40);
-  await code('/ai_?playlist|generat(e|ive)_?playlist|ask_?music|playlist_?generat|promptText|playlistPrompt/gi', 'code-ai-playlist.txt', 300, 30);
-  const api = (e, b) => yt(`window.__tm.api(${JSON.stringify(e)}, ${JSON.stringify(b)}).then((j) => JSON.stringify(j))`);
-  save('moods.json', String(await api('browse', { browseId: 'FEmusic_moods_and_genres' })));
-  for (const q of ['rainy night study lofi', 'sad arabic songs', 'boss fight epic', 'cozy winter morning']) {
-    const r = String(await api('search', { query: q }));
-    const k = q.replace(/ /g, '-');
-    save(`search-${k}.json`, r);
-    try {
-      const chips = [...r.matchAll(/"searchEndpoint":\{"query":"[^"]*","params":"([^"]+)"/g)].map((m) => decodeURIComponent(m[1]));
-      const labels = [...r.matchAll(/"chipCloudChipRenderer":\{[^}]*?"text":\{"runs":\[\{"text":"([^"]+)"/g)].map((m) => m[1]);
-      save(`chips-${k}.txt`, labels.join(' | ') + '\n' + chips.join('\n'));
-      const pl = [...new Set(chips)].filter((c) => /^EgeKAQ|^EgWKAQI/.test(c));
-      for (const [i, c] of pl.entries()) save(`search-${k}-${i}-${c.slice(0, 14)}.json`, String(await api('search', { query: q, params: c })));
-    } catch (e) {
-      save(`err-${k}.txt`, String(e));
-    }
-  }
-  // does getting a song ready ahead work at all here (a song itself isn't played without signing in)?
+  const src = async (which, re, file, around, max) => save(file, String(await yt(`(async () => { const got = []; const urls = [...new Set([...document.scripts].map((x) => x.src).concat(performance.getEntriesByType('resource').map((e) => e.name)).filter((x) => /\\.js|\\/_\\/|rs=/.test(x) && new URL(x).hostname.endsWith('youtube.com')))].filter((x) => ${which}.test(x)); for (const s of urls) { const t = await (await fetch(s)).text(); let last = -1e9; for (const m of t.matchAll(${re})) { if (m.index - last < ${around}) continue; last = m.index; got.push(s.split('/').pop().slice(0, 24) + ' @' + m.index + ': ' + t.slice(Math.max(0, m.index - ${around}), m.index + ${around})); } } return urls.join('\\n') + '\\n\\n' + got.slice(0, ${max}).join('\\n\\n----\\n\\n'); })()`)));
+  await src('/rs=/', '/preloadVideo|queueNextVideo|gapless/gi', 'ytm-preload.txt', 900, 30);
+  await src('/base\\.js/', '/preloadVideoByPlayerVars|\\.preloadVideo\\(|queueNextVideo\\(|async queueNextVideo|preload_duration|prebufferSize|\\.ue=|ue\\(a/g', 'base-preload.txt', 1000, 30);
+  // asked for ahead: what goes over the network, and is it asked for again when the song starts?
+  await yt(`window.__n0 = performance.now(); 1`);
+  const net = () => yt(`performance.getEntriesByType('resource').filter((e) => e.startTime > __n0 && /youtubei\\/v1\\/player|videoplayback/.test(e.name)).map((e) => Math.round(e.startTime - __n0) + 'ms ' + e.name.replace(/\\?.*/, '') + ' ' + e.encodedBodySize).join('\\n')`);
+  const info = () => yt(`JSON.stringify((() => { const p = document.querySelector('#movie_player'); return { st: p.getPlayerState(), id: p.getVideoData()?.video_id, ok: p.getPlayerResponse()?.playabilityStatus?.status, videos: document.querySelectorAll('video').length }; })())`);
+  let o = '';
+  await yt(`performance.setResourceTimingBufferSize(3000); document.querySelector('#movie_player').preloadVideoById({ videoId: 'kJQP7kiw5Fk' }); 1`).then((x) => (o += 'preload: ' + x + '\n'));
+  await W(6000);
+  o += 'after preload:\n' + (await net()) + '\n' + (await info()) + '\n';
+  await yt(`window.__n0 = performance.now(); document.querySelector('#movie_player').loadVideoById({ videoId: 'kJQP7kiw5Fk' }); 1`);
+  await W(6000);
+  o += 'after load:\n' + (await net()) + '\n' + (await info()) + '\n';
+  await yt(`window.__n0 = performance.now(); document.querySelector('#movie_player').loadVideoById({ videoId: '9bZkp7q19f0' }); 1`);
+  await W(6000);
+  o += 'another one, not preloaded:\n' + (await net()) + '\n' + (await info()) + '\n';
+  save('preload-net.txt', o);
   save('preload-try.txt', String(await yt(`(async () => { const p = document.querySelector('#movie_player'); const o = []; for (const k of ['preloadVideoById', 'preloadVideoByPlayerVars', 'queueNextVideo', 'queuePlayerVars']) o.push(k + ': ' + typeof p[k] + (p[k] ? ' ' + String(p[k]).slice(0, 300) : '')); return o.join('\\n'); })()`)));
 } catch (e) {
   save('fail.txt', e.stack);
