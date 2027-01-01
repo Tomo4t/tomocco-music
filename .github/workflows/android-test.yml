@@ -32,6 +32,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3' }
       - run: gradle -p android assembleShrunk --console=plain
+      # the same app for people, still without a signature (the key is never here): android/sign/sign.sh puts it on
+      - if: matrix.part == 'new'
+        run: |
+          gradle -p android assembleRelease --console=plain
+          mkdir -p shots && cp android/app/build/outputs/apk/release/app-release-unsigned.apk shots/TomoccoMusic-unsigned.apk
+          "$ANDROID_HOME"/build-tools/*/aapt2 dump badging shots/TomoccoMusic-unsigned.apk | head -3 | tee shots/badging.txt || true
       - name: Start Android
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

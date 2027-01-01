@@ -296,8 +296,8 @@ async function newer() {
   await wait(8000);
   const n1 = (await ready())?.length;
 
-  sh('svc wifi disable'); sh('svc data enable');
-  for (let i = 0; i < 20 && (await net()) !== 'cellular'; i++) await wait(1000);
+  sh('svc data enable'); sh('settings put global mobile_data_always_on 1'); await wait(5000); sh('svc wifi disable');
+  for (let i = 0; i < 45 && (await net()) !== 'cellular'; i++) await wait(1000);
   note('connection', await net());
   sh('cmd media_session dispatch next'); await wait(11000);
   const n2 = (await ready())?.length;
@@ -324,8 +324,10 @@ async function newer() {
   check(rows >= 2, 'the history lists what was played', `${rows} ${await js('ui', `document.querySelector('.hist-head p')?.textContent`)}`);
   await tap('.minibar .mb-cell:nth-child(2) .t'); await settled(); await wait(600); shot('player');
   await js('ui', `document.querySelector('.np-sheet [aria-label="Queue"]')?.click()`); await wait(1800); shot('queue');
+  const tall = await js('ui', `Math.round(document.querySelector('.queue-sheet').getBoundingClientRect().top)`);
   await tap('.queue .seg button', 1); await until('ui', count('.queue-scroll:not([style*="none"]) .q-row'), 10); await wait(900); shot('queue-history');
   check((await js('ui', count('.queue-scroll:not([style*="none"]) .q-row'))) >= 2, 'and so does the tab next to the queue');
+  check(Math.abs((await js('ui', `Math.round(document.querySelector('.queue-sheet').getBoundingClientRect().top)`)) - tall) < 2, 'the sheet keeps its height between the tabs', tall);
   sh('input keyevent 4'); await wait(900); sh('input keyevent 4'); await wait(1200);
   check(/MainActivity/.test(top()), 'back closes them one by one');
 }

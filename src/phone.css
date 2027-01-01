@@ -160,7 +160,7 @@ html.is-phone, html.is-phone body, html.is-phone #root { background: var(--bg); 
 .is-phone .modal-actions .pill-btn { min-height: 44px; }
 .is-phone .acct-row .acct-name { min-width: 0; }
 .is-phone .field { font-size: 16px; }
-.queue-sheet .queue { min-height: 0; height: 74vh; }
+.queue-sheet .queue { min-height: 0; flex: 0 1 74vh; } /* (as tall with a short list, so it doesn't jump between its tabs) */
 .is-phone .queue .rp-head { padding: 0 8px 0 18px; }
 .is-phone .rp-title { font-size: 18px; }
 .is-phone .queue-scroll { padding: 0 10px 12px; }
