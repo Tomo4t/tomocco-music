@@ -434,6 +434,9 @@ h1, h2, h3, h4 { text-transform: none; }
 .modal-back { animation: fadeIn 0.2s var(--ease) both; }
 .modal { animation: menuIn 0.22s var(--ease) both; }
 .toast { animation: menuIn 0.22s var(--ease) both; }
+.toast.notice { display: flex; align-items: center; gap: 18px; pointer-events: auto; padding: 12px 12px 12px 18px; border-radius: 12px; }
+.toast.notice .small { font-weight: 400; margin-top: 2px; max-width: 320px; }
+.toast.notice button { flex: none; }
 
 /* top bar */
 .home-btn { background: var(--elev); color: var(--sub); width: 44px; height: 44px; }

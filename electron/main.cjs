@@ -4,7 +4,7 @@
 //   ytmWin   : hidden music.youtube.com page that does the actual playback with the user's account
 //   miniWin  : floating mini player (always on top, can follow you across macOS Spaces / full-screen apps)
 //   loginWin : visible Google sign-in window (shares the ytm session)
-const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut, desktopCapturer, systemPreferences, protocol, dialog, Tray, crashReporter } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, screen, nativeTheme, globalShortcut, desktopCapturer, systemPreferences, protocol, dialog, Tray, crashReporter, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createUpdater, notStarting, cleanEnv } = require('./updater.cjs');
@@ -2325,7 +2325,7 @@ ipcMain.handle('ytm:reload', () => {
 ipcMain.handle('ytm:show-debug', () => togglePlayerWindow());
 
 // events from the hidden YTM page
-const YTM_EVENTS = new Set(['status', 'ended', 'error', 'ready', 'remote', 'eq', 'stalled']);
+const YTM_EVENTS = new Set(['status', 'ended', 'error', 'ready', 'remote', 'eq', 'stalled', 'asking', 'paused']);
 // "listening" (audio features for the lyrics): switched on only while something shows lyrics
 const listeners = new Set();
 function syncListening() {
@@ -2352,10 +2352,25 @@ ipcMain.on('ytm:event', (e, type, data) => {
   if (type === 'message') return songTrouble('YouTube says', data);
   if (!YTM_EVENTS.has(type)) return;
   if (type === 'error') songTrouble('song error', data);
-  if (type === 'stalled') songTrouble('song stuck', data);
+  if (type === 'stalled') songTrouble(data?.ad ? 'ad stuck' : 'song stuck', data);
+  if (type === 'asking') songTrouble('YouTube asks whether you still listen', data);
+  if (type === 'paused') songTrouble(data?.on ? 'paused by itself, went on' : 'paused by itself', data);
+  if (type === 'asking' || (type === 'paused' && !data?.on)) sayOutside(type);
+  else if (outside && (type === 'ended' || (type === 'status' && data?.state === 1 && !data.asking))) outside.close();
   if (type === 'ready' && listeners.size) setTimeout(syncListening, 800); // fresh player: listen again
   sendToMain('ytm:event', { type, data });
 });
+
+/** The music stopped and it's your turn, but the app isn't in front: say it where you can see it. */
+let outside = null;
+function sayOutside(type) {
+  if (!Notification.isSupported() || (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused())) return;
+  outside?.close();
+  const n = (outside = new Notification({ title: type === 'asking' ? 'Still listening?' : 'YouTube paused the music', body: 'Click here to keep playing', silent: true }));
+  n.on('click', () => sendToMain('mini:cmd', { cmd: 'keep' }));
+  n.on('close', () => outside === n && (outside = null));
+  n.show();
+}
 
 // main window -> mini window: what's playing
 ipcMain.on('player:state', (e, state) => {

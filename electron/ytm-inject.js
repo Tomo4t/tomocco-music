@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 17) return 'already';
+  if (window.__tm && window.__tm.version === 18) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -176,9 +176,15 @@
       volume: p.getVolume?.() ?? 100,
       muted: !!p.isMuted?.(),
       ad: isAd(),
+      held: flow.held > 0 || undefined, // paused, but not by you: about to go on again
+      asking: !!asking || undefined,
     };
   }
 
+  // The play, pause and skip keys always go to the app. (YouTube's page puts its own answers on them at every song: a pause from
+  // there would look like one that nobody asked for.)
+  const keys = window.MediaSession?.prototype.setActionHandler;
+  if (keys) MediaSession.prototype.setActionHandler = function () {};
   function setMediaSession() {
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
@@ -197,7 +203,7 @@
     }
     const h = (a, fn) => {
       try {
-        ms.setActionHandler(a, fn);
+        keys.call(ms, a, fn);
       } catch {}
     };
     h('play', () => emit('remote', { action: 'play' }));
@@ -209,14 +215,11 @@
   }
 
   function onState(s) {
+    if (s === 2) notMe();
+    else if (s === 1) (flow.held = 0), expected && performance.now() - touched < 2000 && (flow.want = true);
     const snap = snapshot();
-    step(`state ${s}${snap.ad ? ' (ad)' : ''}`);
-    if (s === 0 && expected && snap.videoId === expected && !snap.ad) {
-      // our track ended: hand control back to the app's queue
-      const id = expected;
-      expected = null;
-      emit('ended', { videoId: id });
-    }
+    step(`state ${s}${snap.ad ? ' (ad)' : ''}${snap.held ? ' (by itself)' : ''}`);
+    if (s === 0 && expected && snap.videoId === expected && !snap.ad) songEnded();
     // if YouTube Music tries to auto-advance to something we didn't ask for, stop it
     if (expected === null && snap.videoId && (s === 1 || s === 3) && !snap.ad && !window.__tmAllowForeign) {
       try {
@@ -232,9 +235,17 @@
     push(true);
   }
 
+  /** Our track ended: hand control back to the app's queue. */
+  function songEnded() {
+    const id = expected;
+    expected = null;
+    flow.held = 0;
+    emit('ended', { videoId: id });
+  }
+
   function push(force) {
     const snap = snapshot();
-    const key = JSON.stringify([snap.videoId, snap.state, Math.round(snap.time * 4), snap.volume, snap.muted, snap.ad, Math.round(snap.duration)]);
+    const key = JSON.stringify([snap.videoId, snap.state, Math.round(snap.time * 4), snap.volume, snap.muted, snap.ad, snap.held, Math.round(snap.duration)]);
     if (!force && key === lastSent) return;
     lastSent = key;
     emit('status', snap);
@@ -257,6 +268,7 @@
     keepMute();
     keepLevel();
     watchFlow();
+    watchPause();
     watchMessage();
     const v = eq.cfg.on || af.on ? video() : null;
     if (v && v !== eq.el) (eqApply(), af.on && afStart()); // the player swapped its <video>: re-attach
@@ -266,28 +278,75 @@
   // ---------- does the song really go on? ----------
   // The stream can dry up in the middle of a song, and YouTube's player then stays on "loading" for ever without an error.
   // Neither playing on nor loading anything for a while = stuck: the app is told, and decides what to do.
-  const flow = { want: false, time: -1, end: -1, moved: 0, tick: 0 };
+  const flow = { want: false, time: -1, end: -1, moved: 0, tick: 0, slept: -1e9, held: 0, again: [], over: 0, song: 0 };
+  const ON_PHONE = !!window.__tmPort; // (a phone pauses the music itself for a call or another app: that's how it should be)
   function watchFlow() {
     const now = performance.now();
     const p = player();
     const v = video();
     const s = p?.getPlayerState?.();
+    const ad = isAd();
     const late = now - flow.tick > 5000; // the computer slept, or was very busy: start counting again
+    if (late) flow.slept = now;
     flow.tick = now;
     const time = v ? v.currentTime : 0;
     let end = 0;
     try {
       end = v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0;
     } catch {}
-    const active = flow.want && expected && v && !isAd() && (s === 1 || s === 3 || s === -1);
+    if (!ad && s === 1 && p.getVideoData?.()?.video_id === expected) flow.song = time; // (during an ad the time is the ad's)
+    // the song is over, but the player said so while it still thought of an ad: nobody heard it
+    flow.over = s === 0 && flow.want && expected && p.getVideoData?.()?.video_id === expected ? flow.over || now : 0;
+    if (flow.over && now - flow.over > 3000) return (step('over, unheard'), songEnded());
+    const active = flow.want && expected && v && (s === 1 || s === 3 || s === -1 || s === 5);
     if (!active || late || Math.abs(time - flow.time) > 0.05 || Math.abs(end - flow.end) > 0.05) {
       Object.assign(flow, { time, end, moved: now });
       return;
     }
-    if (now - flow.moved < (s === -1 ? 20000 : 12000)) return;
+    if (now - flow.moved < (s === 1 || s === 3 ? 12000 : 20000)) return;
     flow.moved = now;
     if (eq.ctx && eq.ctx.state !== 'running') eq.ctx.resume().catch(() => {});
-    emit('stalled', { videoId: expected, time: p.getCurrentTime?.() || 0, duration: p.getDuration?.() || 0, ahead: Math.max(0, +(end - time).toFixed(1)), state: s, why: why() });
+    emit('stalled', { videoId: expected, time: ad ? flow.song : p.getCurrentTime?.() || 0, duration: ad ? 0 : p.getDuration?.() || 0, ahead: Math.max(0, +(end - time).toFixed(1)), state: s, ad: ad || undefined, why: why() });
+  }
+
+  // ---------- a pause nobody asked for ----------
+  // YouTube's page can pause the song itself, and nobody sees that page. Before, the app took that for your own pause and the
+  // music just stayed off. Now: if YouTube asks something ("Continue watching?"), the app asks you, and your answer goes back to
+  // it. If it says why, the app tells you. A pause without any reason goes on by itself, twice a minute at most.
+  let touched = -1e9; // the player window can be opened from the View menu: a click or key there is you
+  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, (e) => e.isTrusted && (touched = performance.now()), true);
+  const question = () => [...document.querySelectorAll('ytmusic-you-there-renderer')].find((el) => el.getClientRects().length > 0);
+  function notMe() {
+    const now = performance.now();
+    const you = now - touched < 2000 || now - flow.slept < 15000 || now - flow.tick > 5000; // (or the computer going to sleep)
+    if (you) flow.want = false;
+    flow.held = !flow.want || !expected || ON_PHONE || isAd() || player()?.getVideoData?.()?.video_id !== expected ? 0 : now;
+  }
+  let asking = null;
+  function watchPause() {
+    const q = ON_PHONE ? null : question();
+    if (q && expected && (q !== asking || flow.held)) {
+      flow.want = false; // (from here on it's up to you)
+      flow.held = 0;
+      emit('asking', { videoId: expected, time: player()?.getCurrentTime?.() || 0, why: why() });
+    }
+    asking = q || null;
+    if (!flow.held) return;
+    const now = performance.now();
+    const p = player();
+    if (!flow.want || !expected || p?.getPlayerState?.() !== 2) return void (flow.held = 0);
+    if (now - flow.held < 1500) return; // (also how a song ends, and how the next one starts)
+    flow.held = 0;
+    const d = p.getDuration?.() || 0;
+    if (d && p.getCurrentTime() > d - 1.5) return songEnded();
+    flow.again = flow.again.filter((t) => now - t < 60000);
+    const said = message();
+    const on = !said && flow.again.length < 2;
+    emit('paused', { videoId: expected, time: p.getCurrentTime?.() || 0, on, said: said || undefined, why: why() });
+    if (!on) return void (flow.want = false);
+    flow.again.push(now);
+    step('on again');
+    p.playVideo();
   }
 
   // ---------- why did it stop? (for the log file) ----------
@@ -697,6 +756,8 @@
       if (!p) throw new Error('player not ready');
       expected = videoId;
       flow.want = true;
+      flow.held = flow.over = 0;
+      flow.song = startAt || 0;
       flow.moved = performance.now();
       meta = m || null;
       try {
@@ -721,11 +782,15 @@
     },
     play() {
       flow.want = true;
+      flow.held = 0;
       flow.moved = performance.now();
+      // YouTube is still waiting for an answer: you pressed play, so that's a yes
+      question()?.querySelector('button, tp-yt-paper-button')?.click();
       player()?.playVideo();
     },
     pause() {
       flow.want = false;
+      flow.held = 0;
       player()?.pauseVideo();
     },
     stop() {
@@ -766,7 +831,7 @@
   };
 
   window.__tm = {
-    version: 17,
+    version: 18,
     accounts,
     api,
     timedLyrics,

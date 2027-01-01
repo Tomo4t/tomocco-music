@@ -832,8 +832,20 @@ export function ContextMenu() {
 
 export function Toasts() {
   const toasts = useStore(ui, (s) => s.toasts);
+  const notice = useStore(player, (s) => s.notice);
   return (
     <div className="toasts">
+      {notice && (
+        <div className="toast notice" role="alert">
+          <div>
+            {notice.text}
+            <div className="muted small">{notice.sub}</div>
+          </div>
+          <button className="pill-btn small" onClick={P.play}>
+            {notice.button}
+          </button>
+        </div>
+      )}
       {toasts.map((t) => (
         <div key={t.id} className="toast">
           {t.text}

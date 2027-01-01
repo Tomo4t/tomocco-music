@@ -65,6 +65,7 @@ export const player = createStore({
   playing: false,
   loading: false,
   likeStatus: null,
+  notice: null, // YouTube stopped the music and it's your turn: { text, sub, button }
   ready: false,
 });
 
@@ -161,7 +162,7 @@ async function loadCurrent({ autoplay = true, startAt = 0 } = {}) {
   const t = s.current;
   if (!t) return;
   aimed = null;
-  player.set({ loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, of: t.videoId, time: startAt, at: Date.now(), duration: t.durationSec || 0, buffered: 0 } });
+  player.set({ notice: null, loading: true, likeStatus: library.get().liked.has(t.videoId) ? 'LIKE' : t.likeStatus || null, status: { ...s.status, of: t.videoId, time: startAt, at: Date.now(), duration: t.durationSec || 0, buffered: 0 } });
   try {
     await out(autoplay ? 'load' : 'cue', t.videoId, metaFor(t), startAt);
     player.set({ playing: autoplay });
@@ -490,7 +491,7 @@ export function play() {
   const s = player.get();
   if (!s.current) return;
   // (the time you were paused is no time in the song: everything counts on from now)
-  player.set({ playing: true, status: { ...s.status, at: Date.now() } });
+  player.set({ playing: true, notice: null, status: { ...s.status, at: Date.now() } });
   if (s.status.state === 5 || s.status.state === -1 || s.status.state === 0 || !s.status.videoId || s.status.videoId !== s.current.videoId) {
     return loadCurrent({ startAt: s.status.state === 0 ? 0 : s.status.time || 0 });
   }
@@ -736,6 +737,7 @@ function skipBad(t) {
   }
 }
 let resumed = 0;
+let goOnLater = 0;
 let rescue = { id: null, time: 0, n: 0 };
 let givenUp = 0; // songs in a row that couldn't be saved
 /** The song got stuck: load it again where it was, then with a fresh player, and only then leave it. */
@@ -787,8 +789,10 @@ export function initPlayer() {
       const patch = { status, ready: true };
       // (a jump while paused loads for a moment too: that isn't playing)
       if (mine && (data.state === 1 || (data.state === 3 && !(jump || scrub))) && !s.playing && !data.ad) patch.playing = true;
-      if (mine && data.state === 2 && s.playing && !s.loading) patch.playing = false;
+      // (held: YouTube's page paused it, not you. It goes on in a moment)
+      if (mine && data.state === 2 && s.playing && !s.loading && !data.held) patch.playing = false;
       if (mine && data.state === 1) errorSkips = 0;
+      if (mine && data.state === 1 && s.notice && !s.notice.ask) patch.notice = null;
       player.set(patch);
       if (mine && data.state === 1 && Date.now() - placeAt > 4000) savePlace();
     } else if (type === 'ended') {
@@ -798,6 +802,12 @@ export function initPlayer() {
     } else if (type === 'stalled') {
       const t = player.get().current;
       if (t && data?.videoId === t.videoId) unstick(t, data.time || 0);
+    } else if (type === 'asking') {
+      // YouTube wants to know whether anyone is still there. That's for you to answer, not for the app
+      if (data?.videoId === player.get().current?.videoId) player.set({ notice: { ask: true, text: 'Still listening?', sub: 'YouTube Music wants to know before it plays on.', button: 'Keep playing' } });
+    } else if (type === 'paused') {
+      if (data?.on || data?.videoId !== player.get().current?.videoId) return;
+      player.set({ playing: false, notice: { text: 'YouTube paused the music', sub: data.said || 'It did so a few times in a row.', button: 'Play' } });
     } else if (type === 'error') {
       const t = player.get().current;
       if (!t || (data?.videoId && data.videoId !== t.videoId)) return; // about a song you've already left
@@ -822,9 +832,16 @@ export function initPlayer() {
       out('volume', s.volume).catch(() => {});
       out('mute', s.muted && s.volume > 0).catch(() => {});
       // the player started over in the middle of a song (reloaded, another account, crashed): on with it
-      if (data?.fresh && engine === 'ytm' && s.playing && s.current && !s.loading && !isLocal(s.current.videoId) && Date.now() - resumed > 60000) {
-        resumed = Date.now();
-        loadCurrent({ startAt: s.status.time || 0 });
+      if (data?.fresh && engine === 'ytm' && s.playing && s.current && !s.loading && !isLocal(s.current.videoId)) {
+        const goOn = () => {
+          resumed = Date.now();
+          loadCurrent({ startAt: player.get().status.time || 0 });
+        };
+        // (twice within a minute: not at once, so it can't go round in circles, but not never either)
+        const wait = resumed + 60000 - Date.now();
+        clearTimeout(goOnLater);
+        if (wait <= 0) goOn();
+        else goOnLater = setTimeout(() => engine === 'ytm' && player.get().playing && player.get().current === s.current && player.get().status.state !== 1 && goOn(), wait);
       }
     }
   }

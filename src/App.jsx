@@ -277,6 +277,7 @@ function useMiniBridge() {
       if (cmd === 'toggle') P.togglePlay();
       else if (cmd === 'play') player.get().playing || P.play();
       else if (cmd === 'pause') player.get().playing && P.pause();
+      else if (cmd === 'keep') player.get().notice && P.play();
       else if (cmd === 'next') P.next();
       else if (cmd === 'prev') P.prev();
       else if (cmd === 'shuffle') P.toggleShuffle({ cycle: arg !== 'plain' });
