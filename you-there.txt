@@ -1,0 +1,76 @@
+base.js @440435: ;
+BDa=function(a,b,c,d,e){var f=rA(a.A.get(),"SLOT_TYPE_AD_BREAK_REQUEST");d=[new yDa({getAdBreakUrl:d.getAdBreakUrl,zr:0,Pt:0}),new zDa];a=b.pauseDurationMs?b.lactThresholdMs?{slotId:f,slotType:"SLOT_TYPE_AD_BREAK_REQUEST",slotPhysicalPosition:2,slotEntryTrigger:new MD(a.j,f),slotFulfillmentTriggers:[new ADa(a.j)],slotExpirationTriggers:[new ND(a.j,e),new OD(a.j,f)],bb:"core",clientMetadata:new wz(d),adSlotLoggingData:c}:new Y("AdPlacementConfig for Pause Ads is missing lact_threshold_ms"):new Y("AdPlacementConfig for Pause Ads is mi
+
+----
+
+base.js @1421242: opped:12,thumbnailHovered:13,deviceRetentionInfoCaptured:14,thumbnailLoaded:15,backToAppEvent:318,streamingStatsCaptured:17,offlineVideoShared:19,appCrashed:20,youThere:21,offlineStateSnapshot:22,mdxSessionStarted:25,mdxSessionConnected:26,mdxSessionDisconnected:27,bedrockResourceConsumptionSnapshot:28,
+nextGenWatchWatchSwiped:29,kidsAccountsSnapshot:30,zeroStepChannelCreated:31,tvhtml5SearchCompleted:32,offlineSharePairing:34,offlineShareUnlock:35,mdxRouteDistributionSnapshot:36,bedrockRepetitiveActionTimed:37,unpluggedDegradationInf
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @237655: opped:12,thumbnailHovered:13,deviceRetentionInfoCaptured:14,thumbnailLoaded:15,backToAppEvent:318,streamingStatsCaptured:17,offlineVideoShared:19,appCrashed:20,youThere:21,offlineStateSnapshot:22,mdxSessionStarted:25,mdxSessionConnected:26,mdxSessionDisconnected:27,bedrockResourceConsumptionSnapshot:28,
+nextGenWatchWatchSwiped:29,kidsAccountsSnapshot:30,zeroStepChannelCreated:31,tvhtml5SearchCompleted:32,offlineSharePairing:34,offlineShareUnlock:35,mdxRouteDistributionSnapshot:36,bedrockRepetitiveActionTimed:37,unpluggedDegradationInf
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @1464017: var b=Math.floor(a/3600),c=Math.floor(a/60)%60;a%=60;var d="";b&&(d+=b+":");b&&c<10&&(d+="0");d+=c+":";a<10&&(d+="0");return d+a};
+hR=function(a){var b=null;a={youThereEventType:a};b||(b=Ti());b&&(a.clientScreenNonce=b);zi("youThere",a)};
+iR=function(a){return a.uploads.fileUploads};
+jR=function(a,b,c){if(!c)return mJ(a,b);a=Q(a).querySelector(b);return a instanceof HTMLSlotElement?a.assignedElements().filter(d=>d instanceof HTMLElement):[]};
+SVa=function(a){return x(a,tr)?.params??x(a,Eu)?.params};
+kR=function(a){if(a){var b=x(a,Er);
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @2939313: ntinel=null}onPlayerStateChange(a){a===1?gxb(this):(a===2||a===0)&&this.release()}};hxb[sm]=[uA];var jxb=function(a,b){b&&b.messages&&(b=b.messages.find(c=>!!c.youThereRenderer))&&ixb(a,b.youThereRenderer)},kxb=function(a){var b=Pr.getInstance().actionRoutingMap,c=b.get("yt-user-activity")||new Map;
+c.set(a.actionHandlerElement,()=>{if(a.showDialogJobId!==-1&&a.youThereData){EU(Pr.getInstance(),"yt-close-popup-action","yt-notification-action-renderer");let d={popup:{notificationActionRenderer:{responseText:a.youThereData.followUpText}
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @2939667: d!==-1&&a.youThereData){EU(Pr.getInstance(),"yt-close-popup-action","yt-notification-action-renderer");let d={popup:{notificationActionRenderer:{responseText:a.youThereData.followUpText}},popupType:"TOAST"};EU(Pr.getInstance(),"yt-open-popup-action",{openPopupAction:d},document.querySelector("YTMUSIC-APP"))}a.reset()});
+b.set("yt-user-activity",c)},ixb=async function(a,b){a.reset();
+var c=await a.JSC$14458_playerApiPromise;if(c.getPlayerState()===1||c.getPlayerState()===3)a.youThereData=Af("configData.youThereData",b),a.youThereData&&
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @2940033: ion(a,b){a.reset();
+var c=await a.JSC$14458_playerApiPromise;if(c.getPlayerState()===1||c.getPlayerState()===3)a.youThereData=Af("configData.youThereData",b),a.youThereData&&(c=c.getCurrentTime(),a.showPromptJobId=ti(0,()=>{lxb(a,b)},Math.max((a.youThereData.promptDelaySec||0)-c,0)*1E3))},lxb=function(a,b){if(a.youThereData){var c=a.youThereData.lactThresholdMs||0;
+Jh()<c?hR("YOU_THERE_EVENT_TYPE_BELOW_LACT_THRESHOLD"):(c=a.youThereData.playbackPauseDelayMs||0,c>0&&mxb(a),a.showDialogJobId=ti(0,()=>{a.openDialog(b)},c),kxb(a))}},mxb=f
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @2940426: T_TYPE_BELOW_LACT_THRESHOLD"):(c=a.youThereData.playbackPauseDelayMs||0,c>0&&mxb(a),a.showDialogJobId=ti(0,()=>{a.openDialog(b)},c),kxb(a))}},mxb=function(a){a.youThereData&&(a={popup:{notificationActionRenderer:{responseText:a.youThereData.userPromptText,
+actionButton:a.youThereData.actionButton}},popupType:"TOAST",durationHintMs:0},EU(Pr.getInstance(),"yt-open-popup-action",{openPopupAction:a},document.querySelector("YTMUSIC-APP")),hR("YOU_THERE_EVENT_TYPE_PROMPT_SHOWN"))},o2=class{constructor(a,b,c){this.JSC$14458_playerApiPromise=
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @2941218: d=-1;var a=Pr.getInstance().actionRoutingMap,b=a.get("yt-user-activity");b&&(b.delete(this.actionHandlerElement),b.size===0&&a.delete("yt-user-activity"));this.youThereData=void 0}openDialog(a){a={popup:{youThereRenderer:a},popupType:"DIALOG"};Ox(Pr.getInstance(),"yt-open-popup-action",{openPopupAction:a},{});EU(Pr.getInstance(),"yt-close-popup-action","yt-notification-action-renderer");this.reset()}};o2[sm]=[Ix,U0,uA];var nxb=function(a){sk(document,"dragenter",b=>{if((m("enable_web_upload_support")||m("music_web_enable_drag_drop_upl
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @3553725: oller.playerApi.pauseVideo();this.hostElement.addEventListener("yt-popup-closed",mL(this,this.onPopupClosed));hR("YOU_THERE_EVENT_TYPE_PLAYBACK_PAUSED")}computeYouThereData(a){return this.get("configData.youThereData",a)}onPopupClosed(){this.hostElement.removeEventListener("yt-popup-closed",
+mL(this,this.onPopupClosed));hR("YOU_THERE_EVENT_TYPE_USER_RESPONDED");this.JSC$15234_playerController.playerApi.playVideo();this.youThereData?.followUpText&&CR(this.hostElement,this.youThereData.followUpText)}};X4.prototype.dataChanged=X4.prototy
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @3554299: ehavior),Y("design:type",Object)],X4.prototype,"ytRendererBehavior",void 0);X([T(),Y("design:type",Object)],X4.prototype,"data",void 0);
+X([T({computed:"computeYouThereData(data)"}),Y("design:type",Object)],X4.prototype,"youThereData",void 0);X([rL("data"),Y("design:type",Function),Y("design:paramtypes",[]),Y("design:returntype")],X4.prototype,"dataChanged",null);X([V({disableElementRegistration:!0,is:"ytmusic-you-there-renderer"})],X4);
+W(X4,"ytmusic-you-there-renderer",()=>{if(AEb===void 0){var a=document.createElement("template");P
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @3554742: (X4,"ytmusic-you-there-renderer",()=>{if(AEb===void 0){var a=document.createElement("template");P(a,'\x3c!--css-build:shady--\x3e\x3c!--css_build_scope:ytmusic-you-there-renderer--\x3e\x3c!--css_build_styles:video.youtube.src.web.polymer.shared.ui.styles.yt_base_styles.yt.base.styles.css.js,video.youtube.src.web.polymer.music.app.ui.shared.styles.ytmusic_base_styles.ytmusic.base.styles.css.js,video.youtube.src.web.polymer.music.app.ui.dialogs.ytmusic_you_there_renderer.ytmusic.you.there.renderer.css.js--\x3e<yt-formatted-string class=
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @3555148: ube.src.web.polymer.music.app.ui.dialogs.ytmusic_you_there_renderer.ytmusic.you.there.renderer.css.js--\x3e<yt-formatted-string class="text style-scope ytmusic-you-there-renderer" text="[[youThereData.userPromptAfterPauseText]]">\n</yt-formatted-string>\n<div class="actions style-scope ytmusic-you-there-renderer">\n  <yt-button-renderer data="[[youThereData.actionButton.buttonRenderer]]" dialog-confirm="" class="style-scope ytmusic-you-there-renderer">\n  </yt-button-renderer>\n</div>\n');a.content.insertBefore(Z().content.cloneNode(!
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @4125274: -unified-share-panel-renderer":"ytmusic-unified-share-panel-renderer","ytmusic-video-download-toast-renderer":"ytmusic-video-download-toast-renderer",
+"ytmusic-you-there-renderer":"ytmusic-you-there-renderer"};this.injectionEnabledComponents="ytmusic-add-to-playlist-renderer ytmusic-dismissable-dialog-renderer ytmusic-menu-popup-renderer ytmusic-multi-select-menu-renderer ytmusic-notification-action-renderer ytmusic-playback-rate-popup-renderer ytmusic-radio-builder-dialog-renderer ytmusic-video-download-toast-renderer ytmusic-you-the
+
+----
+
+rs=ADGLRXL8_UHDYEyA8Kes9J20Xnm @4125647: r ytmusic-notification-action-renderer ytmusic-playback-rate-popup-renderer ytmusic-radio-builder-dialog-renderer ytmusic-video-download-toast-renderer ytmusic-you-there-renderer".split(" ");this.actionMap={"yt-confirm-dialog-close-action":"handleConfirmDialogCloseAction"}}created(){this.ytPopupContainerBehavior.initPopupContainerBehavior(mqb);
+var a=w().resolve(vD);if(a){var b=this.ytPopupContainerBehavior;a.containerWasInjected?Ci(Error("wl")):a.container=b}if(a=w().resolve(V5))a.container=this.ytPopupContainerBehavior;if(a=w().reso

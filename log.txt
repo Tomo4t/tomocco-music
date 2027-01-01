@@ -1,0 +1,44 @@
+   18s youtube page: https://music.youtube.com/ | YouTube Music tm: object
+   18s songs: 50 ["Despacito","Con Calma (feat. Snow)","Bésame (Official Video)"] 
+   19s their code on "you there": 8893 characters, in you-there.txt
+   24s app: Your Library Playlists Artists Albums Recents On this computer Your own music files Nothing here yet. Sign in to YouTube Music On this computer Music files you  | kept: tm.player.prefs,tm.player.session
+   24s press play: Play
+   25s song DiItGE3eAyQ   length 0
+   26s song ehCQMDKVJqU LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   26s     what came along: responseContext,playabilityStatus,heartbeatParams,trackingParams,adBreakHeartbeatParams
+   26s   state -1 at 0 of 0, button says Pause|Can't play “Despacito” — skipping Can't play “Con Calma (feat. Snow)” — skipping Can't play “Bésame (Official Video)” — 
+   27s song heqXYlkWA6U LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   27s     what came along: responseContext,playabilityStatus,heartbeatParams,trackingParams,adBreakHeartbeatParams
+   27s   state -1 at 0 of 0, button says Pause|Can't play “Con Calma (feat. Snow)” — skipping Can't play “Bésame (Official Video)” — skipping
+   28s   state -1 at 0 of 0, button says Pause|Can't play “Bésame (Official Video)” — skipping
+   29s   state -1 at 0 of 0, button says Pause|
+   68s song undefined   length 0
+   68s   state 5 at 0 of 0, button says Pause|
+   69s song heqXYlkWA6U LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   69s   state -1 at 0 of 0, button says Pause|Can't play “Bailando (Spanish Version) (feat. Descemer Bueno & Gente De Zona)” — skipping
+   70s song ZueYnZFggoQ LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   70s     what came along: responseContext,playabilityStatus,heartbeatParams,trackingParams,adBreakHeartbeatParams
+   72s   state -1 at 0 of 0, button says Pause|
+   90s song AMTAQ-AJS4Y   length 0
+   90s   state 3 at 0 of 0, button says Pause|Can't play “Presiento” — skipping
+   91s   state -1 at 0 of 0, button says Pause|Can't play “Presiento” — skipping
+   92s   state -1 at 0 of 0, button says Pause|
+  110s   state 3 at 0 of 0, button says Pause|
+  111s   state -1 at 0 of 0, button says Play|Can't play “Andas en mi cabeza (feat. Daddy Yankee)” or the songs before it
+  113s   state -1 at 0 of 0, button says Play|
+  135s STOPPED {"song":"AMTAQ-AJS4Y","at":0,"of":0,"state":-1,"ad":false,"button":"Play|"} | player says: {"shown":[],"tm":{"ready":true,"videoId":"AMTAQ-AJS4Y","state":-1,"time":0,"at":1798768777045,"duration":0,"buffered":0,"volume":100,"muted":false,"ad":false}}
+  230s press play again: Play
+  231s song MZcMUYPdLeI   length 0
+  231s   state 3 at 0 of 0, button says Pause|Can't play “Andas en mi cabeza (feat. Daddy Yankee)” — skipping
+  232s song QTxWMUR_V7k   length 0
+  232s   state 3 at 0 of 0, button says Pause|Can't play “Andas en mi cabeza (feat. Daddy Yankee)” — skipping Can't play “Ley De Gravedad (Official Video)” — skipping
+  233s song 6Mgqbai3fKo LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  233s   state -1 at 0 of 0, button says Pause|Can't play “Ley De Gravedad (Official Video)” — skipping Can't play “Tu y Yo” — skipping
+  234s   state -1 at 0 of 0, button says Pause|Can't play “Tu y Yo” — skipping
+  235s   state -1 at 0 of 0, button says Pause|
+  253s   state -1 at 0 of 0, button says Pause|Can't play “Chantaje (feat. Maluma)” — skipping
+  254s song FjIfxEXOcxo LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  254s   state -1 at 0 of 0, button says Pause|Can't play “Chantaje (feat. Maluma)” — skipping Can't play “Runaway ft. Jonas Brothers (Official Video)” — skipping
+  255s song Jsm-Lzxtg7I LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  256s   state -1 at 0 of 0, button says Pause|Can't play “Runaway ft. Jonas Brothers (Official Video)” — skipping
+  257s   state -1 at 0 of 0, button says Pause|
