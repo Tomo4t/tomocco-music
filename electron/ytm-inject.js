@@ -2,7 +2,7 @@
 // It exposes window.__tm: an authenticated InnerTube client + a thin player controller,
 // and reports player state back to Electron through window.__tmBridge (set by preload-ytm.cjs).
 (() => {
-  if (window.__tm && window.__tm.version === 18) return 'already';
+  if (window.__tm && window.__tm.version === 19) return 'already';
 
   const bridge = window.__tmBridge || { emit() {} };
   const emit = (type, data) => {
@@ -143,7 +143,7 @@
   }
 
   const player = () => document.querySelector('#movie_player');
-  const video = () => document.querySelector('video');
+  const video = () => document.querySelector('#movie_player video') || document.querySelector('video');
 
   let expected = null; // videoId we asked for
   let meta = null; // our metadata for mediaSession
@@ -459,6 +459,14 @@
       setSound(this);
     },
   });
+  // every player the page has ever started, also one that isn't on the page (the next song can wait in one of its own)
+  const sounding = new Set();
+  const start = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    if (![...sounding].some((r) => r.deref() === this)) sounding.add(new WeakRef(this));
+    if (level.v != null) setSound(this);
+    return start.call(this);
+  };
   function setSound(el) {
     const to = Math.max(0, Math.min(1, wanted()));
     if (Math.abs(heard(el) - to) > 0.00002) sound.set.call(el, to);
@@ -481,8 +489,14 @@
     return (level.v / 100) ** 2 * (db > 0 ? Math.pow(10, -db / 20) : 1); // loud masters are turned down, like YouTube does
   }
   function keepLevel() {
-    const el = level.v == null ? null : video();
+    if (level.v == null) return;
+    const el = video();
     if (el) setSound(el);
+    for (const r of sounding) {
+      const x = r.deref();
+      if (!x) sounding.delete(r);
+      else if (x !== el) setSound(x);
+    }
   }
   /** What the listening parts hear, as if the volume were all the way up. */
   function listen(an, into) {
@@ -780,6 +794,14 @@
       setMediaSession();
       return true;
     },
+    /** The next song, got ready by YouTube's own player, the way its own page does it. Nothing is kept: it's the same as a song that starts. */
+    preload(videoId) {
+      const p = player();
+      if (!videoId || videoId === expected || !p?.preloadVideoByPlayerVars) return false;
+      p.preloadVideoByPlayerVars({ video_id: videoId, start: 0 });
+      step('next one got ready');
+      return true;
+    },
     cue(videoId, m, startAt = 0) {
       const p = player();
       if (!p) throw new Error('player not ready');
@@ -842,7 +864,7 @@
   };
 
   window.__tm = {
-    version: 18,
+    version: 19,
     accounts,
     api,
     timedLyrics,

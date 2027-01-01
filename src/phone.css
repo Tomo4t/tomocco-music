@@ -280,3 +280,13 @@ html.is-phone, html.is-phone body, html.is-phone #root { background: var(--bg); 
   .is-phone .ly-inner { padding-bottom: 60vh; }
 }
 @media (prefers-reduced-motion: reduce) { .np-cover { transition: none; } }
+
+/* vibe playlists + history */
+.is-phone .vibe-box { height: 52px; padding-left: 16px; }
+.is-phone .vibe-box .pill-btn { padding: 0 16px; }
+.is-phone .vibe-ideas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 14px -16px; padding: 0 16px; }
+.is-phone .vibe-ideas .chip { flex: none; padding: 9px 14px; }
+.is-phone .vibe-how .seg > button { height: 36px; }
+.is-phone .vibe-name { font-size: 22px; }
+.is-phone .vibe-acts .play-btn { order: 0; }
+.is-phone .rp-head .seg > button { height: 34px; padding: 0 14px; }

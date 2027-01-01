@@ -18,6 +18,9 @@ import { bridge } from '../lib/api.js';
 import * as api from '../lib/api.js';
 import { refreshLibrary, hideAccount, forgetAccount } from '../lib/library.js';
 import { holdImport } from '../lib/importer.js';
+import { forgetVibe } from '../lib/vibes.js';
+import { useSlidePill } from '../lib/slide.js';
+import { useHistory } from '../views/History.jsx';
 
 const isMac = navigator.userAgent.includes('Mac');
 
@@ -280,6 +283,7 @@ export function Sidebar() {
             onClick={(e) =>
               openMenu(e, [
                 { label: 'New playlist', icon: <Icon.Plus />, onClick: () => openModal({ type: 'newPlaylist', videoIds: [] }) },
+                { label: 'Playlist from a vibe', icon: <Icon.Sparkle />, onClick: () => go({ name: 'vibe' }) },
                 { label: 'Import from Spotify', icon: <Icon.Import />, onClick: () => go({ name: 'import' }) },
               ])
             }
@@ -330,6 +334,17 @@ export function Sidebar() {
             <div className="lib-text">
               <div className="t">On this {DEVICE}</div>
               <div className="s">{files ? `${files} songs • works offline` : 'Your own music files'}</div>
+            </div>
+          )}
+        </div>
+        <div className={'lib-item' + (r.name === 'history' ? ' open' : '') + (String(playingCtx.id).startsWith('history:') ? ' playing' : '')} onClick={() => go({ name: 'history' })} title="Listening history">
+          <div className="liked-art hist-art">
+            <Icon.Clock size={20} />
+          </div>
+          {!collapsed && (
+            <div className="lib-text">
+              <div className="t">Listening history</div>
+              <div className="s">What you played, newest first</div>
             </div>
           )}
         </div>
@@ -447,7 +462,8 @@ export function useSmoothTime() {
 }
 
 export function PlayerBar() {
-  const s = useStore(player, (x) => ({ current: x.current, playing: x.playing, shuffle: x.shuffle, smart: x.smart, smartBusy: x.smartBusy, repeat: x.repeat, volume: x.volume, muted: x.muted, ad: x.status.ad, likeStatus: x.likeStatus, loading: x.loading, state: x.status.state }));
+  const s = useStore(player, (x) => ({ current: x.current, playing: x.playing, shuffle: x.shuffle, smart: x.smart, smartBusy: x.smartBusy, repeat: x.repeat, volume: x.volume, muted: x.muted, ad: x.status.ad, likeStatus: x.likeStatus, loading: x.loading, state: x.status.state, context: x.context }));
+  const canSmart = P.canSmart(s.context);
   const likedV = useStore(library, (x) => x.version);
   const panel = useStore(ui, (x) => x.panel);
   const r = useStore(nav, (x) => x.stack[x.index]);
@@ -492,11 +508,16 @@ export function PlayerBar() {
       <div className="pb-center">
         <div className="pb-controls">
           <button
-            className={'icon-btn toggle' + (s.shuffle || s.smart ? ' on' : '') + (s.smartBusy ? ' pulse' : '')}
-            title={s.smart ? 'Smart Shuffle (click to turn off)' : s.shuffle ? (P.canSmart() ? 'Shuffle on — click for Smart Shuffle' : 'Disable shuffle') : 'Enable shuffle'}
-            onClick={P.toggleShuffle}
+            className={'icon-btn toggle' + (s.smart ? ' on' : '') + (s.smartBusy ? ' pulse' : '')}
+            title={s.smart ? 'Smart Shuffle is on' : canSmart ? 'Smart Shuffle: mix in new songs that fit this playlist' : 'Smart Shuffle works in playlists'}
+            aria-pressed={s.smart}
+            onClick={() => (s.smart ? P.disableSmart() : P.enableSmart())}
+            disabled={!s.smart && !canSmart}
           >
-            {s.smart ? <Icon.SmartShuffle size={18} /> : <Icon.Shuffle size={18} />}
+            <Icon.Sparkle size={18} />
+          </button>
+          <button className={'icon-btn toggle' + (s.shuffle || s.smart ? ' on' : '')} title={s.shuffle || s.smart ? 'Disable shuffle' : 'Enable shuffle'} onClick={() => P.toggleShuffle({ cycle: false })}>
+            <Icon.Shuffle size={18} />
           </button>
           <button className="icon-btn" title="Previous" onClick={P.prev} disabled={!t}>
             <Icon.Prev size={18} />
@@ -671,18 +692,59 @@ function QueueRow({ track, onPlay, onRemove, active }) {
   );
 }
 
+/** The queue's second tab: what you played last. A press plays it again; your queue goes on after it. */
+function RecentList() {
+  const { days, loading } = useHistory();
+  let left = 60;
+  return (
+    <div className="queue-scroll sheet-scroll" key="recent">
+      {days.map((d, k) => {
+        const tracks = d.tracks.slice(0, left);
+        left -= tracks.length;
+        if (!tracks.length) return null;
+        return (
+          <div key={d.title + k}>
+            <h4>{d.title}</h4>
+            {tracks.map((t, i) => (
+              <QueueRow key={t.videoId + i} track={t} onPlay={() => P.playNow(t)} />
+            ))}
+          </div>
+        );
+      })}
+      {loading && <div className="empty">Loading…</div>}
+      {!loading && !days.length && <div className="empty">Songs show up here once you’ve listened to them for a bit.</div>}
+      {days.length > 0 && !isPhone && (
+        <button className="pill-btn ghost small hist-all" onClick={() => go({ name: 'history' })}>
+          Show all
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function QueuePanel({ onClose = () => setPanel('queue') }) {
+  const [tab, setTab] = useState('queue');
+  const tabs = useRef();
+  useSlidePill(tabs, tab);
   const s = useStore(player, (x) => ({ current: x.current, context: x.context, userQueue: x.userQueue, pos: x.pos, order: x.order, ctx: x.contextTracks, autoplay: x.autoplay, smart: x.smart, shuffle: x.shuffle }));
   const up = s.order.slice(s.pos + 1, s.pos + 61).map((i, k) => ({ t: s.ctx[i], pos: s.pos + 1 + k })).filter((x) => x.t);
   return (
     <div className="queue">
       <div className="rp-head">
-        <span className="rp-title">Queue</span>
+        <div className="seg slide" role="tablist" ref={tabs}>
+          {[['queue', 'Queue'], ['recent', 'Recently played']].map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="spacer" />
         <button className="icon-btn" onClick={onClose} title="Close">
           <Icon.Close />
         </button>
       </div>
-      <div className="queue-scroll sheet-scroll">
+      {tab === 'recent' && <RecentList />}
+      <div className="queue-scroll sheet-scroll" key="queue" style={tab === 'recent' ? { display: 'none' } : undefined}>
         <h4>Now playing</h4>
         {s.current ? <QueueRow track={s.current} active onPlay={P.togglePlay} /> : <div className="muted small">Nothing playing</div>}
         {s.userQueue.length > 0 && (
@@ -945,7 +1007,7 @@ function DesktopLyricsSettings() {
       <div>
         <b>Desktop lyrics</b>
         <div className="muted small">
-          Synced lyrics floating over every app, with the mini player. Clicks pass through them. Change the look, colours, effects and timing in the lyrics editor. ⌘/Ctrl+Shift+L turns them on or off.
+          Synced lyrics floating over every app. They don’t need the mini player. Clicks pass through them. Change the look, colours, effects and timing in the lyrics editor. ⌘/Ctrl+Shift+L turns them on or off.
         </div>
       </div>
       <div className="row-gap">
@@ -1035,6 +1097,7 @@ function signOut() {
   holdImport();
   P.forgetSession();
   forgetAccount();
+  forgetVibe();
   bridge.logout();
 }
 
@@ -1200,6 +1263,24 @@ function SettingsModal() {
           />
           <i className="switch" />
         </label>
+      </div>
+      <div className="setting">
+        <div>
+          <b>Load the next song early</b>
+          <div className="muted small">Songs follow each other without a wait. It uses a bit more data when you skip around, so {isPhone ? 'pick “Never” to save the most.' : 'turn it off to save data, for example on a phone’s hotspot.'}</div>
+        </div>
+        {isPhone ? (
+          <select value={P.readyMode()} onChange={(e) => setSettings({ ready: e.target.value })}>
+            <option value="on">Always</option>
+            <option value="wifi">Only on Wi-Fi</option>
+            <option value="off">Never</option>
+          </select>
+        ) : (
+          <label className="autoplay-toggle inline">
+            <input type="checkbox" aria-label="Load the next song early" checked={P.readyMode() !== 'off'} onChange={(e) => setSettings({ ready: e.target.checked ? 'on' : 'off' })} />
+            <i className="switch" />
+          </label>
+        )}
       </div>
       {!isPhone && (
         <>

@@ -102,6 +102,150 @@ try {
   const w1 = await windows();
   ok('the lyrics come up', w1.includes('#lyrics'), w1);
   ok('without the pop-out window', !w1.includes('#mini'), w1);
+  if (w1.includes('#lyrics')) await shot(await page((u) => u.endsWith('#lyrics')), 'lyrics');
+  if (fs.existsSync(path.join(dir, 'src/lib/vibe.js'))) await theRest();
+
+  async function theRest() {
+    const say1 = (code) => main(code).then((x) => JSON.parse(x ?? 'null'));
+    const key = (w, k, code = k, more = {}) => w.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, ...more }).then(() => w.cmd('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code }));
+    const enter = (w) => key(w, 'Enter', 'Enter', { windowsVirtualKeyCode: 13, text: '\r' });
+    const button = (w, text) => press(w, `([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)} && b.offsetWidth))`);
+    const until = async (f, secs = 15) => {
+      for (let i = 0; i < secs * 4; i++) {
+        const v = await f();
+        if (v && !String(v).startsWith('ERR')) return v;
+        await W(250);
+      }
+      return null;
+    };
+    // ---------- the pop-out: lyrics stay when it closes, its volume moves the main slider, its list finds any song ----------
+    await press(main, '.topbar [title^="Mini player"]');
+    const mini = await page((u) => u.endsWith('#mini'));
+    await W(2500);
+    await mini(`tm.miniCmd('volume', 35); 1`);
+    await W(900);
+    ok('the main slider follows the pop-out', (await main(`document.querySelector('.progress.volume .fill').style.width`)) === '35%', await main(`document.querySelector('.progress.volume .fill').style.width`));
+    await mini(`[...document.querySelectorAll('[title="All songs in this playlist"], [title="Every song in this playlist"]')].find((b) => b.offsetWidth)?.click(); 1`);
+    const popw = await page((u) => u.endsWith('#mini-pop'));
+    await until(() => popw(`!!document.querySelector('.m-pop.open .m-list-row')`));
+    await W(700);
+    await shot(popw, 'pop-list');
+    await popw(`document.querySelector('.m-list-search input').focus(); 1`);
+    await popw.cmd('Input.insertText', { text: 'love' });
+    ok('the pop-out finds songs on YouTube Music', await until(() => popw(`document.querySelectorAll('.m-list-row.yt:not(.old)').length`)), await popw(`[...document.querySelectorAll('.m-list-sec, .m-list-row')].slice(0, 9).map((e) => e.textContent).join(' | ')`));
+    await W(500);
+    await shot(popw, 'pop-search');
+    const wasQ = await say1(`JSON.stringify(document.querySelectorAll('.q-row').length)`);
+    await press(popw, '.m-list-row.yt .mb');
+    await W(600);
+    ok('+ puts it in the queue', (await say1(`JSON.stringify([...document.querySelectorAll('.queue h4')].some((h) => h.textContent === 'Next in queue'))`)) === true, `${wasQ} rows before`);
+    const second = await popw(`document.querySelectorAll('.m-list-row.yt')[1].querySelector('.t').textContent`);
+    const songBefore = (await now()).id;
+    await press(popw, `(document.querySelectorAll('.m-list-row.yt')[1].querySelector('.m-list-text'))`);
+    await W(1500);
+    ok('a press plays it', (await now()).id !== songBefore && (await main(`document.querySelector('.playerbar .pb-text')?.textContent`))?.includes(second), [songBefore, (await now()).id, second]);
+    await shot(popw, 'pop-after');
+    await popw(`tm.miniCmd('pop-close'); 1`);
+    await W(500);
+    await mini(`tm.miniCmd('close'); 1`);
+    await W(2500);
+    const w2 = await windows();
+    ok('closing the pop-out leaves the lyrics you turned on here', w2.includes('#lyrics') && !w2.includes('#mini'), w2);
+    await press(main, '.playerbar .lyr-group .lg-main');
+    await W(2000);
+    ok('and the button turns them off', !(await windows()).includes('#lyrics'), await windows());
+
+    // ---------- the next song is got ready ----------
+    const ready = async () => JSON.parse(await yt('JSON.stringify(__fake.ready)'));
+    const loads = async () => JSON.parse(await yt('JSON.stringify(__fake.loads)'));
+    await press(main, '.playerbar .pb-controls [title^="Next"]');
+    await W(7500);
+    const r1 = await ready();
+    const before1 = (await loads()).length;
+    await shot(main, 'queue');
+    await press(main, '.playerbar .pb-controls [title^="Next"]');
+    await W(1200);
+    const l1 = (await loads()).slice(before1);
+    ok('the next song was ready before it was needed', r1.length > 0 && l1[0]?.[1] === r1[r1.length - 1][1], { ready: r1.slice(-2), then: l1 });
+    ok('only once for each song', new Set(r1.map((x) => x[1])).size === r1.length, r1.length);
+
+    // ---------- the switch in Settings ----------
+    await press(main, '.avatar-btn');
+    await W(800);
+    await main(`[...document.querySelectorAll('.ctx *')].find((e) => e.textContent.trim() === 'Settings' && !e.children.length)?.click(); 1`), await W(900);
+    await main(`document.querySelector('.modal [aria-label="Load the next song early"]')?.scrollIntoView({ block: 'center', behavior: 'instant' }); 1`);
+    await W(400);
+    await shot(main, 'settings');
+    await press(main, `(document.querySelector('.modal [aria-label="Load the next song early"]')?.parentElement.querySelector('.switch'))`);
+    await W(500);
+    ok('the switch is off now', (await main(`document.querySelector('.modal [aria-label="Load the next song early"]')?.checked`)) === false);
+    await shot(main, 'settings-off');
+    await button(main, 'Done');
+    await W(500);
+    const n0 = (await ready()).length;
+    await press(main, '.playerbar .pb-controls [title^="Next"]');
+    await W(8000);
+    ok('switched off: nothing is loaded ahead', (await ready()).length === n0, { before: n0, after: (await ready()).length });
+    await main(`(() => { const s = JSON.parse(localStorage.getItem('tm.settings')); return s.ready; })()`).then((v) => say('saved setting', v));
+
+    // ---------- history ----------
+    await W(4000);
+    await press(main, '.queue .seg button:nth-child(2)');
+    await until(() => main(`document.querySelectorAll('.queue-scroll:not([style*="none"]) .q-row').length > 3`));
+    await W(500);
+    say('recently played', await main(`[...document.querySelectorAll('.queue-scroll:not([style*="none"]) h4, .queue-scroll:not([style*="none"]) .q-row .t')].slice(0, 6).map((e) => e.textContent).join(' | ')`));
+    await shot(main, 'recent');
+    await press(main, '.lib-item[title="Listening history"]');
+    ok('the history page lists what was played', await until(() => main(`document.querySelectorAll('.hist-day').length > 1 && document.querySelectorAll('.hist-day .tl-row').length`)), await main(`[...document.querySelectorAll('.hist-day h2')].map((e) => e.textContent).join(' | ')`));
+    ok('with what this device just played on top', String(await main(`document.querySelector('.hist-day h2')?.textContent`)).startsWith('Just now'));
+    await W(600);
+    await shot(main, 'history');
+    await press(main, '.queue .seg button:nth-child(1)');
+
+    // ---------- a playlist from a vibe (with a clip) ----------
+    await press(main, '[title="Explore"]');
+    await until(() => at(main, '.explore-tile'));
+    await W(600);
+    await shot(main, 'explore');
+    fs.mkdirSync(path.join(out, 'clip'), { recursive: true });
+    let filming = true;
+    const film = (async () => {
+      for (let i = 0; filming && i < 260; i++) {
+        const f = await main.cmd('Page.captureScreenshot', { format: 'jpeg', quality: 70 });
+        if (f?.data) fs.writeFileSync(path.join(out, 'clip', `${String(i).padStart(4, '0')}-${Date.now() - t0}.jpg`), Buffer.from(f.data, 'base64'));
+        await W(30);
+      }
+    })();
+    await press(main, `([...document.querySelectorAll('.explore-tile')].find((b) => b.textContent.includes('vibe')))`);
+    await until(() => at(main, '.vibe-box input'));
+    await W(900);
+    for (const ch of 'rainy night, lofi') await main.cmd('Input.insertText', { text: ch }), await W(45);
+    await W(300);
+    await enter(main);
+    ok('a few words make a playlist', await until(() => main(`document.querySelectorAll('.vibe-made .tl-row').length`), 25), await main(`document.querySelector('.vibe-made p')?.textContent`));
+    await W(1500);
+    await main(`document.querySelector('#mainview').scrollTo({ top: 260, behavior: 'smooth' }); 1`);
+    await W(1200);
+    filming = false;
+    await film;
+    await main(`document.querySelector('#mainview').scrollTo({ top: 0, behavior: 'instant' }); 1`);
+    await W(300);
+    await shot(main, 'vibe');
+    const made = await main(`document.querySelectorAll('.vibe-made .tl-row').length`);
+    await button(main, 'Save as playlist');
+    await until(() => main(`[...document.querySelectorAll('.vibe-acts button')].some((b) => b.textContent.trim() === 'Open playlist')`));
+    const create = asked.filter(([e]) => e === 'playlist/create').pop()?.[1];
+    ok('it is saved as a private playlist with its songs', create?.videoIds?.length === Math.min(50, made) && create.privacyStatus === 'PRIVATE', { title: create?.title, songs: create?.videoIds?.length, made });
+    await shot(main, 'vibe-saved');
+    await press(main, '.vibe-acts .play-btn');
+    await W(1500);
+    ok('and plays', create?.videoIds?.includes((await now()).id), (await now()).id);
+    const first = await say1(`JSON.stringify([...document.querySelectorAll('.vibe-made .tl-row .t')].map((e) => e.textContent))`);
+    await button(main, 'Other songs');
+    await W(4000);
+    const other = await say1(`JSON.stringify([...document.querySelectorAll('.vibe-made .tl-row .t')].map((e) => e.textContent))`);
+    ok('"Other songs" makes another list', other.length > 0 && other.join() !== first.join(), `${first.length} then ${other.length} (the example library is small)`);
+  }
 } catch (e) {
   ok('test finished', false, e.stack);
 }

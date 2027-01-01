@@ -149,8 +149,15 @@ function artist(id) {
   };
 }
 
-function searchResp(q) {
-  const items = [...range(5, song, 2), card('album', 1), card('album', 5), card('artist', 3), card('artist', 6), card('playlist', 2), card('playlist', 4)].map((x) => {
+const CHIPS = { Songs: 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D', Albums: 'mockAlbums', Artists: 'mockArtists', 'Featured playlists': 'EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D', 'Community playlists': 'EgeKAQQoAEABagwQDhAKEAMQBRAJEAQ%3D', Videos: 'mockVideos' };
+function searchResp(q, params = '') {
+  const named = (i, t) => {
+    const x = card('playlist', i);
+    x.musicTwoRowItemRenderer.title = { runs: [{ text: t }] };
+    return x;
+  };
+  const only = params === CHIPS.Songs ? range(20, song, q.length) : params === CHIPS['Featured playlists'] ? [named(11, `${q}: the essentials`), named(12, 'Top 50')] : params === CHIPS['Community playlists'] ? [named(21, q), named(22, `the best ${q} playlist`), named(23, 'my stuff')] : null;
+  const items = (only || [...range(5, song, 2), card('album', 1), card('album', 5), card('artist', 3), card('artist', 6), card('playlist', 2), card('playlist', 4)]).map((x) => {
     if (x.musicTwoRowItemRenderer) {
       const t = x.musicTwoRowItemRenderer;
       return { itemSectionRenderer: { contents: [{ musicResponsiveListItemRenderer: { thumbnail: t.thumbnailRenderer, navigationEndpoint: t.navigationEndpoint, flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: t.title } }, { musicResponsiveListItemFlexColumnRenderer: { text: t.subtitle } }] } }] } };
@@ -165,11 +172,11 @@ function searchResp(q) {
             tabRenderer: {
               content: {
                 sectionListRenderer: {
-                  header: { chipCloudRenderer: { chips: ['Songs', 'Albums', 'Artists', 'Community playlists', 'Videos'].map((l) => ({ chipCloudChipRenderer: { text: { runs: [{ text: l }] }, navigationEndpoint: { searchEndpoint: { params: 'mock' + l } } } })) } },
+                  header: { chipCloudRenderer: { chips: Object.keys(CHIPS).map((l) => ({ chipCloudChipRenderer: { text: { runs: [{ text: l }] }, navigationEndpoint: { searchEndpoint: { params: CHIPS[l] } } } })) } },
                   contents: [
-                    { musicCardShelfRenderer: { title: { runs: [run(q.length > 2 ? ARTISTS[2] : 'Laufey', artistNav(2))] }, subtitle: { runs: [{ text: 'Artist' }, dot, { text: '262M monthly audience' }] }, thumbnail: thumbs(22, true), contents: range(2, song, 9) } },
+                    !only && { musicCardShelfRenderer: { title: { runs: [run(q.length > 2 ? ARTISTS[2] : 'Laufey', artistNav(2))] }, subtitle: { runs: [{ text: 'Artist' }, dot, { text: '262M monthly audience' }] }, thumbnail: thumbs(22, true), contents: range(2, song, 9) } },
                     ...items,
-                  ],
+                  ].filter(Boolean),
                 },
               },
             },
@@ -274,6 +281,7 @@ export const mockBridge = {
     if (endpoint === 'browse') {
       const id = body.browseId || '';
       if (id === 'FEmusic_home') return home();
+      if (id === 'FEmusic_history') return { contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [['Today', 6, 3], ['Yesterday', 9, 14], ['Last week', 20, 30]].map(([t, n, o]) => ({ musicShelfRenderer: { title: { runs: [{ text: t }] }, contents: range(n, song, o) } })) } } } }] } } };
       if (id === 'FEmusic_moods_and_genres') return moods();
       if (id === 'FEmusic_liked_playlists') return library('playlists');
       if (id === 'FEmusic_liked_albums') return library('albums');
@@ -285,8 +293,9 @@ export const mockBridge = {
       return home();
     }
     if (endpoint.startsWith('browse?')) return {};
-    if (endpoint === 'search') return searchResp(body.query || '');
+    if (endpoint === 'search') return searchResp(body.query || '', body.params);
     if (endpoint === 'music/get_search_suggestions') return { contents: [{ searchSuggestionsSectionRenderer: { contents: ['', ' remix', ' live', ' acoustic'].map((s) => ({ searchSuggestionRenderer: { suggestion: { runs: [{ text: body.input + s }] } } })) } }] };
+    if (endpoint === 'playlist/create') return { playlistId: 'PLmock77' };
     if (endpoint === 'next') return nextResp(body);
     if (endpoint === 'account/account_menu') return { actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: { header: { activeAccountHeaderRenderer: { accountName: { runs: [{ text: 'Tomo' }] }, accountPhoto: { thumbnails: [{ url: art(30, true), width: 88 }] } } } } } } }] };
     return {};

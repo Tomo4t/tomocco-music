@@ -31,6 +31,25 @@ jobs:
           cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
           git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-controls-$NAME"
+  layout:
+    if: "!contains(github.event.head_commit.message, '[look]') && !contains(github.event.head_commit.message, '[no check]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund puppeteer-core
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - run: node scripts/vibetest.mjs && npx vite build && mkdir -p shots && (cd dist && python3 -m http.server 8765 > /dev/null 2>&1 &) ; sleep 2; CHROME=/usr/bin/google-chrome node scripts/uicheck.js shots 'vibe|history|explore|search|queue|settings|home' | tee shots/result.txt
+      - name: Keep the pictures
+        if: always()
+        shell: bash
+        env: { NAME: layout, DIR: shots, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-controls-$NAME"
   controls:
     if: "!contains(github.event.head_commit.message, '[look]') && !contains(github.event.head_commit.message, '[no check]')"
     strategy:

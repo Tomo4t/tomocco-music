@@ -13,7 +13,7 @@ export const FAKE = `(() => {
     const v = document.createElement('video');
     p.append(v);
     document.body.prepend(p);
-    const F = (window.__fake = { lag: 0, hold: false, loads: [], id: null, st: -1, ads: false });
+    const F = (window.__fake = { lag: 0, hold: false, loads: [], ready: [], id: null, st: -1, ads: false });
     const on = { onStateChange: [], onError: [] };
     const to = (s) => { if (F.st !== s) { F.st = s; on.onStateChange.forEach((f) => f(s)); } };
     v.addEventListener('playing', () => to(1));
@@ -40,6 +40,7 @@ export const FAKE = `(() => {
           setTimeout(() => my === turn && ((F.busy = false), v.play()), F.lag * 1000);
         }, 150);
       },
+      preloadVideoByPlayerVars({ video_id }) { F.ready.push([Date.now(), video_id, +v.currentTime.toFixed(1)]); },
       cueVideoById({ videoId, startSeconds }) { turn++; F.id = videoId; v.src = url; v.currentTime = startSeconds || 0; to(5); },
       playVideo() { F.busy || v.play(); },
       pauseVideo() { v.pause(); },

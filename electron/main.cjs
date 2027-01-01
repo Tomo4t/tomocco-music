@@ -782,7 +782,7 @@ function applyMiniLook() {
 }
 
 /** Follow mode + "fixed while swiping": move our floating windows into the above-all-Spaces layer. */
-// The lyrics (and their Edit button / toolbar) live wherever the mini player lives.
+// The lyrics (and their Edit button / toolbar) follow you or stay pinned like the mini player does, also while it's closed.
 const lyrFollow = () => settings.mini.pin !== 'here';
 let pinnedSpace = 0; // the Space the mini player is pinned to (mac)
 const lyrWins = () => [lyricsWin, lyrBadge, lyrEdit, popWin].filter((w) => w && !w.isDestroyed());
@@ -820,6 +820,8 @@ function syncLyricsSpace(only) {
   if (!isMac) return;
   const wins = only ? [only].filter((w) => w && !w.isDestroyed()) : lyrWins();
   if (!wins.length) return;
+  // pinned, without a mini player: the Space they were switched on in
+  if (!lyrFollow() && !pinnedSpace && (!miniWin || miniWin.isDestroyed())) pinnedSpace = macwin.activeSpace() || 0;
   for (const w of wins) {
     const lvl = w === lyricsWin ? 2 : w === lyrBadge ? 3 : 4;
     if (!macwin.applyMode(w, lyrFollow() ? 'follow' : 'pin', true)) {
@@ -964,7 +966,7 @@ function createMiniWindow() {
     sendMiniPrefs();
     if (settings.lyrics.withMini) {
       settings.lyrics.withMini = false;
-      setTimeout(() => toggleLyrics(true), 450); // after the mini has settled on this Space
+      setTimeout(() => toggleLyrics(true, { withMini: true }), 450); // after the mini has settled on this Space
     }
   });
   let saveT = null;
@@ -999,7 +1001,8 @@ function createMiniWindow() {
     pinnedSpace = 0; // next time it opens, it lands on the Space you're on
     if (!quitting) {
       settings.mini.open = false;
-      if (lyricsWin && !lyricsWin.isDestroyed()) {
+      // lyrics switched on from the mini player go and come back with it; switched on anywhere else, they stay
+      if (lyricsWin && !lyricsWin.isDestroyed() && !settings.lyrics.alone) {
         settings.lyrics.withMini = true;
         lyricsWin.close();
       }
@@ -1744,19 +1747,16 @@ function syncLyricsEditor() {
   lyrEdit.on('closed', () => (lyrEdit = null));
 }
 
-function toggleLyrics(force, byHand) {
+/** withMini: switched on from the mini player, so they close with it. Anywhere else they need no mini player at all. */
+function toggleLyrics(force, { byHand = false, withMini = false } = {}) {
   if (byHand) lyrPeek = Date.now() + 5000;
   const open = lyricsWin && !lyricsWin.isDestroyed();
   const want = typeof force === 'boolean' ? force : !open;
-  if (want && !open && (!miniWin || miniWin.isDestroyed())) {
-    // the lyrics live with the mini player: open it, the lyrics come up right after
-    settings.lyrics.withMini = true;
-    createMiniWindow();
-    return sendLyricsPrefs();
-  }
-  if (!want) settings.lyrics.withMini = false;
-  if (want && !open) createLyricsWindow();
-  else if (!want && open) lyricsWin.close();
+  settings.lyrics.withMini = false; // (on already, or not wanted: nothing left to bring back)
+  if (want && !open) {
+    settings.lyrics.alone = !withMini;
+    createLyricsWindow();
+  } else if (!want && open) lyricsWin.close();
   sendLyricsPrefs();
 }
 
@@ -2393,7 +2393,7 @@ ipcMain.on('mini:cmd', (e, cmd, arg) => {
   if (cmd === 'open-main') return showMain();
   if (cmd === 'menu') return showMiniMenu();
   if (cmd === 'add-menu') return showAddMenu(miniWin);
-  if (cmd === 'lyrics') return toggleLyrics(undefined, true);
+  if (cmd === 'lyrics') return toggleLyrics(undefined, { byHand: true, withMini: true });
   if (cmd === 'close') return toggleMini(false);
   sendToMain('mini:cmd', { cmd, arg });
 });
@@ -2403,7 +2403,7 @@ ipcMain.on('mini:list', (e, payload) => {
   if (popWin && !popWin.isDestroyed()) popWin.webContents.send('mini:list', payload);
 });
 ipcMain.handle('mini:toggle', (_e, force) => toggleMini(force));
-ipcMain.handle('lyrics:toggle', (_e, force) => toggleLyrics(force, true));
+ipcMain.handle('lyrics:toggle', (_e, force) => toggleLyrics(force, { byHand: true }));
 ipcMain.handle('lyrics:set', (_e, p) => setLyricsPref(p || {}));
 ipcMain.handle('lyrics:prefs', (e) => {
   // (the page is listening now: what was sent while it was still loading got lost)
@@ -2602,7 +2602,7 @@ app.whenReady().then(() => {
   createYtmWindow();
   createMainWindow();
   if (settings.mini.open) setTimeout(() => toggleMini(true), 1500);
-  if (settings.lyrics.open) setTimeout(() => toggleLyrics(true), 1800);
+  if (settings.lyrics.open) setTimeout(() => toggleLyrics(true, { withMini: !settings.lyrics.alone }), 1800);
   screen.on('display-removed', () => miniWin && moveMiniToDisplay(screen.getPrimaryDisplay().id));
   // Bring the mini player to whatever Space / screen you're on (works from any app).
   try {

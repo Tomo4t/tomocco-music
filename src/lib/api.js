@@ -251,6 +251,25 @@ export async function getRelated(videoId) {
   if (!n.relatedId) return { shelves: [] };
   return P.parseBrowsePage(await call('browse', { browseId: n.relatedId }, { ttl: 30 * MIN }));
 }
+/** The same search, only for one kind: what the filters above the results ask for. Found by their code, so in every language. */
+const KINDS = { songs: /^EgWKAQII/, featured: /^EgeKAQQoADgB/, community: /^EgeKAQQoAEAB/ };
+export async function searchKinds(query, kinds) {
+  const all = await search(query);
+  const lists = await Promise.all(
+    kinds.map((k) => {
+      const params = all.chips.find((c) => KINDS[k].test(decodeURIComponent(c.params || '')))?.params;
+      return params ? search(query, params).then((r) => r.items, () => []) : [];
+    }),
+  );
+  return { all, ...Object.fromEntries(kinds.map((k, i) => [k, lists[i]])) };
+}
+/** Songs on YouTube Music for a few words, best first. */
+export async function searchSongs(query) {
+  const r = await searchKinds(query, ['songs']);
+  const seen = new Set();
+  const top = r.all.top?.kind === 'track' ? [r.all.top] : [];
+  return [...top, ...(r.songs.length ? r.songs : r.all.items)].filter((t) => t.videoId && ['track', 'video'].includes(t.kind) && t.available !== false && !seen.has(t.videoId) && seen.add(t.videoId));
+}
 export function songsFilterParams(searchResult) {
   // by its code, so it's found in every language (the label is only a second try)
   return searchResult?.chips?.find((c) => /^EgWKAQII/.test(c.params || '') || /^songs$/i.test(c.label))?.params || null;
