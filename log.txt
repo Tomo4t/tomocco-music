@@ -1,0 +1,30 @@
+   5s windows ["index.html"] library 19
+  10s ok   a song plays {"id":"mv6xxxxxxxx","st":1,"t":3.779647}
+  12s volume: dragged for 1249 ms; heard 42 different levels before letting go, first after -13 ms, longest without a change 36 ms; bar shows 10%, heard 0.01 (10% is 0.01)
+  12s ok   the volume follows the bar while it is dragged -13:0.490 2:0.810 35:0.774 66:0.740 94:0.706 126:0.672 160:0.640 190:0.608 223:0.578 255:0.548 282:0.518 316:0.490 344:0.462 375:0.436 402:0.410 435:0.384 462:0.360 494:0.336 523:0.314 555:0.292 582:0.270 616:0.250 646:0.230 674:0.212 706:0.194 734:0.176 766:0.160 800:0.144 827:0.130 858:0.116 891:0.102 923:0.090 955:0.078 983:0.068 1015:0.058 1047:0.048 1076:0.040 1107:0.032 1139:0.026 1175:0.020 1202:0.014 1234:0.010
+  12s buttons in the bar ["Remove from Liked Music","Smart Shuffle: mix in new songs that fit this playlist","Enable shuffle","Previous","Pause","Next","Enable repeat","Now playing view","Lyrics","Show lyrics on your screen (⌘/Ctrl+Shift+L)","Edit how the lyrics look and where they sit","Equalizer","Queue","Mute","Mini player (⌃⌥M / Ctrl+Alt+M from anywhere)"]
+  12s ok   Smart Shuffle has its own button in the main window 
+  13s suggestions in the queue before 0
+  15s ok   pressed: suggestions are mixed in 13 in the queue
+  15s windows before the lyrics ["index.html"]
+  20s ok   the lyrics come up ["#lyrics","index.html"]
+  20s ok   without the pop-out window ["#lyrics","index.html"]
+  24s ok   the main slider follows the pop-out 35%
+  26s ok   the pop-out finds songs on YouTube Music In this list | My Love Mine All MineMitski3:59 | My Love Mine All MineMitski3:47 | My Love Mine All MineMitski3:23 | On YouTube Music | rises the moonLiana Flores3:08 | BabydollDominic Fike4:25 | HoneypieJAWNY2:42 | My Love Mine All MineMitski3:59
+  27s ok   + puts it in the queue 53 rows before
+  29s ok   a press plays it ["mv6xxxxxxxx","mv5xxxxxxxx","Babydoll"]
+  32s ok   closing the pop-out leaves the lyrics you turned on here ["#lyrics","index.html"]
+  34s ok   and the button turns them off ["index.html"]
+  43s ok   the next song was ready before it was needed {"ready":[[1798830219183,"mv4xxxxxxxx",4.2],[1798830225932,"mv7xxxxxxxx",4.2]],"then":[[1798830229254,"mv7xxxxxxxx",0]]}
+  43s ok   never the same one twice for one song [[1798830197682,"mv7xxxxxxxx",4.2],[1798830214188,"mv4xxxxxxxx",20.8],[1798830219183,"mv4xxxxxxxx",4.2],[1798830225932,"mv7xxxxxxxx",4.2]]
+  46s ok   the switch is off now 
+  55s ok   switched off: nothing is loaded ahead {"before":4,"after":4}
+  55s saved setting off
+  59s recently played Just now, on this device | Sofia | Honeypie | Today | My Love Mine All Mine | Sofia
+  59s ok   the history page lists what was played Just now, on this device | Today | Yesterday | Last week
+  59s ok   with what this device just played on top 
+  64s ok   a few words make a playlist 24 songs • 1 hr 24 min • picked from “rainy night lofi: the essentials” and “rainy night lofi” and 3 more
+  67s ok   it is saved as a private playlist with its songs {"title":"Rainy night, lofi","songs":24,"made":24}
+  69s ok   and plays mv22xxxxxxx
+  73s ok   "Other songs" makes another list 24 then 24 (the example library is small)
+  73s ALL GOOD
