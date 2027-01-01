@@ -60,7 +60,8 @@ try {
   })()`));
   say(songs.length, 'songs');
   const tracks = songs.slice(0, 30).map((t, i) => ({ ...t, _uid: i + 1, available: true }));
-  await main(`localStorage.setItem('tm.player.session', ${JSON.stringify(JSON.stringify({ current: tracks[0], from: 'context', context: { type: 'mix', id: 'check', title: 'Check' }, contextTracks: tracks, order: tracks.map((_, i) => i), pos: 0, userQueue: [], time: 0 }))}); localStorage.removeItem('tm.player.place'); sessionStorage.setItem('tm.files', '1'); location.reload(); 1`);
+  await main(`localStorage.setItem('tm.player.session', ${JSON.stringify(JSON.stringify({ current: tracks[0], from: 'context', context: { type: 'mix', id: 'check', title: 'Check' }, contextTracks: tracks, order: tracks.map((_, i) => i), pos: 0, userQueue: [], time: 0 }))}); localStorage.removeItem('tm.player.place'); sessionStorage.setItem('tm.files', '1'); 1`);
+  await main.cmd('Page.reload');
   await W(4000);
   const press = () => main(`document.querySelector('.pb-play').click(); 1`);
   const now = async () => JSON.parse(await yt(`JSON.stringify((() => { const p = document.querySelector('#movie_player'); return { id: p?.getVideoData?.()?.video_id, st: p?.getPlayerState?.(), t: p?.getCurrentTime?.() || 0, d: p?.getDuration?.() || 0 }; })())`));

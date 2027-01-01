@@ -6,7 +6,7 @@ import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 const W = (ms) => new Promise((r) => setTimeout(r, ms));
-const [, , outArg = 'play', mins = '10', block = 'on', mode = 'soak'] = process.argv;
+const [, , outArg = 'play', mins = '10', block = 'on', mode = 'soak', dir = '.'] = process.argv;
 const out = path.resolve(outArg);
 fs.mkdirSync(out, { recursive: true });
 const ud = path.join(path.dirname(out), 'playcheck-data');
@@ -20,7 +20,7 @@ const say = (...a) => {
   fs.writeFileSync(path.join(out, 'log.txt'), log.join('\n') + '\n');
 };
 let text = '';
-const app = spawn(bin, ['.', '--remote-debugging-port=9333', '--user-data-dir=' + ud, '--mute-audio'], { env: { ...process.env, TM_DEBUG: '1', TM_NO_AUTORESTART: '1' } });
+const app = spawn(bin, [path.resolve(dir), '--remote-debugging-port=9333', '--user-data-dir=' + ud, '--mute-audio'], { env: { ...process.env, TM_DEBUG: '1', TM_NO_AUTORESTART: '1', TM_NO_UPDATES: '1' } });
 app.stdout.on('data', (d) => (text += d));
 app.stderr.on('data', (d) => (text += d));
 async function page(match) {
@@ -89,7 +89,7 @@ try {
   const tracks = songs.slice(0, 50).map((t, i) => ({ ...t, _uid: i + 1, available: true }));
   await main(`localStorage.setItem('tm.player.session', ${JSON.stringify(JSON.stringify({ current: tracks[0], from: 'context', context: { type: 'mix', id: 'check', title: 'Check' }, contextTracks: tracks, order: tracks.map((_, i) => i), pos: 0, userQueue: [], time: 0 }))}); localStorage.removeItem('tm.player.place'); sessionStorage.setItem('tm.files', '1'); 1`);
   const sk = await main(`Object.keys(localStorage).join()`);
-  await main('location.reload(); 1');
+  await main.cmd('Page.reload');
   await W(5000);
   await main(`tm.cmd('blockAds', ${block === 'on'})`);
   say('app:', await main('document.body.innerText.replace(/\\s+/g, " ").slice(0, 160)'), '| kept:', sk);

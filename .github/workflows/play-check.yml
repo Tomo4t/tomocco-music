@@ -14,20 +14,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: hops-on, minutes: 25, ads: 'on', mode: hops }
-          - { name: hops-off, minutes: 25, ads: 'off', mode: hops }
+          - { name: hops-on, minutes: 20, ads: 'on', mode: hops }
+          - { name: hops-off, minutes: 20, ads: 'off', mode: hops }
           - { name: soak-on, minutes: 100, ads: 'on', mode: soak }
           - { name: soak-off, minutes: 100, ads: 'off', mode: soak }
+          - { name: new-hops-on, minutes: 20, ads: 'on', mode: hops }
+          - { name: new-soak-on, minutes: 100, ads: 'on', mode: soak }
+          - { name: first-look, minutes: 3, ads: 'on', mode: hops }
     runs-on: windows-latest
     timeout-minutes: 130
     steps:
       - uses: actions/checkout@v4
+      - if: "!contains(matrix.name, 'new')"
+        uses: actions/checkout@v4
+        with: { ref: v1.10.0, path: released }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
-      - run: node scripts/prep-koffi.mjs && npx vite build
+      - run: |
+          node scripts/prep-koffi.mjs
+          if [ -d released ]; then cp -r node_modules released/ && cd released; fi
+          npx vite build
         shell: bash
-      - run: node scripts/playcheck.mjs play ${{ matrix.minutes }} ${{ matrix.ads }} ${{ matrix.mode }}
+      - run: node scripts/playcheck.mjs play ${{ matrix.minutes }} ${{ matrix.ads }} ${{ matrix.mode }} ${{ contains(matrix.name, 'new') && '.' || 'released' }}
       - name: Keep the notes
         if: always()
         shell: bash
