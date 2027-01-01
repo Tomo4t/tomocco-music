@@ -1,0 +1,26 @@
+   17s youtube page: https://music.youtube.com/ | YouTube Music tm: object
+   18s songs: 50 ["Despacito","Echame la culpa","Con Calma (feat. Snow)"] 
+   18s their code on "you there": 8885 characters, in you-there.txt
+   23s app: Your Library Playlists Artists Albums Recents On this computer Your own music files Nothing here yet. Sign in to YouTube Music On this computer Music files you  | kept: tm.player.prefs,tm.player.session
+   23s press play: Play
+   24s song TyHvyGVs42U LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   24s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   25s song DiItGE3eAyQ LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   25s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   25s   state -1 at 0 of 0, button says Pause|Can't play “Despacito” — skipping Can't play “Echame la culpa” — skipping
+   26s   state -1 at 0 of 0, button says Pause|Can't play “Echame la culpa” — skipping
+   27s   state -1 at 0 of 0, button says Pause|
+   45s   state -1 at 0 of 0, button says Pause|Can't play “Con Calma (feat. Snow)” — skipping
+   46s song CbVlh1pPc8g LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   46s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   48s   state -1 at 0 of 0, button says Pause|
+   66s   state -1 at 0 of 0, button says Pause|Can't play “[91] BAILANDO - ENRIQUE IGLESIAS FT. DESCEMER BUENO, GENTE DE ZONA - JAAY C FT. DJ LOCO CABANA-PERU” — skipp
+   67s song KIBeny5wq6M LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   69s   state -1 at 0 of 0, button says Pause|
+   87s   state -1 at 0 of 0, button says Pause|Can't play “Canción Bonita” — skipping
+   88s song LukPF3yBinI LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   88s   state -1 at 0 of 0, button says Play|Can't play “Canción Bonita” — skipping Can't play “Vacío (Official Video)” or the songs before it
+   90s   state -1 at 0 of 0, button says Play|Can't play “Vacío (Official Video)” or the songs before it
+   91s   state -1 at 0 of 0, button says Play|
+  133s STOPPED {"song":"LukPF3yBinI","at":0,"of":0,"state":-1,"ad":false,"button":"Play|"} | player says: {"shown":[],"tm":{"ready":true,"videoId":"LukPF3yBinI","state":-1,"time":0,"at":1798768801074,"duration":0,"buffered":0,"volume":100,"muted":false,"ad":false}}
+  203s RESULT {"mode":"hops","block":"on","minutes":"3","songs":5,"seconds heard":0,"seconds of ads":0,"stops":1}
