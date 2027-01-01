@@ -278,7 +278,7 @@
   // ---------- does the song really go on? ----------
   // The stream can dry up in the middle of a song, and YouTube's player then stays on "loading" for ever without an error.
   // Neither playing on nor loading anything for a while = stuck: the app is told, and decides what to do.
-  const flow = { want: false, time: -1, end: -1, moved: 0, tick: 0, slept: -1e9, held: 0, again: [], over: 0, song: 0 };
+  const flow = { want: false, time: -1, end: -1, moved: 0, tick: 0, slept: -1e9, held: 0, again: [], over: 0, song: 0, asked: 0, heard: true };
   const ON_PHONE = !!window.__tmPort; // (a phone pauses the music itself for a call or another app: that's how it should be)
   function watchFlow() {
     const now = performance.now();
@@ -294,7 +294,12 @@
     try {
       end = v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0;
     } catch {}
-    if (!ad && s === 1 && p.getVideoData?.()?.video_id === expected) flow.song = time; // (during an ad the time is the ad's)
+    if (!ad && s === 1 && time > 0 && p.getVideoData?.()?.video_id === expected) {
+      flow.song = time; // (during an ad the time is the ad's)
+      const waited = Math.round((now - flow.asked) / 1000);
+      if (!flow.heard && waited >= 8) emit('slow', { videoId: expected, time, why: { waited: waited + 's for the first sound', blockAds: ads.had.has(expected) ? 'on, this song had ads' : ads.block ? 'on, no ads in this song' : 'off' } });
+      flow.heard = true;
+    }
     // the song is over, but the player said so while it still thought of an ad: nobody heard it
     flow.over = s === 0 && flow.want && expected && p.getVideoData?.()?.video_id === expected ? flow.over || now : 0;
     if (flow.over && now - flow.over > 3000) return (step('over, unheard'), songEnded());
@@ -303,7 +308,10 @@
       Object.assign(flow, { time, end, moved: now });
       return;
     }
-    if (now - flow.moved < (s === 1 || s === 3 ? 12000 : 20000)) return;
+    // Without Premium and with its ads left out, YouTube can keep a song back for about as long as its ads would have taken. That
+    // isn't stuck. Loading it again only starts that wait over, and after a few songs the app gave up: so wait it out.
+    const patience = !flow.heard && ads.had.has(expected) ? 45000 : s === 1 || s === 3 ? 12000 : 20000;
+    if (now - flow.moved < patience) return;
     flow.moved = now;
     if (eq.ctx && eq.ctx.state !== 'running') eq.ctx.resume().catch(() => {});
     emit('stalled', { videoId: expected, time: ad ? flow.song : p.getCurrentTime?.() || 0, duration: ad ? 0 : p.getDuration?.() || 0, ahead: Math.max(0, +(end - time).toFixed(1)), state: s, ad: ad || undefined, why: why() });
@@ -407,13 +415,14 @@
   // ---------- ads ----------
   // YouTube sends the list of a song's ads along with the song. With "Block ads" on, the player gets the song without that list.
   // Everything else in the answer stays as it is.
-  const ads = { block: true, cut: 0 };
+  const ads = { block: true, cut: 0, had: new Set() }; // had: the songs that came with ads
   const AD_LISTS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
   function withoutAds(o) {
     if (!ads.block || !o || typeof o !== 'object') return o;
     try {
       for (const r of [o, o.playerResponse]) {
         if (!r?.videoDetails || !r.playabilityStatus) continue;
+        if (r.adPlacements?.length || r.adSlots?.length) ads.had.add(r.videoDetails.videoId);
         for (const k of AD_LISTS) if (k in r) (delete r[k], ads.cut++);
       }
     } catch {}
@@ -758,6 +767,8 @@
       flow.want = true;
       flow.held = flow.over = 0;
       flow.song = startAt || 0;
+      flow.heard = false;
+      flow.asked = performance.now();
       flow.moved = performance.now();
       meta = m || null;
       try {

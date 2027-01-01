@@ -2350,6 +2350,7 @@ ipcMain.on('ytm:event', (e, type, data) => {
     return;
   }
   if (type === 'message') return songTrouble('YouTube says', data);
+  if (type === 'slow') return trouble('song started late', JSON.stringify({ song: data?.videoId, ...data?.why }));
   if (!YTM_EVENTS.has(type)) return;
   if (type === 'error') songTrouble('song error', data);
   if (type === 'stalled') songTrouble(data?.ad ? 'ad stuck' : 'song stuck', data);

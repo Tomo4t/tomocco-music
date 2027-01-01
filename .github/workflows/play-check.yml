@@ -9,7 +9,8 @@ permissions:
   contents: write
 jobs:
   play:
-    if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[play]')"
+    # (YouTube wants a sign-in before it plays songs on GitHub's machines: only by hand, should that ever change)
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
