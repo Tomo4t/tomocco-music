@@ -1,0 +1,42 @@
+   17s youtube page: https://music.youtube.com/ | YouTube Music tm: object
+   18s songs: 50 ["Despacito","Con Calma (feat. Snow)","Echame la culpa"] 
+   18s their code on "you there": 8885 characters, in you-there.txt
+   23s app: Your Library Playlists Artists Albums Recents On this computer Your own music files Nothing here yet. Sign in to YouTube Music On this computer Music files you  | kept: tm.player.prefs,tm.player.session
+   23s press play: Play
+   24s song DiItGE3eAyQ   length 0
+   25s song TyHvyGVs42U LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   25s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   25s   state -1 at 0 of 0, button says Pause|Can't play “Despacito” — skipping Can't play “Con Calma (feat. Snow)” — skipping
+   26s song NUsoVlDFqZg LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   26s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   26s   state -1 at 0 of 0, button says Pause|Can't play “Con Calma (feat. Snow)” — skipping Can't play “Echame la culpa” — skipping Can't play “Bailando (feat. Desce
+   27s song QCZZwZQ4qNs LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   27s     what came along: responseContext,playabilityStatus,trackingParams,adBreakHeartbeatParams
+   27s   state -1 at 0 of 0, button says Pause|Can't play “Echame la culpa” — skipping Can't play “Bailando (feat. Descemer Bueno & Gente De Zona)” — skipping Can't pl
+   28s song AMTAQ-AJS4Y LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+   28s   state -1 at 0 of 0, button says Play|Can't play “Bailando (feat. Descemer Bueno & Gente De Zona)” — skipping Can't play “Si Antes Te Hubiera Conocido” — skip
+   29s   state -1 at 0 of 0, button says Play|Can't play “Si Antes Te Hubiera Conocido” — skipping Can't play “Andas en mi cabeza (feat. Daddy Yankee)” or the songs b
+   30s   state -1 at 0 of 0, button says Play|Can't play “Andas en mi cabeza (feat. Daddy Yankee)” or the songs before it
+   31s   state -1 at 0 of 0, button says Play|
+   73s STOPPED {"song":"AMTAQ-AJS4Y","at":0,"of":0,"state":-1,"ad":false,"button":"Play|"} | player says: {"shown":[],"tm":{"ready":true,"videoId":"AMTAQ-AJS4Y","state":-1,"time":0,"at":1798768728152,"duration":0,"buffered":0,"volume":100,"muted":false,"ad":false}}
+  168s press play again: Play
+  169s song wdHW_lPpZMA   length 0
+  169s   state 3 at 0 of 0, button says Pause|Can't play “Andas en mi cabeza (feat. Daddy Yankee)” — skipping
+  170s song 6Mgqbai3fKo   length 0
+  170s   state 3 at 0 of 0, button says Pause|Can't play “Andas en mi cabeza (feat. Daddy Yankee)” — skipping Can't play “Vacaciones (Official Video)” — skipping
+  171s song USDX0X-d588 LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  171s   state -1 at 0 of 0, button says Pause|Can't play “Vacaciones (Official Video)” — skipping Can't play “Chantaje (feat. Maluma)” — skipping Can't play “No Se Va
+  172s song mBt_tAqBuBE LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  172s   state -1 at 0 of 0, button says Pause|Can't play “Chantaje (feat. Maluma)” — skipping Can't play “No Se Va (Video Oficial)” — skipping
+  173s   state -1 at 0 of 0, button says Pause|Can't play “No Se Va (Video Oficial)” — skipping
+  174s   state -1 at 0 of 0, button says Pause|
+  193s   state 3 at 0 of 0, button says Pause|
+  194s   state -1 at 0 of 0, button says Pause|
+  214s song undefined   length 0
+  214s   state undefined at 0 of 0, button says Pause|
+  215s song mBt_tAqBuBE LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  215s   state -1 at 0 of 0, button says Pause|Can't play “TOY HERMOSO” — skipping
+  216s song De4FqIkvHX0 LOGIN_REQUIRED Sign in to confirm you’re not a bot length 0
+  216s   state -1 at 0 of 0, button says Play|Can't play “TOY HERMOSO” — skipping Can't play “Imposible (Official Video)” or the songs before it
+  218s   state -1 at 0 of 0, button says Play|Can't play “Imposible (Official Video)” or the songs before it
+  219s   state -1 at 0 of 0, button says Play|
