@@ -290,3 +290,4 @@ html.is-phone, html.is-phone body, html.is-phone #root { background: var(--bg); 
 .is-phone .vibe-name { font-size: 22px; }
 .is-phone .vibe-acts .play-btn { order: 0; }
 .is-phone .rp-head .seg > button { height: 34px; padding: 0 14px; }
+.is-phone .vibe-made { scroll-margin-top: calc(var(--top) + 10px); }
