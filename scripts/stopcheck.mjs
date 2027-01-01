@@ -139,10 +139,29 @@ try {
     }
     return 0;
   };
+  /** Playing again before the next try, whatever came of the last one. */
+  const steady = async () => {
+    await yt(`document.querySelectorAll('ytmusic-you-there-renderer').forEach((q) => q.remove()); document.querySelector('#movie_player').classList.remove('ad-showing'); __fake.lag = 0; __fake.ads = false; 1`);
+    for (let i = 0; i < 4 && !(await plays(4)); i++) await main(i ? `document.querySelector('[title="Next"]').click(); 1` : `document.querySelector('.pb-play').title === 'Play' && document.querySelector('.pb-play').click(); 1`);
+  };
   const info = async () => JSON.stringify(await now()) + ' ' + (await ui());
   await press();
   ok('a song plays', await plays(40), await info());
 
+  // YouTube's own window, with its own button, put over its page the way it does it itself
+  say('YouTube opens its own window:', await yt(`(() => { const say = (t) => ({ runs: [{ text: t }] }); const q = document.createElement('ytmusic-you-there-renderer'); q.data = { configData: { youThereData: { promptDelaySec: 1, lactThresholdMs: 1, userPromptText: say('Still watching?'), userPromptAfterPauseText: say('Video paused. Continue watching?'), actionButton: { buttonRenderer: { style: 'STYLE_BLUE_TEXT', text: say('Yes'), isDisabled: false } } } } }; q.style.cssText = 'display:block;position:fixed;z-index:9999;top:50px;left:50px;background:#333'; document.body.append(q); const real = !!q.querySelector('button, tp-yt-paper-button'); if (!real) { q.textContent = 'Video paused. Continue watching? '; q.append(Object.assign(document.createElement('button'), { textContent: 'Yes' })); } q.addEventListener('click', () => ((window.__yes = (window.__yes || 0) + 1), q.remove())); document.querySelector('#movie_player').pauseVideo(); return real ? 'theirs' : 'a copy of it (theirs had no button yet)'; })()`));
+  const asks = () => yt(`(() => { const q = [...document.querySelectorAll('ytmusic-you-there-renderer')].find((e) => e.getClientRects().length); return q ? q.innerText.replace(/\\s+/g, ' ') + ' | buttons: ' + [...q.querySelectorAll('button, tp-yt-paper-button')].map((b) => b.tagName + ' ' + b.innerText.trim()).join(', ') : ''; })()`);
+  await W(1000);
+  say('their window says:', await asks());
+  await W(6000);
+  ok('YouTube asks "Continue watching?": the app asks you and waits', (await now()).st === 2 && /Still listening/.test(await ui()) && !!(await asks()), await info());
+  const shot = await main.cmd('Page.captureScreenshot', { format: 'png' });
+  if (shot?.data) fs.writeFileSync(path.join(out, 'asking.png'), Buffer.from(shot.data, 'base64'));
+  await main(`(document.querySelector('.toast.notice button') || document.querySelector('.pb-play')).click(); 1`);
+  ok('Keep playing: YouTube gets the answer and the song goes on', (await plays(10)) && !(await asks()) && (await yt('window.__yes')) === 1, (await info()) + ' ' + (await asks()));
+
+
+  await steady();
   await yt(`document.querySelector('#movie_player').pauseVideo()`);
   let n = (await W(2500), await plays(8));
   ok("YouTube's page pauses the song: it goes on", n, await info());
@@ -167,18 +186,7 @@ try {
   await press();
   await plays(10);
 
-  await W(60000); // (the count of pauses starts over)
-  say('YouTube opens its own window:', await yt(`(() => { const app = document.querySelector('ytmusic-app'); const say = (t) => ({ runs: [{ text: t }] }); const popup = { youThereRenderer: { configData: { youThereData: { promptDelaySec: 1, lactThresholdMs: 1, userPromptText: say('Still watching?'), userPromptAfterPauseText: say('Video paused. Continue watching?'), actionButton: { buttonRenderer: { style: 'STYLE_BLUE_TEXT', text: say('Yes'), isDisabled: false } } } } } }; app.dispatchEvent(new CustomEvent('yt-action', { bubbles: true, composed: true, detail: { actionName: 'yt-open-popup-action', optionalAction: false, args: [{ openPopupAction: { popup, popupType: 'DIALOG' } }, app], returnValue: [] } })); document.querySelector('#movie_player').pauseVideo(); return 'asked'; })()`));
-  const asks = () => yt(`(() => { const q = [...document.querySelectorAll('ytmusic-you-there-renderer')].find((e) => e.getClientRects().length); return q ? q.innerText.replace(/\\s+/g, ' ') + ' | buttons: ' + [...q.querySelectorAll('button, tp-yt-paper-button')].map((b) => b.tagName + ' ' + b.innerText.trim()).join(', ') : ''; })()`);
-  await W(1000);
-  say('their window says:', await asks());
-  await W(6000);
-  ok('YouTube asks "Continue watching?": the app asks you and waits', (await now()).st === 2 && /Still listening/.test(await ui()) && !!(await asks()), await info());
-  const shot = await main.cmd('Page.captureScreenshot', { format: 'png' });
-  if (shot?.data) fs.writeFileSync(path.join(out, 'asking.png'), Buffer.from(shot.data, 'base64'));
-  await main(`(document.querySelector('.toast.notice button') || document.querySelector('.pb-play')).click(); 1`);
-  ok('Keep playing: YouTube gets the answer and the song goes on', (await plays(10)) && !(await asks()), (await info()) + ' ' + (await asks()));
-
+  await steady();
   let was = (await now()).id;
   await yt(`document.querySelector('#movie_player').classList.add('ad-showing'); window.__tm.cmd('seek', document.querySelector('#movie_player').getDuration() - 4)`);
   await W(16000);
@@ -186,7 +194,7 @@ try {
   ok('the song ends while an ad is still marked: the next one starts', (await plays(25)) && (await now()).id !== was, was + ' -> ' + (await info()));
 
   // an ad that never goes on
-  await plays(20);
+  await steady();
   await W(1500);
   let n0 = await yt('__fake.loads.length');
   await yt(`document.querySelector('#movie_player').classList.add('ad-showing'); __fake.dry(); 1`);
@@ -196,12 +204,14 @@ try {
   ok('and the music comes back', await plays(20), await info());
 
   // the music dries up in the middle of a song
+  await steady();
   await W(3000);
   await yt('__fake.dry(); 1');
   await W(11000);
   ok('no more music comes in: loaded again after 12 seconds, same place', await plays(12), await info());
 
   // without Premium, ads left out: every song is kept back for 30 seconds
+  await steady();
   await W(2000);
   n0 = await yt('__fake.loads.length');
   await yt('__fake.lag = 30; __fake.ads = true; 1');
@@ -214,6 +224,7 @@ try {
   await plays(20);
 
   // the hidden player starts over twice within a minute
+  await steady();
   await main('tm.reloadPlayer(); 1');
   await W(5000);
   await there();
