@@ -34,7 +34,8 @@ export function pick(sources, { size, mix = 'both', known = () => false, not = n
   for (const s of sources)
     s.tracks.forEach((t, i) => {
       if (!t?.videoId || t.available === false || !t.title || (t.kind && !['track', 'video'].includes(t.kind))) return;
-      if (t.durationSec && (t.durationSec < 45 || t.durationSec > 600)) return;
+      if (t.durationSec && (t.durationSec < 70 || t.durationSec > 600)) return;
+      if (/#\s?shorts?/i.test(t.title)) return; // (clips, not songs)
       const key = songKey(t);
       const points = s.score * (1 - Math.min(0.4, i * 0.006));
       const had = all.get(key);

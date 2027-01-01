@@ -9,10 +9,10 @@ assert(V.fits('اغاني عربية حزينة', ['عربية', 'حزينة']) 
 const lists = V.rankPlaylists([{ item: { kind: 'playlist', id: 'a', title: 'Top 50' }, at: 9 }, { item: { kind: 'playlist', id: 'b', title: 'Rainy night study' }, at: 3 }, { item: { kind: 'playlist', id: 'c', title: 'Lofi Loft' }, at: 0, featured: true }, { item: { kind: 'podcast', id: 'd', title: 'Rainy night study' }, at: 0 }], W);
 assert.deepEqual(lists.map((l) => l.item.id), ['b', 'c']);
 const many = Array.from({ length: 200 }, (_, i) => song(i, 'Artist ' + (i % 9)));
-const src = [{ score: 1, tracks: [...many, song(900, 'X', { durationSec: 3600 }), song(901, 'Y', { available: false }), { ...song(1, 'Artist 1'), videoId: 'again', title: 'Song 1 (Live)' }] }];
+const src = [{ score: 1, tracks: [...many, song(900, 'X', { durationSec: 3600 }), song(901, 'Y', { available: false }), song(902, 'Z', { title: '#shortvideo one minute of rain' }), { ...song(1, 'Artist 1'), videoId: 'again', title: 'Song 1 (Live)' }] }];
 const r = V.pick(src, { size: 25 });
 assert(r.length === 25 && new Set(r.map((t) => t.videoId)).size === 25);
-assert(!r.some((t) => ['v900', 'v901', 'again'].includes(t.videoId)), 'no hour-long mixes, no dead songs, no doubles');
+assert(!r.some((t) => ['v900', 'v901', 'v902', 'again'].includes(t.videoId)), 'no hour-long mixes, no dead songs, no doubles');
 assert(r.every((t, i) => !i || t.artists[0].name !== r[i - 1].artists[0].name), 'artists apart');
 const mine = (t) => t.artists[0].name === 'Artist 3';
 assert(V.pick(src, { size: 20, mix: 'known', known: mine }).filter(mine).length >= 2);

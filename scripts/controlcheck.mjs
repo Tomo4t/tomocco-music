@@ -52,7 +52,7 @@ try {
   const yt = await page((u) => u.startsWith('https://music.youtube.com'));
   const asked = await signedIn(yt, (e, b) => mockBridge.api(e, b));
   await main('tm.reloadPlayer(); 1');
-  for (let i = 0; i < 60 && (await main(`!!document.querySelector('.playerbar') && document.querySelectorAll('.lib-item').length > 3`)) !== true; i++) await W(1000);
+  for (let i = 0; i < 60 && (await main(`!!document.querySelector('.playerbar') && !!document.querySelector('.lib-item[title="study"]')`)) !== true; i++) await W(1000);
   say('windows', await windows(), 'library', await main(`document.querySelectorAll('.lib-item').length`));
   await press(main, '.lib-item[title="study"]');
   for (let i = 0; i < 20 && !(await at(main, '.actionbar .play-btn')); i++) await W(500);
