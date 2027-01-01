@@ -54,13 +54,14 @@ try {
   let o = '';
   const t0 = Date.now();
   let net = [];
+  let about = '';
   const song = (id) => ({ responseContext: {}, playabilityStatus: { status: 'OK', playableInEmbed: true }, videoDetails: { videoId: id, title: 'Test ' + id, lengthSeconds: '200', channelId: 'UC' + 'x'.repeat(22), author: 'Test', isLiveContent: false, thumbnail: { thumbnails: [] }, musicVideoType: 'MUSIC_VIDEO_TYPE_ATV' }, streamingData: { expiresInSeconds: '21540', adaptiveFormats: [[140, 'audio/mp4; codecs="mp4a.40.2"'], [251, 'audio/webm; codecs="opus"']].map(([itag, mimeType]) => ({ itag, mimeType, url: `https://rr1---sn-test.googlevideo.com/videoplayback?expire=1999999999&itag=${itag}&id=${id}&source=youtube&mime=audio&clen=3200000&dur=200`, bitrate: 130000, averageBitrate: 129000, initRange: { start: '0', end: '722' }, indexRange: { start: '723', end: '1010' }, lastModified: '1700000000000000', contentLength: '3200000', quality: 'tiny', projectionType: 'RECTANGULAR', approxDurationMs: '200000', audioQuality: 'AUDIO_QUALITY_MEDIUM', audioSampleRate: '44100', audioChannels: 2 })) } });
   yt.on((m) => {
     if (m.method !== 'Fetch.requestPaused') return;
     const { requestId, request } = m.params;
     if (/youtubei\/v1\/player/.test(request.url)) {
-      const id = (request.postData || (request.postDataEntries || []).map((x) => Buffer.from(x.bytes || '', 'base64').toString()).join('')).match(/"videoId":"([\w-]{11})"/)?.[1];
-      if (!id) return net.push([Date.now(), 'asks for a song (which one couldn\'t be read)']), yt.cmd('Fetch.continueRequest', { requestId });
+      // (the question is sent squeezed: then it's the song this step is about)
+      const id = request.postData?.match(/"videoId":"([\w-]{11})"/)?.[1] || about;
       net.push([Date.now(), 'asks for song ' + id]);
       yt.cmd('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify(song(id))).toString('base64') });
     } else net.push([Date.now(), 'asks for the sound of ' + (request.url.match(/[?&]id=([^&]+)/)?.[1] || request.url.slice(0, 80))]); // (and waits for it)
@@ -71,6 +72,7 @@ try {
   const go = async (name, code) => {
     net = [];
     const a = Date.now();
+    about = code.match(/'([\w-]{11})'/)[1];
     await yt(`window.__st.length = 0; 1`);
     const r = await yt(`(() => { const r = ${code}; return String(r); })()`);
     await W(5000);

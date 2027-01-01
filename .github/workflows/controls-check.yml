@@ -41,7 +41,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund puppeteer-core
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
-      - run: node scripts/vibetest.mjs && npx vite build && mkdir -p shots && (cd dist && python3 -m http.server 8765 > /dev/null 2>&1 &) ; sleep 2; CHROME=/usr/bin/google-chrome node scripts/uicheck.js shots 'vibe|history|explore|search|queue|settings|home' | tee shots/result.txt
+      - run: node scripts/vibetest.mjs && npx vite build && mkdir -p shots && (cd dist && python3 -m http.server 8765 > /dev/null 2>&1 &) ; sleep 2; export CHROME=/usr/bin/google-chrome; node scripts/newlook.mjs shots/new | tee shots/new.txt; node scripts/uicheck.js shots 'vibe|history|explore|search|queue|settings|home' | tee shots/result.txt
       - name: Keep the pictures
         if: always()
         shell: bash
