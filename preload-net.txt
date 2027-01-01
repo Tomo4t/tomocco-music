@@ -1,0 +1,42 @@
+first song: undefined
+  31 ms  asks for song kJQP7kiw5Fk
+  65 ms  asks for the sound of kJQP7kiw5Fk
+  3685 ms  asks for the sound of kJQP7kiw5Fk
+states [-1,3,-1] {"st":-1,"id":"kJQP7kiw5Fk","ok":"OK"}
+
+get the next ready: undefined
+  9 ms  asks for song 9bZkp7q19f0
+  17 ms  asks for the sound of 9bZkp7q19f0
+  459 ms  asks for the sound of kJQP7kiw5Fk
+  3647 ms  asks for the sound of 9bZkp7q19f0
+states [] {"st":-1,"id":"kJQP7kiw5Fk","ok":"OK"}
+
+start it: undefined
+  446 ms  asks for the sound of 9bZkp7q19f0
+states [3,-1] {"st":-1,"id":"9bZkp7q19f0","ok":"OK"}
+
+the app: start one: true
+  17 ms  asks for song JGwWNGJdvx8
+  25 ms  asks for the sound of JGwWNGJdvx8
+  3647 ms  asks for the sound of JGwWNGJdvx8
+states [3] {"st":3,"id":"JGwWNGJdvx8","ok":"OK"}
+
+the app: get the next ready: true
+  8 ms  asks for song fJ9rUzIMcZQ
+  15 ms  asks for the sound of fJ9rUzIMcZQ
+  437 ms  asks for the sound of JGwWNGJdvx8
+  3637 ms  asks for the sound of fJ9rUzIMcZQ
+states [] {"st":3,"id":"JGwWNGJdvx8","ok":"OK"}
+
+the app: start it: true
+  2 ms  asks for the sound of JGwWNGJdvx8
+  443 ms  asks for the sound of fJ9rUzIMcZQ
+states [-1,3] {"st":3,"id":"fJ9rUzIMcZQ","ok":"OK"}
+
+the app: start one that was not got ready: true
+  2 ms  asks for the sound of fJ9rUzIMcZQ
+  16 ms  asks for song OPf0YbXqDm0
+  27 ms  asks for the sound of OPf0YbXqDm0
+  3653 ms  asks for the sound of OPf0YbXqDm0
+states [-1,3] {"st":3,"id":"OPf0YbXqDm0","ok":"OK"}
+

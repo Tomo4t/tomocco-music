@@ -1,0 +1,552 @@
+https://music.youtube.com/s/_/ytmusicweb/_/js/k=ytmusicweb.yt_music_web.en_US.Axq68AtvRb0.es5.O/am=AAAAAAAAAAAAAAAC/d=0/br=1/rs=ADGLRXI7qx_wsAaQ7PHehIf0lyLaPsCezA
+https://music.youtube.com/s/_/ytmusicweb/_/ss/k=ytmusicweb.yt_music_web.Z8Xme1eVgDc.L.B1.O/am=AAAAAAAAMAEI/d=0/br=1/rs=ADGLRXInsiSz14XA06SU_dNre-oN0G_MTw
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1700537: case "channel":a={browseEndpoint:{browseId:a.length>1?a[1]:"FEmusic_home",browseEndpointContextSupportedConfigs:{browseE
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1700711: RTIST"}}}};break;case "charts":a={browseEndpoint:{browseId:"FEmusic_charts"}};break;case "explore":a={browseEndpoint:{br
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1700779: charts"}};break;case "explore":a={browseEndpoint:{browseId:"FEmusic_explore"}};break;case "listen_again":a={browseEndpoi
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1700853: e"}};break;case "listen_again":a={browseEndpoint:{browseId:"FEmusic_listen_again"}};
+break;case "mixed_for_you":a={brows
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1700934: }};
+break;case "mixed_for_you":a={browseEndpoint:{browseId:"FEmusic_mixed_for_you"}};break;case "moods_and_genres":a={br
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701018: ;break;case "moods_and_genres":a={browseEndpoint:{browseId:"FEmusic_moods_and_genres"}};break;case "new_releases":b="FEm
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701128: es":b="FEmusic_new_releases";a.length>1&&a[1]==="albums"?b="FEmusic_new_releases_albums":a.length>1&&a[1]==="videos"&&(b
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701190: music_new_releases_albums":a.length>1&&a[1]==="videos"&&(b="FEmusic_new_releases_videos");a={browseEndpoint:{browseId:b}
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701277: ");a={browseEndpoint:{browseId:b}};break;case "podcasts":b="FEmusic_non_music_audio";a.length>1&&a[1]==="popular_episode
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701343: c_non_music_audio";a.length>1&&a[1]==="popular_episodes"?b="FEmusic_top_non_music_audio_episodes":
+a.length>1&&a[1]==="p
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701422: ic_audio_episodes":
+a.length>1&&a[1]==="popular_shows"&&(b="FEmusic_top_non_music_audio_shows");a={browseEndpoint:{brows
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701541: seId:b}};break;case "library":switch(a[1]){case "albums":a="FEmusic_liked_albums";break;case "artists":a="FEmusic_librar
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701651: sic_library_corpus_track_artists";break;case "playlists":a="FEmusic_liked_playlists";break;case "podcasts":a="FEmusic_li
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701772: rary_non_music_audio_list";break;case "podcast_channels":a="FEmusic_library_non_music_audio_channels_list";break;case "p
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701844: ary_non_music_audio_channels_list";break;case "profiles":a="FEmusic_library_user_profile_channels_list";
+break;case "son
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1701911: _library_user_profile_channels_list";
+break;case "songs":a="FEmusic_liked_videos";break;case "subscriptions":a="FEmusic_
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1702027: sic_library_corpus_artists";break;case "uploaded_albums":a="FEmusic_library_privately_owned_releases";break;case "upload
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1702102: _privately_owned_releases";break;case "uploaded_artists":a="FEmusic_library_privately_owned_artists";break;case "uploade
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1702174: ary_privately_owned_artists";break;case "uploaded_songs":a="FEmusic_library_privately_owned_tracks";break;default:a="FEm
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1702338: wseId:a}};break;case "hotlist":a={browseEndpoint:{browseId:"FEmusic_explore"}};break;case "search":a=b.JSC$8369_queryDat
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1702522: rim()?{searchEndpoint:{query:a}}:{browseEndpoint:{browseId:"FEmusic_home"}};break;case "playlist":a={browseEndpoint:{bro
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1702622: {browseEndpoint:{browseId:b.JSC$8369_queryData_.get("list","FEmusic_home"),browseEndpointContextSupportedConfigs:{browse
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1702933: dpoint:{videoId:a,playlistId:b}}:{browseEndpoint:{browseId:"FEmusic_home"}};
+break;case "settings":a={applicationSetting
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1703470: paid_memberships"}};break;case "browse":a=
+a.length>1?a[1]:"FEmusic_home";b={browseId:a};a.startsWith("MPED")&&(b.browse
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1703883: t:b};break;case "tasteprofile":a={browseEndpoint:{browseId:"FEmusic_tastebuilder"}};break;default:a={browseEndpoint:{bro
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1703950: _tastebuilder"}};break;default:a={browseEndpoint:{browseId:"FEmusic_home"}}}return NM(a)};
+OM=function(a){var b=new nM({
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1704020: me"}}}return NM(a)};
+OM=function(a){var b=new nM({browseId:"FEmusic_home"},void 0);a&&(b.deepLinkUrl=a);return b};
+zYa=f
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1722990: 
+z_a=function(a){return a instanceof nM&&a.data.browseId==="FEmusic_home"||B("music_web_enable_library_page_scroll_persi
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1746608: }}];switch(c){case "FEdownloads":d.push(c2a(a));break;case "FEmusic_offline_songs":var e=a.filter(function(n){return n.m
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1747107: 
+b=b.filter(function(n){n=n.musicPlaylistEntity;return c==="FEmusic_offline_playlists"?!pG(n):c==="FEmusic_offline_relea
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1747183: playlists"?!pG(n):c==="FEmusic_offline_releases"?pG(n):c!=="FEmusic_offline_nma"});
+b=d2a(b);var g,h,k;if(b==null?0:(g=b
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1747323: h=g[0])==null?0:(k=h.gridRenderer)==null?0:k.items)!e||c!=="FEmusic_offline"&&c!=="FEmusic_offline_playlists"||b.content
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1747460: .items.unshift({musicTwoRowItemRenderer:b2a(e2a)}),!a||c!=="FEmusic_offline"&&c!=="FEmusic_offline_nma"||b.contents[0].g
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1764373: udes(d)})&&WIa(b)!==0&&!a.some(function(d){return u3a(d)==="FEmusic_offline"})){b={tabRenderer:{title:CE("MUSIC_DOWNLOAD
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1764505: ownloads"),
+selected:!1,endpoint:{browseEndpoint:{browseId:"FEmusic_offline"}},targetId:"music-downloads-tab"}};var c=a.
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @1764604: loads-tab"}};var c=a.findIndex(function(d){return u3a(d)==="FEmusic_library_landing"});
+c!==-1?a.splice(c+1,0,b):lj(Erro
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3196312: this.data.canonicalBaseUrl;switch(this.data.browseId){case "FEmusic_charts":return"charts";case "FEmusic_explore":return
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3196388: return"charts";case "FEmusic_explore":return"explore";case "FEmusic_history":return"history";case "FEmusic_home":return"
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3196457: istory":return"history";case "FEmusic_home":return"/";case "FEmusic_liked_albums":return"library/albums";case "FEmusic_l
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3196576: library_corpus_artists":return"library/subscriptions";case "FEmusic_library_non_music_audio_channels_list":return"librar
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3196662: audio_channels_list":return"library/podcast_channels";case "FEmusic_library_landing":return"library";
+case "FEmusic_like
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3196767: e "FEmusic_liked_playlists":return"library/playlists";case "FEmusic_liked_videos":return"library/songs";case "FEmusic_li
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3196885: library_corpus_track_artists":return"library/artists";case "FEmusic_library_user_profile_channels_list":return"library/p
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3196960: _user_profile_channels_list":return"library/profiles";case "FEmusic_library_non_music_audio_list":return"library/podcast
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197029: ibrary_non_music_audio_list":return"library/podcasts";case "FEmusic_library_privately_owned_releases":return"library/upl
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197109: ately_owned_releases":return"library/uploaded_albums";case "FEmusic_library_privately_owned_artists":return"library/uplo
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197189: ately_owned_artists":return"library/uploaded_artists";case "FEmusic_library_privately_owned_landing":return"library/uplo
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197261: ary_privately_owned_landing":return"library/uploads";
+case "FEmusic_library_privately_owned_tracks":return"library/uploa
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197338: rivately_owned_tracks":return"library/uploaded_songs";case "FEmusic_listen_again":return"listen_again";case "FEmusic_lis
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197545: ";case "FEmembership_detail":return"paid_memberships";case "FEmusic_mixed_for_you":return"mixed_for_you";case "FEmusic_m
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197628: return"mixed_for_you";case "FEmusic_moods_and_genres":case "FEmusic_moods_and_genres_category":return"moods_and_genres";
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197694: c_moods_and_genres_category":return"moods_and_genres";case "FEmusic_new_releases":return"new_releases";case "FEmusic_new
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197807: sic_new_releases_albums":return"new_releases/albums";
+case "FEmusic_new_releases_videos":return"new_releases/videos";cas
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3197921: s";case "SPpaid_memberships":return"paid_memberships";case "FEmusic_non_music_audio":return"podcasts";case "SPunlimited"
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3198010: rn"podcasts";case "SPunlimited":return"music_premium";case "FEmusic_top_non_music_audio_episodes":return"podcasts/popula
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3198088: sic_audio_episodes":return"podcasts/popular_episodes";case "FEmusic_top_non_music_audio_shows":return"podcasts/popular_s
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3198160: non_music_audio_shows":return"podcasts/popular_shows";case "FEmusic_tastebuilder":return"tasteprofile";default:return JB
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3199210: ._.getCsiAction=function(){switch(this.data.browseId){case "FEmusic_explore":return"explore";case "FEmusic_home":return"
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3199458: etHelpContextId=function(){switch(this.data.browseId){case "FEmusic_home":return"music_web_home";case "FEmusic_liked_alb
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3199529: e":return"music_web_home";case "FEmusic_liked_albums":case "FEmusic_library_corpus_artists":case "FEmusic_liked_playlist
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3199598: ibrary_corpus_artists":case "FEmusic_liked_playlists":case "FEmusic_liked_videos":case "FEmusic_library_corpus_track_art
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3199670: d_videos":case "FEmusic_library_corpus_track_artists":case "FEmusic_library_non_music_audio_list":case "FEmusic_library_
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3199767: :case "FEmusic_library_non_music_audio_channels_list":case "FEmusic_library_user_profile_channels_list":return"music_web
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3200518: icationRequired=function(){switch(this.data.browseId){case "FEmusic_history":case "FEmusic_liked_albums":case "FEmusic_l
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3200607: c_liked_albums":case "FEmusic_library_corpus_artists":case "FEmusic_library_landing":case "FEmusic_liked_playlists":case
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3200669: music_library_landing":case "FEmusic_liked_playlists":case "FEmusic_liked_videos":case "FEmusic_library_corpus_track_art
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3200741: d_videos":case "FEmusic_library_corpus_track_artists":case "FEmusic_library_non_music_audio_list":case "FEmusic_library_
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3200838: :case "FEmusic_library_non_music_audio_channels_list":case "FEmusic_library_privately_owned_releases":case "FEmusic_libr
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3200933: eases":case "FEmusic_library_privately_owned_artists":case "FEmusic_library_privately_owned_landing":case "FEmusic_libra
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3201026: anding":case "FEmusic_library_privately_owned_tracks":case "FEmusic_library_user_profile_channels_list":case "FEmusic_li
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3201104: er_profile_channels_list":case "FEmusic_listen_again":case "FEmusic_mixed_for_you":case "FEmusic_tastebuilder":return!0;
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3205299: .browseEndpoint,this.clickTrackingParams):new nM({browseId:"FEmusic_home"},this.clickTrackingParams)};
+I(CM,zZ);l._=CM.p
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3224897: |""));return!0}return!1},yCb=function(a,b){var c=new Map([["FEmusic_home",
+"h"],["FEmusic_explore","e"],["FEmusic_librar
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3256687: rable:!0,get:function(){return[]}}});var vEb=Object.freeze("FEmusic_liked_albums FEmusic_library_corpus_artists FEmusic_
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3256763: bums FEmusic_library_corpus_artists FEmusic_library_landing FEmusic_liked_playlists FEmusic_liked_videos FEmusic_library
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3256845: s FEmusic_liked_videos FEmusic_library_corpus_track_artists FEmusic_library_non_music_audio_list FEmusic_library_non_mus
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3256928: ic_audio_list FEmusic_library_non_music_audio_channels_list FEmusic_library_user_profile_channels_list".split(" ")),wEb=
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3257004: user_profile_channels_list".split(" ")),wEb=Object.freeze(["FEmusic_library_privately_owned_releases","FEmusic_library_p
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3257089: _owned_releases","FEmusic_library_privately_owned_artists","FEmusic_library_privately_owned_landing","FEmusic_library_pr
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3257194: usic_library_privately_owned_tracks"]),
+xEb=Object.freeze(["FEmusic_offline_releases","FEmusic_offline_nma","FEmusic_off
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3257261: _offline_releases","FEmusic_offline_nma","FEmusic_offline","FEmusic_offline_playlists","FEmusic_offline_songs"]),v_a=Obj
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3258166: ,k=h&&h.endpoint instanceof nM&&h.endpoint.data.browseId==="FEmusic_hashtag"&&A_a(h),k=WN(g.endpoint)&&!!h&&WN(h.endpoin
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3264143: nt instanceof nM&&(c=a.response,a.endpoint.data.browseId==="FEmusic_home"&&!GEb(c))){var d=Error("lj`"+a.endpoint.data.b
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3273703: rowseId;v=c===e;var x;t=b instanceof nM&&b.data.browseId==="FEmusic_home"&&L_a(b.toCommand(),(x=window.history.state)==n
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3365228: und)};var d1a=$0a("FEdownloads","/feed/downloads"),c1a=$0a("FEmusic_offline","browse/FEmusic_offline");var EHb={signalSe
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3767251: ltirow_list_items";if(a.musicTwoRowItemRenderer)return b==="FEmusic_new_releases_videos"?"new_releases_videos":b==="FEmu
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3767349: ases_videos":b==="FEmusic_new_releases"?"new_releases":b==="FEmusic_moods_and_genres_category"?"moods_and_genres_categor
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @3767417: moods_and_genres_category"?"moods_and_genres_category":b==="FEmusic_hashtag_videos"?"music_hashtag_videos":
+b&&b.startsW
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4003350: nt",void 0);U([S({value:function(){return(new nM({browseId:"FEmusic_history"},void 0)).toCommand()}}),
+W("design:type",O
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4017727: nel"}),eg("endpoint.data.browseId",this.mainContentData)==="FEmusic_library_landing"&&JCb(this.navigator),c=a==null?void
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4115881: t),b=this.navigator,c=a;a instanceof nM&&a.data.browseId==="FEmusic_library_landing"&&(a=b.store.getState().navigation.l
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4136821: ata;this.currentBrowseId=WN(this.mainContentData.endpoint)?"FEmusic_library_landing":a.browseId}};
+l._.currentBrowseIdCh
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4701628: (this.uploadController);var a=NM({browseEndpoint:{browseId:"FEmusic_library_privately_owned_tracks"}}),b=nx(65801);PM(b)
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4715145: essibilityMsgDefaultValue:"Clear filters",selectedBrowseId:"FEmusic_offline",deselectedBrowseId:"FEmusic_offline",iconTy
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4715423: ssibilityMsgDefaultValue:"Show playlists",selectedBrowseId:"FEmusic_offline_playlists",deselectedBrowseId:"FEmusic_offli
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4715677: essibilityMsgDefaultValue:"Show podcasts",selectedBrowseId:"FEmusic_offline_nma",deselectedBrowseId:"FEmusic_offline"},g
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4715912: accessibilityMsgDefaultValue:"Show songs",selectedBrowseId:"FEmusic_offline_songs",deselectedBrowseId:"FEmusic_offline"}
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4716154: ccessibilityMsgDefaultValue:"Show albums",selectedBrowseId:"FEmusic_offline_releases",deselectedBrowseId:"FEmusic_offlin
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4716233: eases",deselectedBrowseId:"FEmusic_offline"},s3a=new Map([["FEmusic_offline",[eWb,fWb,gWb,hWb]],["FEmusic_offline_playli
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4716332: Emusic_offline_playlists",[U5,w({},eWb,{isSelected:!0})]],["FEmusic_offline_nma",[U5,w({},fWb,{isSelected:!0})]],["FEmus
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4716444: ,["FEmusic_offline_songs",[U5,w({},gWb,{isSelected:!0})]],["FEmusic_offline_releases",[U5,w({},hWb,{isSelected:!0})]]]);
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4717284: ull?void 0:b.endpoint,a=a instanceof nM&&a.data.browseId==="FEmusic_home"&&B("music_web_enable_home_drag_and_drop")):a=!
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4751723: ed:this.data.createPlaylistParamsCollaborationDisabled}},c={create_playlist_title:this.titleInputValue,create_playlist_d
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @4751821: alue,create_playlist_description:this.descriptionInputValue,create_playlist_privacy_status:this.getCurrentPrivacyStatus(
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5101109: nse=function(a){a=a.browseId;return a==="FEdownloads"||a==="FEmusic_offline"||a==="FEmusic_offline_songs"||a==="FEmusic_
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5101194: music_offline_songs"||a==="FEmusic_offline_playlists"||a==="FEmusic_offline_nma"||a==="FEmusic_offline_releases"};
+OQ.pr
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5101403: ;switch(c){case "FEdownloads":return d.return(s0b(b));case "FEmusic_offline":case "FEmusic_offline_songs":case "FEmusic_
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5101488: music_offline_songs":case "FEmusic_offline_playlists":case "FEmusic_offline_nma":case "FEmusic_offline_releases":return 
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5101802: {var b=this,c;return D(function(d){c=a.browseId;return c==="FEmusic_liked_albums"||c==="FEmusic_library_corpus_artists"|
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5101868: c_liked_albums"||c==="FEmusic_library_corpus_artists"||c==="FEmusic_library_landing"||c==="FEmusic_liked_playlists"||c==
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5101930: music_library_landing"||c==="FEmusic_liked_playlists"||c==="FEmusic_liked_videos"||c==="FEmusic_library_corpus_track_art
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5102002: d_videos"||c==="FEmusic_library_corpus_track_artists"||c==="FEmusic_library_privately_owned_releases"||c==="FEmusic_libr
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5102097: eases"||c==="FEmusic_library_privately_owned_artists"||c==="FEmusic_library_privately_owned_landing"||c==="FEmusic_libra
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5102333: turn({onResponseReceivedActions:[{browseEndpoint:{browseId:"FEmusic_offline"}}]})})},s0b=function(a){var b,c;
+return D(f
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5103618: ,2);if(e.nextAddress!=3){var f=[{tabRenderer:{endpoint:q3a("FEmusic_library_landing","MUSIC_PAGE_TYPE_LIBRARY_CONTENT_LA
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5103794: selected:!1,content:{sectionListRenderer:{}},tabIdentifier:"FEmusic_library_landing"}},{tabRenderer:{endpoint:q3a("FEmus
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5104071: r:{musicSideAlignedItemRenderer:{startItems:t3a(b===void 0?"FEmusic_offline":b),endItems:[{buttonRenderer:{style:"STYLE_
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5104429: contents:[{offlineItemSectionRenderer:{}}]}},tabIdentifier:"FEmusic_offline"}}];ag("USER_HAS_UPLOADS",!1)&&f.push({tabRe
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5104511: ("USER_HAS_UPLOADS",!1)&&f.push({tabRenderer:{endpoint:q3a("FEmusic_library_privately_owned_landing",
+"MUSIC_PAGE_TYPE_P
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5104736: selected:!1,content:{sectionListRenderer:{}},tabIdentifier:"FEmusic_library_privately_owned_landing"}});c={singleColumnB
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5121886: UD)};
+u8.prototype.JSC$13288_buildRequest=function(a,b,c){c.create_playlist_title?a.title=c.create_playlist_title:b.titl
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5121972: tle=c.create_playlist_title:b.title&&(a.title=b.title);if(c.create_playlist_privacy_status&&typeof c.create_playlist_pri
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5122067: eof c.create_playlist_privacy_status==="number"){a:{var d=c.create_playlist_privacy_status;if(d!==0){if(d===1){d="PUBLIC
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5122257: d}else b.privacyStatus&&(a.privacyStatus=b.privacyStatus);c.create_playlist_description?a.description=c.create_playlist_
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5151377: }}CCb(this.navigator);VZ instanceof nM&&VZ.data.browseId==="FEmusic_home"&&OGb(this.queue);this.delayFetchGuide&&setTime
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5157084: .isMiniplayerEnabled&&!this.mainContentData&&this.navigate("FEmusic_home")};
+l._.isGuidePersistentChanged=function(){var
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5158436: his.networkManager.clearCache(),this.isCurrentPageBrowseId("FEmusic_history"))){a=E().resolve(NA);var c=XZ(a.getState())
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5159414: is.isCurrentPageBrowseId("VL"+a.playlistId)&&this.navigate("FEmusic_liked_playlists")};
+l._.handleDismissQueueCommand=fu
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5159980: mmand=function(a){(a=G(a,Mob))&&this.isCurrentPageBrowseId("FEmusic_library_privately_owned_release_detail"+a.releaseId)
+
+----
+
+rs=ADGLRXI7qx_wsAaQ7PHeh @5160057: rivately_owned_release_detail"+a.releaseId)&&this.navigate("FEmusic_library_privately_owned_releases")};
+l._.navigate=fu
