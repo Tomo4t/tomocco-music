@@ -6,6 +6,7 @@ import { spawn } from 'child_process';
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
+import { FAKE, page } from './standin.mjs';
 const W = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = path.resolve(process.argv[2] || 'stops');
 const dir = path.resolve(process.argv[3] || '.');
@@ -21,95 +22,12 @@ const say = (...a) => {
   fs.writeFileSync(path.join(out, 'log.txt'), log.join('\n') + '\n');
 };
 
-const FAKE = `(() => {
-  if (window.top !== window) return;
-  const put = () => {
-    if (!document.body) return setTimeout(put, 5);
-    const wav = (secs) => { const r = 8000, n = r * secs, b = new DataView(new ArrayBuffer(44 + n)); const w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))); w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, r, true); b.setUint32(28, r, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true); for (let i = 0; i < n; i++) b.setUint8(44 + i, 128 + Math.round(20 * Math.sin(i * 0.3))); return new Blob([b.buffer], { type: 'audio/wav' }); };
-    const url = URL.createObjectURL(wav(90));
-    const p = document.createElement('div');
-    p.id = 'movie_player';
-    p.style.cssText = 'position:fixed;left:-900px;width:10px;height:10px';
-    const v = document.createElement('video');
-    p.append(v);
-    document.body.prepend(p);
-    const F = (window.__fake = { lag: 0, hold: false, loads: [], id: null, st: -1, ads: false });
-    const on = { onStateChange: [], onError: [] };
-    const to = (s) => { if (F.st !== s) { F.st = s; on.onStateChange.forEach((f) => f(s)); } };
-    v.addEventListener('playing', () => to(1));
-    v.addEventListener('pause', () => v.ended || F.hold || F.busy || to(2));
-    v.addEventListener('waiting', () => to(3));
-    v.addEventListener('ended', () => to(0));
-    let turn = 0;
-    Object.assign(p, {
-      loadVideoById({ videoId, startSeconds }) {
-        const my = ++turn;
-        F.loads.push([Date.now(), videoId, startSeconds]);
-        F.busy = true;
-        v.pause();
-        F.id = videoId;
-        F.hold = false;
-        // (the answer goes through the page's own reader, as with a real song)
-        JSON.parse(JSON.stringify({ videoDetails: { videoId }, playabilityStatus: { status: 'OK' }, ...(F.ads ? { adPlacements: [{}], adSlots: [{}] } : {}) }));
-        to(-1);
-        setTimeout(() => {
-          if (my !== turn) return;
-          v.src = url;
-          v.currentTime = startSeconds || 0;
-          to(3);
-          setTimeout(() => my === turn && ((F.busy = false), v.play()), F.lag * 1000);
-        }, 150);
-      },
-      cueVideoById({ videoId, startSeconds }) { turn++; F.id = videoId; v.src = url; v.currentTime = startSeconds || 0; to(5); },
-      playVideo() { F.busy || v.play(); },
-      pauseVideo() { v.pause(); },
-      stopVideo() { turn++; v.pause(); to(5); },
-      seekTo(t) { v.currentTime = t; },
-      getPlayerState: () => F.st,
-      getVideoData: () => ({ video_id: F.id }),
-      getCurrentTime: () => v.currentTime,
-      getDuration: () => v.duration || 0,
-      getVolume: () => 100,
-      isMuted: () => v.muted,
-      mute() { v.muted = true; },
-      unMute() { v.muted = false; },
-      getPlayerResponse: () => ({ playabilityStatus: { status: 'OK' } }),
-      setPlaybackQualityRange() {},
-      addEventListener(k, f) { on[k] ? on[k].push(f) : 0; },
-    });
-    /** No more music comes in, and the player says nothing about it. */
-    F.dry = () => { F.hold = true; v.pause(); to(3); };
-  };
-  put();
-})()`;
 const fails = [];
 const ok = (n, v, i = '') => (say(v ? 'ok  ' : 'FAIL', n, i), v || fails.push(n));
 let text = '';
 const app = spawn(bin, [dir, '--remote-debugging-port=9333', '--user-data-dir=' + ud, '--mute-audio'], { env: { ...process.env, TM_DEBUG: '1', TM_NO_AUTORESTART: '1', TM_NO_UPDATES: '1' } });
 app.stdout.on('data', (d) => (text += d));
 app.stderr.on('data', (d) => (text += d));
-async function page(match) {
-  for (let i = 0; i < 60; i++) {
-    const l = await fetch('http://127.0.0.1:9333/json').then((r) => r.json()).catch(() => []);
-    const t = l.find((x) => x.type === 'page' && match(x.url));
-    if (t) {
-      const ws = new WebSocket(t.webSocketDebuggerUrl);
-      await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
-      let id = 0;
-      const wait = new Map();
-      ws.onmessage = (m) => ((m = JSON.parse(m.data)), wait.get(m.id)?.(m.result ?? m.error), wait.delete(m.id));
-      const cmd = (method, params = {}) => Promise.race([new Promise((r) => (wait.set(++id, r), ws.send(JSON.stringify({ id, method, params })))), W(20000)]);
-      const ev = async (expression) => {
-        const x = await cmd('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-        return x?.exceptionDetails ? 'ERR ' + (x.exceptionDetails.exception?.description || '').slice(0, 300) : x?.result?.value;
-      };
-      ev.cmd = cmd;
-      return ev;
-    }
-    await W(1000);
-  }
-  throw new Error('no window');
-}
 try {
   const main = await page((u) => u.endsWith('index.html'));
   const yt = await page((u) => u.startsWith('https://music.youtube.com'));

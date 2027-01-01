@@ -31,3 +31,34 @@ jobs:
           cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
           git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-controls-$NAME"
+  controls:
+    if: "!contains(github.event.head_commit.message, '[look]') && !contains(github.event.head_commit.message, '[no check]')"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        which: [released, new]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.which == 'released'
+        uses: actions/checkout@v4
+        with: { ref: v1.10.0, path: released }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          node scripts/prep-koffi.mjs
+          if [ -d released ]; then cp -r node_modules released/ && cd released; fi
+          npx vite build
+        shell: bash
+      - run: node scripts/controlcheck.mjs controls ${{ matrix.which == 'released' && 'released' || '.' }}
+      - name: Keep the notes
+        if: always()
+        shell: bash
+        env: { NAME: "${{ matrix.which }}-${{ matrix.os }}", DIR: controls, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-controls-$NAME"
