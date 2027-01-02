@@ -3,7 +3,7 @@ name: Do the songs keep playing
 # A commit message with [play] starts it; [stops] causes every kind of stop on purpose, in the version people have now and in this one. The notes land on throwaway branches check-play-<name>.
 on:
   push:
-    branches: [steady-songs, main-controls-vibes]
+    branches: [steady-songs, main-controls-vibes, device-sync]
   workflow_dispatch:
 permissions:
   contents: write
