@@ -1,0 +1,26 @@
+  11s asked it to use the relay here true ws://127.0.0.1:8799 file:///Users/runner/work/tomocco-music/tomocco-music/dist/index.html
+  11s ok   the app is there 
+  11s ok   the player bar has the button 1024
+  11s may it talk to ["ws://127.0.0.1:8799/r/0000000000: opens","wss://tomocco-test.workers.dev/: allowed, nobody there","wss://example.com/: not allowed by the page"]
+  12s ok   it is in the menu 
+  13s code 8D8CTPTP
+  14s ok   the app and a phone link up {"id":"220dd9fc97511543","name":"Mac","kind":"mac"}
+  16s ok   it shows what the phone plays 
+  17s ok   and can pause it 
+  18s ok   the music goes on here at the same place {"id":"ph3xxxxxxxx","st":1,"t":31}
+  18s ok   the phone hears it has to stop 
+  18s ok   the phone sees it {"id":"ph3xxxxxxxx","t":"ph song 3","a":"Somebody","c":null}
+  19s ok   next, from the phone {"id":"ph4xxxxxxxx","st":3,"t":0}
+  19s ok   the volume, from the phone 
+  19s ok   a jump, from the phone {"id":"ph4xxxxxxxx","st":1,"t":60.16584}
+  19s ok   pause, from the phone {"id":"ph4xxxxxxxx","st":2,"t":60.177878}
+  20s ok   a message that doesn't know the app's word does nothing 
+  21s ok   the phone can go on with it {"t":60.177878,"n":12}
+  21s ok   and can move its music here {"id":"ph7xxxxxxxx","st":1,"t":12.126064}
+  24s closed, exit code 0
+  24s ok   closing the app is noticed 
+  27s ok   opened again: still linked, by itself {"last":{"t":12,"id":"ph7xxxxxxxx"}}
+  27s it says ["ws://127.0.0.1:8799",true]
+  30s ok   and it stays quiet 
+  30s ok   no errors in the app 
+  30s ALL GOOD
