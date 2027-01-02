@@ -274,6 +274,8 @@ async function together() {
   await wait(3000);
   const click = (text) => js('ui', `(() => { const b = [...document.querySelectorAll('.modal button')].reverse().find((x) => x.textContent.trim() === ${JSON.stringify(text)} || x.getAttribute('aria-label') === ${JSON.stringify(text)}); b?.scrollIntoView({ block: 'nearest' }); b?.click(); return !!b; })()`);
   const has = (code) => until(() => js('ui', code));
+  await has(`!!document.querySelector('.tabs button')`); await wait(1500);
+  await tap('.tabs button', 0); await wait(1000);
   await has(`!!document.querySelector('.ptop [aria-label="Settings"]')`);
   await js('ui', `document.querySelector('.ptop [aria-label="Settings"]').click()`); await wait(1500); shot('settings');
   check(await click('Open'), 'Settings has "Your devices"'); await wait(1200); shot('start');

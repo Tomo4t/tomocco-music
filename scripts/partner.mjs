@@ -2,7 +2,10 @@
 import { accept, connect, keysOf, newId } from '../src/lib/link.js';
 export async function partner(url, code, { name, kind }) {
   const id = newId();
-  const got = await accept(url, code, { me: { id, name, kind } });
+  if (!code) return null;
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 30000);
+  const got = await accept(url, code, { me: { id, name, kind } }, stop.signal);
   if (!got) return null;
   const boot = newId();
   const proof = newId();

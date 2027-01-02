@@ -26,7 +26,7 @@ const ok = (n, v, i = '') => (say(v ? 'ok  ' : 'FAIL', n, i), v || fails.push(n)
 const ud = path.join(out, '..', 'syncapp-data');
 let text = '';
 const start = () => {
-  const a = spawn(bin, ['.', '--remote-debugging-port=9333', '--user-data-dir=' + ud, '--mute-audio'], { env: { ...process.env, TM_DEBUG: '1', TM_NO_AUTORESTART: '1', TM_NO_UPDATES: '1' } });
+  const a = spawn(bin, ['.', '--remote-debugging-port=9333', '--user-data-dir=' + ud, '--mute-audio', ...(process.env.PLAIN ? [] : ['--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets'])], { env: { ...process.env, TM_DEBUG: '1', TM_NO_AUTORESTART: '1', TM_NO_UPDATES: '1' } });
   a.stdout.on('data', (d) => (text += d));
   a.stderr.on('data', (d) => (text += d));
   return a;
@@ -52,20 +52,27 @@ try {
   await main('setTimeout(() => location.reload(), 50); 1');
   await W(2500);
   ok('the app is there', await until(() => main(`!!document.querySelector('.playerbar') && !!document.querySelector('.lib-item[title="study"]')`), 60));
-  ok('the player bar has the button', await main(`!!document.querySelector('.pb-right .dv-button')`));
+  // (a narrow window has no room for it there)
+  ok('the player bar has the button', await main(`innerWidth <= 1060 || !!document.querySelector('.pb-right .dv-button')?.offsetWidth`), await main('innerWidth'));
+  say('may it talk to', await main(`Promise.all(['ws://127.0.0.1:8799/r/' + '0'.repeat(32) + '?d=' + '0'.repeat(16), 'wss://tomocco-test.workers.dev/', 'wss://example.com/'].map((u) => new Promise((ok) => { const no = []; document.addEventListener('securitypolicyviolation', (e) => e.blockedURI.startsWith(new URL(u).origin) && no.push('not allowed by the page')); try { const w = new WebSocket(u); w.onopen = () => (w.close(), ok(u.slice(0, 32) + ': opens')); w.onerror = () => setTimeout(() => ok(u.slice(0, 32) + ': ' + (no[0] || 'allowed, nobody there')), 200); } catch (e) { ok(u + ' ' + e.message); } }))).then((l) => JSON.stringify(l))`));
   const click = (t) => main(`(() => { const b = [...document.querySelectorAll('button')].reverse().find((x) => x.offsetWidth && (x.textContent.trim() === ${JSON.stringify(t)} || x.getAttribute('aria-label') === ${JSON.stringify(t)})); b?.click(); return !!b; })()`);
   const shot = async (name) => {
     const s = await main.cmd('Page.captureScreenshot', { format: 'png' });
     if (s?.data) fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(s.data, 'base64'));
   };
   const now = async () => JSON.parse(await yt(`JSON.stringify((() => { const p = document.querySelector('#movie_player'); return { id: p?.getVideoData?.()?.video_id, st: p?.getPlayerState?.(), t: p?.getCurrentTime?.() || 0 }; })())`));
-  await click('Your devices');
+  // from the menu under your picture
+  await main(`document.querySelector('.avatar-btn').click(); 1`);
+  await W(500);
+  ok('it is in the menu', await main(`(() => { const e = [...document.querySelectorAll('.ctx *')].find((x) => !x.children.length && x.textContent.trim() === 'Your devices') || [...document.querySelectorAll('.ctx .ctx-item, .ctx button')].find((x) => /Your devices/.test(x.textContent)); e?.click(); return !!e; })()`));
   await W(600);
   await shot('start');
   await click('Show a code');
   const code = await until(() => main(`document.querySelector('.dv-code')?.getAttribute('aria-label')?.replace(/ /g, '') || ''`));
+  say('code', code);
   const ph = await partner('ws://127.0.0.1:8799', code, { name: 'Made-up phone', kind: 'phone' });
   ok('the app and a phone link up', !!ph, ph?.other);
+  if (!ph) (await shot('not-linked'), say('the screen says', await main(`document.querySelector('.dv')?.innerText`)));
   await W(2500);
   const list = (k) => Array.from({ length: 12 }, (_, i) => ({ videoId: `${k}${i}xxxxxxxxxx`.slice(0, 11), title: `${k} song ${i}`, artists: [{ name: 'Somebody' }], durationSec: 90 }));
   const mine = { current: list('ph')[3], from: 'context', context: { type: 'playlist', id: 'VLq', playlistId: 'q', title: 'From the phone' }, contextTracks: list('ph'), order: [...Array(12).keys()], pos: 3, userQueue: [], shuffle: false, repeat: 'off', time: 31 };
