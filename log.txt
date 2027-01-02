@@ -1,0 +1,19 @@
+  11s ok   a song plays {"id":"checksong00","st":1,"t":0.754782,"d":90} Pause | 
+  11s YouTube opens its own window: theirs
+  12s their window says: Video paused. Continue watching? Yes | buttons: BUTTON Yes
+  18s ok   YouTube asks "Continue watching?": the app asks you and waits {"id":"checksong00","st":2,"t":0.763217,"d":90} Play | Still listening? YouTube Music wants to know before it plays on. Keep playing
+  19s ok   Keep playing: YouTube gets the answer and the song goes on {"id":"checksong00","st":1,"t":1.783155,"d":90} Pause |  
+  24s ok   YouTube's page pauses the song: it goes on {"id":"checksong00","st":1,"t":4.676804,"d":90} Pause | 
+  27s ok   the same once more, another way {"id":"checksong00","st":1,"t":6.563027,"d":90} Pause | 
+  33s ok   a third time within a minute: it stays off, and the app says so {"id":"checksong00","st":2,"t":6.56551,"d":90} Play | YouTube paused the music It did so a few times in a row. Play
+  34s ok   Play brings it back {"id":"checksong00","st":1,"t":7.577842,"d":90} Pause | 
+  43s ok   your own pause stays a pause {"id":"checksong00","st":2,"t":9.580639,"d":90} Play | 
+  44s ok   and play goes on {"id":"checksong00","st":1,"t":10.575892,"d":90} Pause | 
+  50s ok   play and pause pressed fast: ends the way you left it (off) {"id":"checksong00","st":2,"t":10.933973,"d":90} Play | 
+  69s ok   the song ends while an ad is still marked: the next one starts checksong00 -> {"id":"checksong01","st":1,"t":9.656978,"d":90} Pause | 
+  89s ok   an ad that hangs is noticed, and the song is loaded again 
+  90s ok   and the music comes back {"id":"checksong01","st":1,"t":17.698792,"d":90} Pause | 
+ 109s ok   no more music comes in: loaded again after 12 seconds, same place {"id":"checksong01","st":1,"t":23.362411,"d":90} Pause | 
+ 144s ok   a song that YouTube keeps back for 30 seconds is waited for, once 30s, loaded 1 times, checksong02 -> {"id":"checksong02","st":1,"t":0.687815,"d":90} Pause | 
+ 229s ok   the player starts over twice within a minute: the song goes on {"id":"checksong03","st":1,"t":5.640134,"d":90} Pause | 
+ 229s ALL GOOD
