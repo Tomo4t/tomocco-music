@@ -1,0 +1,19 @@
+  12s ok   a song plays {"id":"checksong00","st":1,"t":0.771104,"d":90} Pause | 
+  12s YouTube opens its own window: theirs
+  13s their window says: Video paused. Continue watching? Yes | buttons: BUTTON Yes
+  19s FAIL YouTube asks "Continue watching?": the app asks you and waits {"id":"checksong00","st":2,"t":0.777692,"d":90} Play | 
+  20s FAIL Keep playing: YouTube gets the answer and the song goes on {"id":"checksong00","st":1,"t":1.777169,"d":90} Pause |  Video paused. Continue watching? Yes | buttons: BUTTON Yes
+  31s FAIL YouTube's page pauses the song: it goes on {"id":"checksong00","st":2,"t":2.782507,"d":90} Play | 
+  42s FAIL the same once more, another way {"id":"checksong00","st":2,"t":2.782507,"d":90} Play | 
+  48s FAIL a third time within a minute: it stays off, and the app says so {"id":"checksong00","st":2,"t":2.782507,"d":90} Play | 
+  49s ok   Play brings it back {"id":"checksong00","st":1,"t":3.742878,"d":90} Pause | 
+  58s ok   your own pause stays a pause {"id":"checksong00","st":2,"t":5.746965,"d":90} Play | 
+  59s ok   and play goes on {"id":"checksong00","st":1,"t":6.754746,"d":90} Pause | 
+  65s ok   play and pause pressed fast: ends the way you left it (off) {"id":"checksong00","st":2,"t":7.13192,"d":90} Play | 
+ 108s FAIL the song ends while an ad is still marked: the next one starts checksong00 -> {"id":"checksong00","st":0,"t":90,"d":90} Pause | 
+ 136s FAIL an ad that hangs is noticed, and the song is loaded again 
+ 149s ok   and the music comes back {"id":"checksong01","st":1,"t":4.29378,"d":90} Pause | 
+ 168s ok   no more music comes in: loaded again after 12 seconds, same place {"id":"checksong01","st":1,"t":10.01566,"d":90} Pause | 
+ 198s FAIL a song that YouTube keeps back for 30 seconds is waited for, once 25s, loaded 0 times, checksong02 -> {"id":"checksong02","st":1,"t":0.891799,"d":90} Pause | 
+ 311s FAIL the player starts over twice within a minute: the song goes on {"id":null,"st":-1,"t":0,"d":0} Pause | 
+ 311s FAILED: YouTube asks "Continue watching?": the app asks you and waits; Keep playing: YouTube gets the answer and the song goes on; YouTube's page pauses the song: it goes on; the same once more, another way; a third time within a minute: it stays off, and the app says so; the song ends while an ad is still marked: the next one starts; an ad that hangs is noticed, and the song is loaded again; a song that YouTube keeps back for 30 seconds is waited for, once; the player starts over twice within a minute: the song goes on
