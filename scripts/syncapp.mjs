@@ -51,7 +51,8 @@ try {
   await until(() => main(`!!document.querySelector('.playerbar')`), 60);
   for (let i = 0; i < 5; i++) {
     await W(1500);
-    await main(`localStorage.setItem('tm.relay', 'ws://127.0.0.1:8799'); setTimeout(() => location.reload(), 50); 1`);
+    await main(`localStorage.setItem('tm.relay', 'ws://127.0.0.1:8799'); 1`);
+    await main.cmd('Page.reload'); // (the window doesn't let its page go anywhere by itself)
     await W(2500);
     await until(() => main(`!!document.querySelector('.avatar-btn')`), 30);
     await main(`document.querySelector('.avatar-btn').click(); 1`);
