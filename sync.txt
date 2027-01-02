@@ -1,0 +1,36 @@
+  11s ok   the computer shows a code 
+  14s ok   a wrong code is looked for 
+  15s ok   the phone is linked 247 ms after the last letter
+  15s ok   the computer too 
+  17s ok   they see each other ["Windows PC","Phone"]
+  17s ok   the phone sees what plays on the computer 
+  19s ok   a strip says so 
+  21s ok   next, from the phone 
+  21s ok   pause 
+  21s ok   and the phone shows that 
+  22s ok   the computer stays paused 
+  22s ok   play 
+  22s ok   jumping in the song {"id":"mv3xxxxxxxx","t":90,"playing":true,"pos":3,"n":40,"sh":false,"vol":70,"q":0,"title":"study"}
+  23s ok   the phone shows the same place 90
+  24s ok   the volume 30
+  24s ok   shuffle 
+  25s ok   "Go on here" on the phone 
+  25s ok   the same song plays on the phone 
+  25s ok   and stops on the computer 
+  26s ok   at the same place, with the same queue {"a":{"id":"mv3xxxxxxxx","t":92.25,"playing":true,"pos":0,"n":40,"sh":true,"vol":30,"q":1,"title":"study"},"q":{"id":"mv3xxxxxxxx","t":93,"playing":true,"pos":0,"n":40,"sh":true,"vol":100,"q":1,"title":"study"}}
+  27s ok   only once: nothing starts again by itself 
+  28s ok   the computer says where it plays 
+  30s ok   "Move my music there": back on the computer 
+  30s ok   and the phone stops 
+  31s ok   a song started on the phone pauses the computer 
+  32s ok   and the phone plays on 
+  37s ok   closing the phone is noticed 
+  38s ok   its music goes on from where it was 
+  38s ok   at about the right second {"id":"mv50xxxxxxx","t":47.480000000000004,"playing":true,"pos":0,"n":2,"sh":true,"vol":30,"q":1,"title":"phone list"}
+  39s ok   still linked after a restart 
+  39s ok   and it still knows the phone 
+  40s ok   a break: it comes back by itself 
+  42s ok   unlinking 
+the relay passed on 58 messages, 16 KB, and wrote 7 times
+  43s ok   no page errors 
+ALL GOOD

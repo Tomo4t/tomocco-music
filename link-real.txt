@@ -1,0 +1,14 @@
+ok   the code EWTV2HK3
+ok   the other device gets the secret 
+ok   and this one hears who it was 
+ok   the other way round works too 
+ok   a wrong code finds nobody 
+ok   they see each other 
+ok   a message arrives 
+ok   a big one too, and in order 12798 bytes instead of 58890
+ok   leaving is noticed 
+ok   one that comes later still gets where it was and the queue 
+ok   what isn't locked with your key is ignored 
+ok   coming back before the old connection is known to be dead 
+ok   a device that forgets leaves nothing behind 
+ALL GOOD 5.4 s

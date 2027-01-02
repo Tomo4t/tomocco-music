@@ -1,0 +1,27 @@
+
+ ⛅️ wrangler 4.177.0
+────────────────────
+Your Worker has access to the following bindings:
+Binding              Resource            Mode
+env.ROOM (Room)      Durable Object      local
+
+⎔ Starting local server...
+[wrangler:info] Ready on http://localhost:8788
+[wrangler:info] GET / 200 OK (17ms)
+[wrangler:info] GET /r/14b512ab1f0abd6e7734a9e028a0047a 101 Switching Protocols (7ms)
+[wrangler:info] GET /r/14b512ab1f0abd6e7734a9e028a0047a 101 Switching Protocols (5ms)
+[wrangler:info] GET /r/908702524540564b72fb684113d8ce2b 101 Switching Protocols (5ms)
+[wrangler:info] GET /r/908702524540564b72fb684113d8ce2b 101 Switching Protocols (4ms)
+[wrangler:info] GET /r/6cca9f79565860b24b78a28a34f0d708 101 Switching Protocols (6ms)
+[wrangler:info] GET /r/f92b282cfdbbe7a90b1b548ed239f3c5 101 Switching Protocols (7ms)
+[wrangler:info] GET /r/f92b282cfdbbe7a90b1b548ed239f3c5 101 Switching Protocols (3ms)
+[wrangler:info] GET /r/f92b282cfdbbe7a90b1b548ed239f3c5 101 Switching Protocols (3ms)
+[wrangler:info] GET /r/f92b282cfdbbe7a90b1b548ed239f3c5 101 Switching Protocols (3ms)
+[wrangler:info] GET /r/f92b282cfdbbe7a90b1b548ed239f3c5 101 Switching Protocols (5ms)
+[wrangler:info] GET /r/f92b282cfdbbe7a90b1b548ed239f3c5 101 Switching Protocols (8ms)
+[wrangler:info] GET /r/f92b282cfdbbe7a90b1b548ed239f3c5 101 Switching Protocols (7ms)
+[wrangler:info] GET /r/42463ced6263ab5d8aaf3f2f0afdd4a4 101 Switching Protocols (6ms)
+[wrangler:info] GET /r/42463ced6263ab5d8aaf3f2f0afdd4a4 101 Switching Protocols (4ms)
+[wrangler:info] GET /r/d0919ffa7d76893b0cd93bf250b3832c 101 Switching Protocols (7ms)
+[wrangler:info] GET /r/d0919ffa7d76893b0cd93bf250b3832c 101 Switching Protocols (5ms)
+[wrangler:info] GET /r/d0919ffa7d76893b0cd93bf250b3832c 101 Switching Protocols (4ms)
