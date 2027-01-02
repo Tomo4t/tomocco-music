@@ -4,6 +4,8 @@ on:
   push:
     branches: [android]
   workflow_dispatch:
+    inputs:
+      part: { description: 'all, new or sync (empty: everything)', required: false, default: '' }
 concurrency:
   group: android-test-${{ github.ref }}
   cancel-in-progress: true
@@ -13,7 +15,7 @@ jobs:
   try:
     strategy:
       fail-fast: false
-      matrix: { part: [all, new] }
+      matrix: { part: "${{ fromJSON(inputs.part && format('[\"{0}\"]', inputs.part) || '[\"all\",\"new\",\"sync\"]') }}" }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -29,6 +31,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
       - run: npx vite build
+        env: { TEST_RELAY: "${{ matrix.part == 'sync' && 'ws://127.0.0.1:*' || '' }}" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3' }
       - run: gradle -p android assembleShrunk --console=plain

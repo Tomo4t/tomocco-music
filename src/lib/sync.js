@@ -4,7 +4,7 @@ import { createStore, loadJSON, saveJSON } from './store.js';
 import { isPhone } from './phone.js';
 import { isLocal } from './localplayer.js';
 import { library } from './library.js';
-import { toast } from './ui.js';
+import { toast, ui } from './ui.js';
 import * as P from './player.js';
 import { player } from './player.js';
 import { connect, keysOf, newId, newSecret, newCode, offer, accept } from './link.js';
@@ -125,9 +125,9 @@ function heard(from, m) {
     saveJSON(KEY + '.devices', sync.get().devices);
   } else if (m.k === 'mine') {
     // it started playing: one at a time, like YouTube Music itself wants it
-    if (!player.get().playing || (Date.now() - started < 1500 && me().id < from)) return;
+    if (!player.get().playing || (Date.now() - started < 400 && me().id < from)) return;
     P.pause();
-    toast(`Playing on ${d?.name || 'your other device'} now`);
+    if (ui.get().modal?.type !== 'devices') toast(`Playing on ${d?.name || 'your other device'} now`);
   } else if (m.to !== me().id) return;
   else if (m.k === 'answer') waitFor.get(m.q)?.(m.x);
   else if (m.c !== proof) return;

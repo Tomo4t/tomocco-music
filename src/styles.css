@@ -2218,7 +2218,7 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .dv-link:hover { color: var(--text); }
 .dv-sure { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sub); animation: fadeIn 0.2s var(--ease) both; }
 .dv-note { margin: 14px 0 0; }
-.dv-say { text-align: center; max-width: 440px; margin: 10px auto; }
+.dv-say { text-align: center; text-wrap: balance; max-width: 440px; margin: 10px auto; }
 .dv-code { display: flex; justify-content: center; align-items: center; gap: 18px; height: 92px; margin: 14px 0; border-radius: 18px; background: var(--elev2); transition: background 0.35s var(--ease); }
 .dv-code span { display: inline-flex; gap: 2px; }
 .dv-code b { width: 1.02em; text-align: center; font-size: clamp(24px, 7.4vw, 38px); font-weight: 700; font-variant-numeric: tabular-nums; animation: viewIn 0.42s var(--ease) both; animation-delay: calc(var(--i) * 35ms); transition: opacity 0.3s var(--ease); }

@@ -20,7 +20,7 @@ async function device(name, hash, size) {
   const m = await c.newPage();
   m.on('pageerror', (e) => errs.push(name + ': ' + e.message));
   m.on('console', (x) => x.type() === 'error' && !/Failed to load resource/.test(x.text()) && errs.push(name + ': ' + x.text()));
-  await m.evaluateOnNewDocument((u) => localStorage.setItem('tm.relay', u), url);
+  await m.evaluateOnNewDocument((u) => { try { localStorage.setItem('tm.relay', u); } catch {} }, url);
   await m.setViewport(size);
   await m.goto('http://localhost:8765/index.html' + hash, { waitUntil: 'networkidle0' });
   await W(800);

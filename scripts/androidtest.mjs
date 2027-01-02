@@ -139,6 +139,7 @@ const list = await js('ui', `window.tm.localList().then((l) => ({ n: l.tracks.le
 note('files', list);
 check(list?.n >= 3, 'your files are found');
 if (process.env.PART === 'new') { await newer(); finish(); }
+if (process.env.PART === 'sync') { await together(); finish(); }
 await tap('.tl-row .t', 0);
 await wait(3500);
 shot('playing');
@@ -256,6 +257,73 @@ process.exit(0);
 }
 
 /** Vibe playlists, the next song got ready (and not over mobile data), history. The lists are YouTube Music's real answers; the songs are a stand-in. */
+/** Your devices: the phone and a made-up computer (scripts/partner.mjs), through a relay on this machine. */
+async function together() {
+  const { host } = await import('./relayhost.mjs');
+  const { partner } = await import('./partner.mjs');
+  const until = async (f, secs = 15) => { for (let i = 0; i < secs * 4; i++) { const v = await f(); if (v && !String(v).startsWith('ERROR')) return v; await wait(250); } return null; };
+  const relay = await host(8799);
+  adb('reverse', 'tcp:8799', 'tcp:8799');
+  const { FAKE } = await import('./standin.mjs');
+  await send('yt', 'Page.enable');
+  await send('yt', 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE });
+  await js('ui', `(localStorage.setItem('tm.relay', 'ws://127.0.0.1:8799'), setTimeout(() => location.reload(), 50), 1)`);
+  await wait(4000);
+  await js('ui', 'void window.tm.reloadPlayer()');
+  check(await until(() => js('yt', '!!(window.__fake && window.__tm && document.querySelector("#movie_player")?.loadVideoById)'), 60), 'the stand-in player is there');
+  await wait(3000);
+  const click = (text) => js('ui', `(() => { const b = [...document.querySelectorAll('.modal button')].reverse().find((x) => x.textContent.trim() === ${JSON.stringify(text)} || x.getAttribute('aria-label') === ${JSON.stringify(text)}); b?.scrollIntoView({ block: 'nearest' }); b?.click(); return !!b; })()`);
+  const has = (code) => until(() => js('ui', code));
+  await has(`!!document.querySelector('.ptop [aria-label="Settings"]')`);
+  await js('ui', `document.querySelector('.ptop [aria-label="Settings"]').click()`); await wait(1500); shot('settings');
+  check(await click('Open'), 'Settings has "Your devices"'); await wait(1200); shot('start');
+  await click('Show a code');
+  const code = await has(`document.querySelector('.dv-code')?.getAttribute('aria-label')?.replace(/ /g, '')`);
+  await wait(900); shot('code');
+  const pc = await partner('ws://127.0.0.1:8799', code, { name: 'Made-up PC', kind: 'pc' });
+  check(!!pc, 'the phone and the computer link up', pc?.other);
+  await wait(3000); shot('linked');
+  check(await until(() => pc.seen().online), 'the computer sees the phone');
+  const list = (k) => Array.from({ length: 12 }, (_, i) => ({ videoId: `${k}${i}xxxxxxxxxx`.slice(0, 11), title: `${k} song ${i}`, artists: [{ name: 'Somebody' }], durationSec: 90 }));
+  const mine = { current: list('pc')[3], from: 'context', context: { type: 'playlist', id: 'VLq', playlistId: 'q', title: 'From the PC' }, contextTracks: list('pc'), order: [...Array(12).keys()], pos: 3, userQueue: [], shuffle: false, repeat: 'off', time: 31 };
+  pc.play(mine);
+  await wait(1500); shot('sees');
+  check(await has(`/pc song 3/.test(document.querySelector('.dv-card.plays')?.textContent)`), 'the phone sees what plays on the computer');
+  await click('Pause on Made-up PC');
+  check(await until(() => pc.asked.some((x) => x.a === 'pause')), 'and can pause it', pc.asked.map((x) => x.a));
+  pc.play(mine);
+  await wait(600);
+  await click('Go on here');
+  const now = () => js('yt', `({ id: window.__fake.id, st: window.__fake.st, t: document.querySelector('#movie_player').getCurrentTime() })`);
+  check(await until(async () => { const x = await now(); return x?.id === mine.current.videoId && x.st === 1 && x.t > 30 && x.t < 45; }), 'the music of the computer goes on on the phone, at the same place', await now());
+  check(await until(() => pc.told('mine')), 'and the computer hears it has to stop');
+  await wait(1200); shot('here');
+  check(await until(() => pc.seen().s?.p && pc.seen().s.v.id === mine.current.videoId), 'the computer sees the phone playing');
+  // the phone in a pocket: home screen, screen off
+  sh('input keyevent 4'); await wait(900); shot('playing');
+  sh('input keyevent 3'); await wait(1500); sh('input keyevent 223'); await wait(45000);
+  const t1 = pc.seen();
+  note('with the screen off for 45 s', { online: t1.online, last: t1.s && { p: t1.s.p, t: t1.s.t, ago: Date.now() - t1.s.rt } });
+  pc.ask('next');
+  check(await until(() => pc.seen().s?.v.id === mine.contextTracks[4].videoId), 'next, from the computer, with the phone’s screen off', pc.seen().s?.v);
+  pc.ask('pause');
+  check(await until(() => pc.seen().s?.p === false), 'pause too');
+  await wait(60000);
+  note('a minute after that', { online: pc.seen().online });
+  pc.ask('play');
+  check(await until(() => pc.seen().s?.p === true, 10), 'and play, a minute later');
+  sh('input keyevent 224'); sh('wm dismiss-keyguard'); await wait(800);
+  sh(`am start -n ${PKG}/.MainActivity`); await wait(2000); shot('back');
+  check(await until(() => pc.seen().online), 'back in front: still linked');
+  const x = await pc.take();
+  check(x?.contextTracks?.length === 12 && x.current.videoId === mine.contextTracks[4].videoId, 'the computer can go on with the music of the phone', x && { t: x.time, n: x.contextTracks.length });
+  pc.say('mine');
+  check(await until(async () => (await now())?.st === 2), 'then the phone stops', await now());
+  pc.give({ ...mine, pos: 7, current: mine.contextTracks[7], time: 12 });
+  check(await until(async () => { const y = await now(); return y?.id === mine.contextTracks[7].videoId && y.st === 1; }), 'and the computer can move its music to the phone', await now());
+  pc.close();
+  relay.close();
+}
 async function newer() {
   const until = async (k, code, secs = 30) => {
     for (let i = 0; i < secs * 2; i++) { const v = await js(k, code); if (v && !String(v).startsWith('ERROR')) return v; await wait(500); }
