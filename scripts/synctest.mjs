@@ -50,6 +50,7 @@ async function device(name, hash, size) {
     },
   };
 }
+process.on('uncaughtException', (e) => (console.log('FAIL it broke off:', e.message, [...new Set(errs)].slice(0, 6)), process.exit(1)));
 const pc = await device('pc', '', { width: 1280, height: 800 });
 const ph = await device('phone', '#phone', { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1.5 });
 const song = (i) => ({ videoId: `mv${i}`.padEnd(11, 'x'), title: `Song ${i}`, artists: [{ name: 'Someone' }], durationSec: 200, duration: '3:20' });

@@ -23,6 +23,7 @@ jobs:
       - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund puppeteer-core && (cd relay && npm i --no-audit --no-fund)
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
       - run: npx vite build && mkdir -p shots && (cd dist && python3 -m http.server 8765 > /dev/null 2>&1 &) ; sleep 2
+        env: { TEST_RELAY: 'ws://127.0.0.1:*' }
       - run: node scripts/linktest.mjs | tee shots/link.txt
       - if: always()
         run: CHROME=/usr/bin/google-chrome node scripts/synctest.mjs shots/stand-in 2>&1 | tee shots/sync.txt

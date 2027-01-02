@@ -1,8 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// (TEST_RELAY: the tests have a relay of their own, on the same machine)
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src tmlocal: 'self' https: data: blob:; connect-src 'self' https://lrclib.net; font-src 'self' data:; media-src tmlocal: 'self'; object-src 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src tmlocal: 'self' https: data: blob:; connect-src 'self' https://lrclib.net wss://*.workers.dev" +
+  (process.env.TEST_RELAY ? ' ' + process.env.TEST_RELAY : '') +
+  "; font-src 'self' data:; media-src tmlocal: 'self'; object-src 'none'";
 
 export default defineConfig({
   base: './',
