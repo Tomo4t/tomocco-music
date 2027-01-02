@@ -49,8 +49,17 @@ try {
   await main(`localStorage.setItem('tm.relay', 'ws://127.0.0.1:8799'); 1`);
   await main('tm.reloadPlayer(); 1');
   await until(() => main(`!!document.querySelector('.playerbar')`), 60);
-  await main('setTimeout(() => location.reload(), 50); 1');
-  await W(2500);
+  for (let i = 0; i < 5; i++) {
+    await W(1500);
+    await main(`localStorage.setItem('tm.relay', 'ws://127.0.0.1:8799'); setTimeout(() => location.reload(), 50); 1`);
+    await W(2500);
+    await until(() => main(`!!document.querySelector('.avatar-btn')`), 30);
+    await main(`document.querySelector('.avatar-btn').click(); 1`);
+    await W(500);
+    const there = await main(`/Your devices/.test(document.querySelector('.ctx')?.innerText || '')`);
+    say('asked it to use the relay here', there, await main(`String(localStorage.getItem('tm.relay'))`), await main('location.href'));
+    if (there === true) break;
+  }
   ok('the app is there', await until(() => main(`!!document.querySelector('.playerbar') && !!document.querySelector('.lib-item[title="study"]')`), 60));
   // (a narrow window has no room for it there)
   ok('the player bar has the button', await main(`innerWidth <= 1060 || !!document.querySelector('.pb-right .dv-button')?.offsetWidth`), await main('innerWidth'));

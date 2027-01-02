@@ -21,7 +21,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Tomocco Music"
         android:theme="@style/App"
-        android:usesCleartextTraffic="false"
+        android:usesCleartextTraffic="${unlocked}"
         android:appCategory="audio">
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
         <activity

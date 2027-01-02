@@ -283,7 +283,7 @@ async function together() {
   const code = await has(`document.querySelector('.dv-code')?.getAttribute('aria-label')?.replace(/ /g, '')`);
   await wait(900); shot('code');
   const pc = await partner('ws://127.0.0.1:8799', code, { name: 'Made-up PC', kind: 'pc' });
-  check(!!pc, 'the phone and the computer link up', pc?.other);
+  if (!check(!!pc, 'the phone and the computer link up', pc?.other)) return note('errors', links.ui?.log.slice(-5));
   await wait(3000); shot('linked');
   check(await until(() => pc.seen().online), 'the computer sees the phone');
   const list = (k) => Array.from({ length: 12 }, (_, i) => ({ videoId: `${k}${i}xxxxxxxxxx`.slice(0, 11), title: `${k} song ${i}`, artists: [{ name: 'Somebody' }], durationSec: 90 }));
