@@ -61,10 +61,17 @@ try {
     if (s?.data) fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(s.data, 'base64'));
   };
   const now = async () => JSON.parse(await yt(`JSON.stringify((() => { const p = document.querySelector('#movie_player'); return { id: p?.getVideoData?.()?.video_id, st: p?.getPlayerState?.(), t: p?.getCurrentTime?.() || 0 }; })())`));
-  // from the menu under your picture
-  await main(`document.querySelector('.avatar-btn').click(); 1`);
-  await W(500);
-  ok('it is in the menu', await main(`(() => { const e = [...document.querySelectorAll('.ctx *')].find((x) => !x.children.length && x.textContent.trim() === 'Your devices') || [...document.querySelectorAll('.ctx .ctx-item, .ctx button')].find((x) => /Your devices/.test(x.textContent)); e?.click(); return !!e; })()`));
+  // from the menu under your picture (right after the start it may be drawn again once)
+  const pick = `(() => { const e = [...document.querySelectorAll('.ctx .ctx-item')].find((x) => /Your devices/.test(x.textContent)); e?.click(); return !!e; })()`;
+  let there = false;
+  for (let i = 0; i < 5 && !there; i++) {
+    await main(`document.querySelector('.ctx') || document.querySelector('.avatar-btn')?.click(); 1`);
+    await W(700);
+    await shot('menu');
+    there = (await main(pick)) === true;
+    if (!there) (say('the menu', await main(`document.querySelector('.ctx')?.innerText || 'none'`)), await W(1500));
+  }
+  ok('it is in the menu', there);
   await W(600);
   await shot('start');
   await click('Show a code');
