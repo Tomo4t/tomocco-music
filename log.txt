@@ -1,0 +1,14 @@
+   5s windows ["index.html"] library 18
+  10s ok   a song plays {"id":"mv6xxxxxxxx","st":1,"t":3.763649}
+  12s volume: dragged for 1231 ms; heard 41 different levels before letting go, first after -15 ms, longest without a change 36 ms; bar shows 10%, heard 0.01 (10% is 0.01)
+  12s ok   the volume follows the bar while it is dragged -15:0.490 1:0.810 34:0.774 61:0.740 93:0.706 125:0.672 158:0.640 189:0.608 221:0.578 249:0.548 280:0.518 313:0.490 346:0.462 377:0.410 407:0.384 436:0.360 469:0.336 497:0.314 533:0.292 560:0.270 592:0.250 625:0.230 657:0.212 685:0.194 717:0.176 749:0.160 781:0.144 810:0.130 841:0.116 873:0.102 905:0.090 937:0.078 970:0.068 998:0.058 1030:0.048 1062:0.040 1092:0.032 1125:0.026 1157:0.020 1189:0.014 1217:0.010
+  12s buttons in the bar ["Remove from Liked Music","Enable shuffle","Previous","Pause","Next","Enable repeat","Now playing view","Lyrics","Show lyrics on your screen (⌘/Ctrl+Shift+L)","Edit how the lyrics look and where they sit","Equalizer","Queue","Mute","Mini player (⌃⌥M / Ctrl+Alt+M from anywhere)"]
+  12s FAIL Smart Shuffle has its own button in the main window 
+  13s suggestions in the queue before 0
+  14s shuffle pressed 1x: ["Remove from Liked Music","Shuffle on — click for Smart Shuffle"] suggestions 0
+  16s shuffle pressed 2x: ["Remove from Liked Music","Smart Shuffle (click to turn off)"] suggestions 13
+  19s ok   pressed: suggestions are mixed in 13 in the queue
+  19s windows before the lyrics ["index.html"]
+  24s ok   the lyrics come up ["#mini-pop","#lyrics","#mini","index.html"]
+  24s FAIL without the pop-out window ["#mini-pop","#lyrics","#mini","index.html"]
+  24s FAILED: Smart Shuffle has its own button in the main window; without the pop-out window
