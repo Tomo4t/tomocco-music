@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as Icon from './components/Icons.jsx';
 import { Thumb, ArtistLinks, trackMenu, addSuggestionOrPick } from './components/common.jsx';
 import { Toasts, ModalBody, QueuePanel, ProgressBar, useSmoothTime, UpdatePill, accountMenu } from './components/Layout.jsx';
+import { DevicesButton, Elsewhere } from './components/Devices.jsx';
+import { sync, elsewhere } from './lib/sync.js';
 import { LyricsView } from './views/Views.jsx';
 import { useStore } from './lib/store.js';
 import { nav, go, back, openItem } from './lib/nav.js';
@@ -431,6 +433,7 @@ function NowPlaying({ sheet, onLyrics, onQueue }) {
           <button className={'icon-btn' + (eqOn ? ' on' : '')} aria-label="Equalizer" onClick={() => openModal({ type: 'eq' })}>
             <Icon.Equalizer size={21} />
           </button>
+          <DevicesButton size={22} />
           <button className="icon-btn" aria-label="Queue" onClick={onQueue}>
             <Icon.Queue size={22} />
           </button>
@@ -682,6 +685,7 @@ export function PhoneShell({ offline, router }) {
   const index = useStore(nav, (s) => s.index);
   const has = useStore(player, (s) => !!s.current);
   const song = useSong();
+  const other = useStore(sync, (s) => !!elsewhere(s, song.playing));
   const [np, setNp] = useState(false);
   const [ly, setLy] = useState(false);
   const [qu, setQu] = useState(false);
@@ -741,13 +745,14 @@ export function PhoneShell({ offline, router }) {
     if (page.current) page.current.style.transform = p > 0.002 && p < 0.998 ? `scale(${(1 - p * 0.05).toFixed(4)})` : '';
   };
   return (
-    <div className={'phone' + (has ? ' has-song' : '')}>
+    <div className={'phone' + (has ? ' has-song' : '') + (other ? ' has-else' : '')}>
       <div className={'ppage' + (ROOTS[r.name] ? ' root' : '') + (HEROES.has(r.name) ? '' : ' pad')} ref={page}>
         {router}
         <Top r={r} index={index} />
         {offline}
       </div>
       <div className="pbottom">
+        <Elsewhere />
         <MiniBar grab={grab} onOpen={() => setNp(true)} bar={bar} />
         <Tabs r={r} />
       </div>

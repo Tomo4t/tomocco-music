@@ -15,13 +15,15 @@ import { bridge, isMock } from './lib/api.js';
 import * as P from './lib/player.js';
 import { player, initPlayer } from './lib/player.js';
 import * as api from './lib/api.js';
+import { initSync, sync } from './lib/sync.js';
 import { isPhone, DEVICE } from './lib/phone.js';
 import { PhoneShell } from './Phone.jsx';
 import { loadLocal } from './lib/local.js';
 import { library, refreshLibrary, refreshOthers, resetForNewMain, currentMain, noteAccounts, forgetMain } from './lib/library.js';
 
 initPlayer();
-if (isMock) window.__dev = { go, ui, player, openModal, P }; // only in a plain browser: lets the layout check (scripts/uicheck.js) walk through the app
+initSync();
+if (isMock) window.__dev = { go, ui, player, openModal, P, sync }; // only in a plain browser: lets the layout check (scripts/uicheck.js) walk through the app
 
 /** A drawing error in one part shows a message there instead of emptying the whole window. */
 class Safe extends Component {

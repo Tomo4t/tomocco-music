@@ -291,3 +291,24 @@ html.is-phone, html.is-phone body, html.is-phone #root { background: var(--bg); 
 .is-phone .vibe-acts .play-btn { order: 0; }
 .is-phone .rp-head .seg > button { height: 34px; padding: 0 14px; }
 .is-phone .vibe-made { scroll-margin-top: calc(var(--top) + 10px); }
+
+/* your devices */
+.phone.has-else { --bar: 54px; }
+.phone.has-song.has-else { --bar: 120px; }
+.dv-strip { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.34s var(--ease), opacity 0.25s var(--ease); }
+.dv-strip.on { grid-template-rows: 1fr; opacity: 1; }
+.dv-strip > div { overflow: hidden; min-height: 0; }
+.dv-strip-in { height: 50px; margin: 0 8px 4px; padding: 0 4px 0 14px; display: flex; align-items: center; gap: 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 20%, #242427); }
+.dv-strip-in > svg { flex: none; color: var(--accent); }
+.dv-strip-in .dv-text > b { font-size: 13.5px; }
+.dv-strip-in .dv-text > span { font-size: 12px; color: rgba(255, 255, 255, 0.72); }
+.dv-strip-in .icon-btn { width: 44px; height: 48px; flex: none; color: #fff; }
+.is-phone .dv-btns .icon-btn, .is-phone .dv-gap { width: 44px; height: 44px; }
+.is-phone .dv-btns .pb-play { width: 50px; height: 50px; }
+.is-phone .dv-btns { gap: 14px; justify-content: space-between; padding: 2px 4px 0; }
+.is-phone .dv-seek .progress, .is-phone .dv-vol .progress { height: 32px; }
+.is-phone .dv-card .progress .knob { opacity: 1; }
+.is-phone .dv-vol { max-width: none; }
+.is-phone .dv-two .pill-btn { flex: 1 1 130px; min-height: 48px; }
+.is-phone .dv-type .field { font-size: 24px; }
+.is-phone .dv-me { padding: 0 14px 14px; }

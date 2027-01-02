@@ -60,5 +60,9 @@ export const Compass = (p) => <I {...p} stroke sw={2}><circle cx="12" cy="12" r=
 export const Import = (p) => <I {...p} stroke sw={2}><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17" /></I>;
 export const Lock = (p) => <I {...p} stroke sw={2}><rect x="5" y="11" width="14" height="9.5" rx="2.5" /><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></I>;
 export const LyricsScreen = (p) => <I {...p} stroke sw={2}><rect x="3" y="4" width="18" height="13" rx="2.5" /><path d="M7 9h10M8.5 12.5h7M9 21h6" /></I>;
+export const PhoneIcon = (p) => <I {...p} stroke sw={2}><rect x="6.5" y="2.5" width="11" height="19" rx="2.8" /><path d="M10.5 18.3h3" /></I>;
+export const Laptop = (p) => <I {...p} stroke sw={2}><rect x="4.5" y="4.5" width="15" height="10.5" rx="2" /><path d="M2 19h20" /></I>;
+export const Screen = (p) => <I {...p} stroke sw={2}><rect x="2.5" y="4" width="19" height="12.5" rx="2" /><path d="M12 16.5V20M8 20.3h8" /></I>;
+export const Devices = (p) => <I {...p} stroke sw={2}><path d="M20 8.5V6.5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2h6.5" /><path d="M7.5 19.8h4" /><rect x="14.5" y="11" width="7" height="10" rx="1.8" /></I>;
 export const Explicit = () => <span className="explicit">E</span>;
 export const Equalizer = (p) => <I {...p} stroke sw={2}><path d="M5 20v-6M5 10V4M12 20v-9M12 7V4M19 20v-4M19 12V4" /><path d="M3 14h4M10 7h4M17 16h4" /></I>;

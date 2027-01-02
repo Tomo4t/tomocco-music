@@ -1,0 +1,9 @@
+{
+  "name": "tomocco-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Brings your Tomocco Music devices together. It can't read what it passes on.",
+  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

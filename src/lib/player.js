@@ -129,6 +129,70 @@ function persistSession(wait = 1000) {
   wait ? (sessionTimer = setTimeout(go, wait)) : go();
 }
 
+// ---------- handing the music to another of your devices ----------
+const clean = (t) => {
+  const { videoId, title, artists, album, thumb, duration, durationSec, explicit, smart, autoplay } = t;
+  return { videoId, title, artists, album, thumb, duration, durationSec, explicit, smart, autoplay };
+};
+/** Where the song is at this moment. */
+export function placeNow() {
+  const { status: st, playing, current } = player.get();
+  if (st.of && st.of !== current?.videoId) return 0;
+  return playing && st.state === 1 && st.at ? Math.min(st.duration || Infinity, (st.time || 0) + Math.max(0, Date.now() - st.at) / 1000) : st.time || 0;
+}
+/** The song and what comes after it, for another device. Your own files stay here: it doesn't have them. Null: nothing to hand over. */
+export function packSession(max = 500) {
+  const s = player.get();
+  if (!s.current || isLocal(s.current.videoId)) return null;
+  const from = Math.max(0, s.pos - 60);
+  const fits = (i) => s.contextTracks[i] && !isLocal(s.contextTracks[i].videoId);
+  const part = s.order.slice(from, from + max);
+  const pos = s.pos < 0 ? -1 : part.slice(0, s.pos - from + 1).filter(fits).length - 1;
+  const mine = part.filter(fits);
+  const kept = [...mine].sort((a, b) => a - b);
+  const at = new Map(kept.map((i, k) => [i, k]));
+  const { type, id, title, playlistId, owned, route } = s.context || {};
+  return {
+    current: clean(s.current),
+    from: s.from,
+    context: s.context && { type, id, title, playlistId, owned, route },
+    contextTracks: kept.map((i) => clean(s.contextTracks[i])),
+    order: mine.map((i) => at.get(i)),
+    pos,
+    userQueue: s.userQueue.filter((t) => !isLocal(t.videoId)).slice(0, 100).map(clean),
+    shuffle: s.shuffle,
+    smart: s.smart,
+    repeat: s.repeat,
+    time: placeNow(),
+  };
+}
+const song = (t) => t && typeof t === 'object' && /^[\w-]{6,20}$/.test(t.videoId) && typeof t.title === 'string';
+/** Go on with what another device was playing. False: that wasn't a queue. */
+export function takeSession(x, { play: go = true } = {}) {
+  if (!x || !song(x.current) || !Array.isArray(x.contextTracks) || !Array.isArray(x.order)) return false;
+  const list = x.contextTracks.map((t) => (song(t) ? tag(clean(t)) : null));
+  const order = x.order.filter((i) => list[i]);
+  const whole = order.length === x.order.length && list.every(Boolean) && x.pos >= -1 && x.pos < order.length;
+  const current = (whole && x.from === 'context' && list[order[x.pos]]) || tag(clean(x.current));
+  waiting++;
+  if (x.context?.id) moreLoaders.delete(x.context.id);
+  player.set({
+    current,
+    from: x.from === 'context' && whole ? 'context' : 'queue',
+    context: x.context || null,
+    contextTracks: whole ? list : [],
+    order: whole ? order : [],
+    pos: whole ? x.pos : -1,
+    userQueue: (Array.isArray(x.userQueue) ? x.userQueue : []).filter(song).map((t) => tag(clean(t))),
+    shuffle: !!x.shuffle,
+    smart: !!x.smart,
+    repeat: ['all', 'one'].includes(x.repeat) ? x.repeat : 'off',
+  });
+  persistPrefs();
+  loadCurrent({ autoplay: go, startAt: Math.max(0, Number(x.time) || 0) });
+  return true;
+}
+
 /** Signing out: stop, and forget the queue (your own files may stay). */
 export function forgetSession() {
   pause();

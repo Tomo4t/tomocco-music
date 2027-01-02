@@ -21,6 +21,8 @@ import { holdImport } from '../lib/importer.js';
 import { forgetVibe } from '../lib/vibes.js';
 import { useSlidePill } from '../lib/slide.js';
 import { useHistory } from '../views/History.jsx';
+import { DevicesModal, DevicesButton, Elsewhere } from './Devices.jsx';
+import { sync } from '../lib/sync.js';
 
 const isMac = navigator.userAgent.includes('Mac');
 
@@ -38,6 +40,7 @@ export const accountMenu = (account, accounts) => [
       }))
     : [{ label: account?.name || 'Signed in', on: true }]),
   { label: 'Accounts…', icon: <Icon.User />, onClick: () => openModal({ type: 'accounts' }) },
+  sync.get().ready && { label: 'Your devices', icon: <Icon.Devices />, onClick: () => openModal({ type: 'devices' }) },
   { sep: true },
   !isPhone && { label: 'Settings', icon: <Icon.Settings />, onClick: () => openModal({ type: 'settings' }) },
   { label: 'Import from Spotify', icon: <Icon.Import />, onClick: () => go({ name: 'import' }) },
@@ -149,6 +152,7 @@ export function TopBar() {
         <RefreshButton />
       </div>
       <div className="topbar-right">
+        <Elsewhere />
         <UpdatePill />
         <button className={'icon-btn' + (miniOpen ? ' on' : '')} title="Mini player (⌘/Ctrl+Shift+M · ⌃⌥M / Ctrl+Alt+M from anywhere)" onClick={() => bridge.toggleMini()}>
           <Icon.Mini size={20} />
@@ -548,6 +552,7 @@ export function PlayerBar() {
         </button>
         <DesktopLyricsBtn />
         <EqButton />
+        <DevicesButton />
         <button className={'icon-btn toggle' + (panel === 'queue' ? ' on' : '')} title="Queue" onClick={() => setPanel('queue')}>
           <Icon.Queue size={18} />
         </button>
@@ -917,7 +922,7 @@ export function Toasts() {
   );
 }
 
-export const ModalBody = ({ modal }) => (modal.type === 'newPlaylist' ? <NewPlaylist {...modal} /> : modal.type === 'settings' ? <SettingsModal /> : modal.type === 'accounts' ? <AccountsModal /> : modal.type === 'eq' ? <EqualizerModal /> : null);
+export const ModalBody = ({ modal }) => (modal.type === 'newPlaylist' ? <NewPlaylist {...modal} /> : modal.type === 'settings' ? <SettingsModal /> : modal.type === 'accounts' ? <AccountsModal /> : modal.type === 'eq' ? <EqualizerModal /> : modal.type === 'devices' ? <DevicesModal /> : null);
 
 export function Modal() {
   const modal = useStore(ui, (s) => s.modal);
@@ -1172,6 +1177,17 @@ function SettingsModal() {
   return (
     <>
       <h2>Settings</h2>
+      {sync.get().ready && (
+        <div className="setting">
+          <div>
+            <b>Your devices</b>
+            <div className="muted small">See and control what plays on your phone, Mac and PC, and go on with it here.</div>
+          </div>
+          <button className="pill-btn ghost small" onClick={() => openModal({ type: 'devices' })}>
+            Open
+          </button>
+        </div>
+      )}
       <div className="setting">
         <div>
           <b>Content language</b>

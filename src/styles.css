@@ -2179,3 +2179,70 @@ button, a, .card, .row, .chip, input[type='range'] { transition-property: backgr
 .m-list-note { position: absolute; left: 10px; right: 10px; height: 46px; display: flex; align-items: center; color: var(--sub); font-size: 12.5px; }
 .m-list-sec.flow, .m-list-note.flow { position: static; margin: 0 10px; }
 @media (prefers-reduced-motion: reduce) { .vibe-box > svg.busy, .vibe-wait > div { animation: none; } }
+
+/* ===================== your devices ===================== */
+.dv-title { display: flex; align-items: center; justify-content: space-between; margin: -6px -8px 12px 0; }
+.dv-title h2 { margin: 0; }
+.dv-glide { overflow: hidden; }
+.dv-glide.ready { transition: height 0.34s var(--ease); }
+.dv-view { animation: fadeIn 0.28s var(--ease) both; padding: 2px; }
+.dv-head, .dv-song { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dv-icon { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--sub); transition: color 0.3s var(--ease), background 0.3s var(--ease); }
+.dv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dv-text > b, .dv-text > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-text > span { color: var(--sub); font-size: 13px; }
+.dv-me { padding: 0 14px 12px; }
+.dv-name { width: 100%; max-width: 280px; margin: -4px 0 -4px -8px; padding: 4px 8px; font-weight: 700; font-size: inherit; color: var(--text); background: none; border: 0; outline: 0; border-radius: 8px; text-overflow: ellipsis; transition: background 0.18s var(--ease); }
+.dv-name:hover { background: var(--elev2); }
+.dv-name:focus { background: var(--elev2); box-shadow: 0 0 0 2px var(--accent); }
+.dv-card { background: var(--elev2); border-radius: 16px; padding: 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 12px; animation: viewIn 0.32s var(--ease) both; transition: opacity 0.3s var(--ease); }
+.dv-card.plays .dv-icon { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.dv-card.plays .dv-head .dv-text > span { color: var(--accent); }
+.dv-card.off .dv-head, .dv-card.off .dv-song { opacity: 0.66; }
+.dv-open { display: grid; grid-template-rows: 0fr; margin-top: -12px; opacity: 0; transition: grid-template-rows 0.32s var(--ease), opacity 0.25s var(--ease), margin 0.32s var(--ease); }
+.dv-open > div { overflow: hidden; min-height: 0; }
+.dv-open.on { grid-template-rows: 1fr; opacity: 1; margin-top: 0; }
+.dv-ctl { display: flex; flex-direction: column; gap: 10px; padding-bottom: 6px; }
+.dv-btns { display: flex; align-items: center; justify-content: center; gap: 20px; padding-top: 2px; }
+.dv-btns .icon-btn, .dv-gap { width: 36px; height: 36px; flex: none; }
+.dv-btns .pb-play { width: 40px; height: 40px; flex: none; }
+.dv-seek { display: flex; align-items: center; gap: 8px; }
+.dv-vol { display: flex; align-items: center; gap: 12px; color: var(--sub); max-width: 260px; width: 100%; margin: 0 auto; }
+.dv-vol > svg { flex: none; }
+.dv-card .progress .track { background: #4d4d53; }
+.dv-move { display: flex; flex-wrap: wrap; gap: 10px; }
+.dv-card .pill-btn.ghost { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.dv-card .pill-btn.ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 15%, transparent); }
+.dv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 36px; margin-top: 16px; }
+.dv-link { color: var(--sub); font-size: 13px; font-weight: 600; padding: 8px 10px; border-radius: 8px; transition: color 0.18s var(--ease); animation: fadeIn 0.2s var(--ease) both; }
+.dv-link:hover { color: var(--text); }
+.dv-sure { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sub); animation: fadeIn 0.2s var(--ease) both; }
+.dv-note { margin: 14px 0 0; }
+.dv-say { text-align: center; max-width: 440px; margin: 10px auto; }
+.dv-code { display: flex; justify-content: center; align-items: center; gap: 18px; height: 92px; margin: 14px 0; border-radius: 18px; background: var(--elev2); transition: background 0.35s var(--ease); }
+.dv-code span { display: inline-flex; gap: 2px; }
+.dv-code b { width: 1.02em; text-align: center; font-size: clamp(24px, 7.4vw, 38px); font-weight: 700; font-variant-numeric: tabular-nums; animation: viewIn 0.42s var(--ease) both; animation-delay: calc(var(--i) * 35ms); transition: opacity 0.3s var(--ease); }
+.dv-code.over b { opacity: 0.25; }
+.dv-code.good { background: color-mix(in srgb, var(--good) 20%, var(--elev2)); }
+.dv-tick { color: var(--good); animation: dvTick 0.45s cubic-bezier(0.3, 1.5, 0.4, 1) both; }
+@keyframes dvTick { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.dv-type { position: relative; max-width: 320px; margin: 16px auto; }
+.dv-type .field { height: 60px; margin: 0; padding: 0 46px; text-align: center; font-size: 26px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; }
+.dv-type .field::placeholder { color: color-mix(in srgb, var(--sub) 45%, transparent); }
+.dv-mark { position: absolute; right: 18px; top: 0; bottom: 0; display: grid; place-items: center; color: var(--good); pointer-events: none; }
+.dv-mark > * { animation: fadeIn 0.2s var(--ease) both; }
+.dv-mark .spinner { animation: fadeIn 0.2s var(--ease) both, spin 0.8s linear infinite; }
+.dv-trio { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--accent); margin: 12px 0 18px; }
+.dv-trio i { width: 36px; height: 2px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--sub) 0 4px, transparent 4px 8px); opacity: 0.6; }
+.dv-two { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 20px 0 16px; }
+.dv-two .pill-btn { padding: 10px 24px; font-size: 15px; }
+/* top right: something plays on another one */
+.dv-else { max-width: 0; margin-right: -12px; opacity: 0; overflow: hidden; transition: max-width 0.4s var(--ease), opacity 0.3s var(--ease), margin 0.4s var(--ease); }
+.dv-else.on { max-width: 220px; margin-right: 0; opacity: 1; }
+.dv-pill { display: inline-flex; align-items: center; gap: 8px; height: 32px; max-width: 220px; padding: 0 14px 0 11px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, var(--elev2)); color: var(--text); font-size: 13px; font-weight: 600; transition: background 0.18s var(--ease); }
+.dv-pill:hover { background: color-mix(in srgb, var(--accent) 28%, var(--elev2)); }
+.dv-pill svg { flex: none; color: var(--accent); }
+.dv-pill span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1100px) { .dv-else.on { max-width: 40px; } .dv-pill { padding: 0 11px; } .dv-pill span { display: none; } }
+@media (max-width: 1060px) { .pb-right .dv-button { display: none; } } /* (no room: it's in the menu under your picture, and top right while another one plays) */
+@media (prefers-reduced-motion: reduce) { .dv-glide.ready, .dv-open, .dv-else { transition: none; } .dv-code b, .dv-tick { animation: none; } }

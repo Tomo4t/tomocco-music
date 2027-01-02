@@ -144,6 +144,7 @@ const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [
   const m = await b.newPage();
   m.on('pageerror', (x) => errs.push(x.message));
   await m.evaluateOnNewDocument(() => {
+    localStorage.setItem('tm.relay', 'ws://127.0.0.1:1');
     window.__mockLyricsPrefs = { open: true, locked: false, isMac: true };
     window.__mockLocal = { folders: ['/Users/me/Music/A folder with quite a long name in it'], tracks: Array.from({ length: 12 }, (_, i) => ({ id: 'f' + i, title: 'My own file number ' + i, artist: 'Me', dur: 200, album: 'Demos', no: i, cover: false })) };
   });
@@ -185,7 +186,11 @@ const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [
       }
     }
     await m.evaluate(() => (__dev.go({ name: 'home' }), __dev.ui.set({ panel: 'nowplaying', sidebarCollapsed: false })));
-    for (const t of ['settings', 'accounts', 'eq', 'newPlaylist']) {
+    // (something plays on another device and not here: the pill at the top right)
+    await m.evaluate((l) => (__dev.player.set({ playing: false }), __dev.sync.set({ ready: true, linked: true, link: 'on', devices: [['a', 'The big computer upstairs in the studio', 'pc', true, true, 61], ['b', 'Phone', 'phone', true, false, null], ['c', 'Mac', 'mac', false, false, 40]].map(([id, name, kind, online, p, vo]) => ({ id, name, kind, online, seen: Date.now() - 9e6, s: { v: { id: l.videoId, t: l.title, a: l.artists.map((x) => x.name).join(', '), c: null }, w: 'study', p, t: 61, d: 185, r: 'off', sh: true, l: true, vo, rt: Date.now() } })) })), long);
+    await W(700);
+    await check(`${w}x${h} devices pill`);
+    for (const t of ['settings', 'devices', 'accounts', 'eq', 'newPlaylist']) {
       await m.evaluate((x) => __dev.openModal({ type: x }), t);
       await W(500);
       const steps = await m.evaluate(() => { const e = [...document.querySelectorAll('.modal, .modal *')].filter((x) => x.scrollHeight > x.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(x).overflowY))[0]; window.__sc = e; return e ? Math.ceil((e.scrollHeight - e.clientHeight) / (e.clientHeight * 0.8)) : 0; });
@@ -197,6 +202,7 @@ const SIZES = [[900, 600], [1000, 700], [1100, 720], [1280, 800], [1440, 900], [
       await m.evaluate(() => __dev.ui.set({ modal: null }));
       await W(150);
     }
+    await m.evaluate(() => (__dev.sync.set({ devices: [] }), __dev.player.set({ playing: true })));
     // the song menu, opened in every corner
     for (const [x, y] of [[60, h - 40], [w - 30, h - 30], [w - 30, 60], [w / 2, h / 2]]) {
       await m.evaluate(() => (document.querySelector('.pb-art') ? 0 : 0));

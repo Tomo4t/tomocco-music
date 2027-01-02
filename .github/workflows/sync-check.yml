@@ -1,0 +1,45 @@
+name: Try the devices together
+# Your devices (linking, working each other's controls, handing the music over) in real browsers, through the relay: once with the small
+# stand-in, once with the relay as Cloudflare runs it (on this machine, nothing is put online). Publishes nothing.
+# The notes and pictures land on the throwaway branch check-sync.
+on:
+  push:
+    branches: [device-sync]
+  workflow_dispatch:
+concurrency:
+  group: sync-check-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  try:
+    if: "!contains(github.event.head_commit.message, '[no check]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund puppeteer-core && (cd relay && npm i --no-audit --no-fund)
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - run: npx vite build && mkdir -p shots && (cd dist && python3 -m http.server 8765 > /dev/null 2>&1 &) ; sleep 2
+      - run: node scripts/linktest.mjs | tee shots/link.txt
+      - if: always()
+        run: CHROME=/usr/bin/google-chrome node scripts/synctest.mjs shots/stand-in 2>&1 | tee shots/sync.txt
+      - if: always()
+        name: The relay as Cloudflare runs it
+        run: |
+          cd relay && (npx wrangler dev --port 8788 > ../shots/wrangler.txt 2>&1 &) ; cd ..
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:8788/ | grep -q relay && break; sleep 1; done
+          node scripts/linktest.mjs ws://127.0.0.1:8788 | tee shots/link-real.txt
+          CHROME=/usr/bin/google-chrome node scripts/synctest.mjs shots/real ws://127.0.0.1:8788 2>&1 | tee shots/sync-real.txt
+      - if: always()
+        name: Layout at many sizes
+        run: CHROME=/usr/bin/google-chrome node scripts/uicheck.js shots/sizes 'devices|settings|home|queue' | tee shots/sizes.txt
+      - name: Keep the notes
+        if: always()
+        env: { DIR: shots, TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$DIR" && rm -rf .git && git init -q -b k && git add -A
+          git -c user.name=check -c user.email=check@users.noreply.github.com commit -qm "notes of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" "k:refs/heads/check-sync"
