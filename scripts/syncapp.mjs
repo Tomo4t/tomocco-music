@@ -131,6 +131,13 @@ try {
   await main(`document.querySelector('.modal .icon-btn[title="Close"]')?.click(); 1`);
   // ---------- closed, and opened again ----------
   await W(1500);
+  // (closed like you'd do it: on Windows kill() is pulling the plug)
+  const gone = new Promise((r) => app.on('exit', r));
+  const v = await fetch('http://127.0.0.1:9333/json/version').then((r) => r.json());
+  const b = new WebSocket(v.webSocketDebuggerUrl);
+  b.onopen = () => b.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+  await Promise.race([gone, W(10000)]);
+  say('closed, exit code', String(app.exitCode));
   app.kill();
   ok('closing the app is noticed', await until(() => !ph.seen().online, 20));
   const from = ph.seen().s;
@@ -138,6 +145,7 @@ try {
   app = start();
   ok('opened again: still linked, by itself', await until(() => ph.seen().online, 60), { last: from && { t: from.t, id: from.v?.id } });
   main = await page((u) => u.endsWith('index.html'));
+  say('it says', await main(`JSON.stringify([localStorage.getItem('tm.relay'), !!JSON.parse(localStorage.getItem('tm.sync') || '{}').secret])`));
   ok('and it stays quiet', (await W(3000), ph.seen().s?.p !== true));
   await shot('again');
   const e = text.match(/drawing failed[^\n]*|Uncaught[^\n]*/g);
